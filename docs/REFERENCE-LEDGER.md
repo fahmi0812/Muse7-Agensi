@@ -6,7 +6,7 @@
 
 | # | Baseline | Local Source Path | SPDX License | Distilled `Muse7-Agency` Files | Excluded Upstream Assets |
 |---|---|---|---|---|---|
-| B1 | `Muse 7` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Muse 7` | `MIT` (local baseline) | `core/*`, `memory/*`, `registry/*`, `tools/*`, `cli/muse7_ctl.py`, `hooks/mem_pressure_guard.sh`, `scripts/*`, 21 `custom-skills/*`, baseline `tests/*` | Legacy `.gitignore` `Muse7logo.jpeg` reference; X11 `x11grab :0.0` stub; outside-marker Chromium/browser-use seed |
+| B1 | `Muse 7` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Muse 7` | `MIT` (local baseline) | `core/*`, `memory/*`, `registry/*`, `tools/*`, `cli/muse7_ctl.py`, `hooks/mem_pressure_guard.sh`, `scripts/*`, 21 `custom-skills/*`, baseline `tests/*` | Legacy `.gitignore` `Muse7logo.jpeg` reference & removed `Logo/Muse7logo.png`; X11 `x11grab :0.0` stub; outside-marker Chromium/browser-use seed |
 | B2 | `Fokus Kreator` (`studio_os`) | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Fokus Kreator` | `MIT` | `assets/presets/*.json`, `assets/hooks/hooks_21.json`, `studio/{contracts,presets,hooks,episodes,linter,prompt_compiler,edl_clipper}.py` | `calibration.py` / `CONTENT-BANK.csv`; `uv` & Python `<3.13` `pyproject.toml`; `from __future__ import annotations`; `intake/` raw clones |
 
 ## 2. Distilled Reference Sources (15)
