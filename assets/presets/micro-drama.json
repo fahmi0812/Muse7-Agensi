@@ -1,0 +1,24 @@
+{
+  "id": "micro-drama",
+  "kind": "style",
+  "name": "Micro Drama",
+  "tagline": "Sinema vertikal ekspresif — kontras chiaroscuro tajam, kedalaman ruang dramatis, fokus konflik karakter.",
+  "prompt_modifier": "expressive stylized vertical cinema narrative frame, dramatic chiaroscuro rim lighting, shallow depth-of-field subject separation, grounded modern interior and alley mood, stylized animated film look with zero real-person likeness",
+  "negative_prompt": "flat fluorescent lighting, real celebrity likeness, stock photo collage, no text on screen, watermark, blurry, extra fingers",
+  "palette_hex": {
+    "bg": "#121016",
+    "fg": "#F5F3F7",
+    "accent": "#F43F5E",
+    "muted": "#A1A1AA"
+  },
+  "ai_disclosure_default": "realistic_synthetic",
+  "color_grade_id": "drama_chiaroscuro",
+  "card_layout": "center_statement",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFFFF",
+    "highlight_hex": "#FB7185",
+    "outline_hex": "#09090B",
+    "outline_px": 4
+  }
+}

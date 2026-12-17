@@ -1,0 +1,1459 @@
+#!/usr/bin/env python3
+"""Muse7-Agency Unified Control CLI (`cli/muse7_ctl.py`)."""
+import argparse
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+script_dir = Path(__file__).resolve().parent
+muse7_root = script_dir.parent
+if str(muse7_root) not in sys.path:
+    sys.path.insert(0, str(muse7_root))
+
+from studio.contracts import CLIEnvelope, ExitCode
+
+
+def _new_trace_id() -> str:
+    return f"tr_{uuid.uuid4().hex[:12]}"
+
+
+def _emit_envelope(envelope: CLIEnvelope, as_json: bool, label: str = "Studio") -> None:
+    payload = json.dumps(envelope.to_dict(), indent=2, ensure_ascii=False)
+    if as_json:
+        print(payload)
+    else:
+        print(f"=== Muse7-Agency {label} ({envelope.status}) ===")
+        print(payload)
+
+
+def cmd_mem_add(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from memory.ledger_fts5 import MemoryStore
+
+    cfg = load_config()
+    store = MemoryStore(cfg.db_path)
+    eid = store.add_entry(category=args.category, content=args.content, ttl_hours=args.ttl_hours)
+    if args.json:
+        print(json.dumps({"status": "ADDED", "entry_id": eid}, indent=2))
+    else:
+        print(f"Memory entry added successfully: {eid}")
+    sys.exit(0)
+
+
+def cmd_mem_search(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from memory.ledger_fts5 import MemoryStore
+
+    cfg = load_config()
+    store = MemoryStore(cfg.db_path)
+    results = store.search(args.query, limit=args.limit)
+    if getattr(args, "envelope", False):
+        env = CLIEnvelope(
+            ok=True,
+            status="OK",
+            error_code=None,
+            trace_id=_new_trace_id(),
+            message=f"Found {len(results)} memory entries",
+            details={"results": results, "count": len(results)},
+        )
+        _emit_envelope(env, bool(args.json), label="Memory Search")
+    elif args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        print(f"=== Memory Search: '{args.query}' ===")
+        for r in results:
+            print(f"- [{r.get('category', 'unknown')}] {r.get('entry_id')}: {r.get('content', '')[:100]}")
+    sys.exit(0)
+
+
+def cmd_mem_forget(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from memory.ledger_fts5 import MemoryStore
+
+    cfg = load_config()
+    store = MemoryStore(cfg.db_path)
+    count = store.prune_expired(hard_delete_older_than_hours=args.hard_delete_hours)
+    if args.json:
+        print(json.dumps({"status": "PRUNED", "pruned_count": count}, indent=2))
+    else:
+        print(f"Pruned / expired entries processed: {count}")
+    sys.exit(0)
+
+
+def cmd_dead_end_reset(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from core.dead_ends import DeadEndTracker
+
+    cfg = load_config()
+    tracker = DeadEndTracker(cfg.data_dir)
+    removed = tracker.reset_task(args.task_key)
+    if args.json:
+        print(json.dumps({"status": "RESET", "removed_entries": removed, "task_key": args.task_key}, indent=2))
+    else:
+        print(f"Dead ends reset. Removed entries: {removed} (task_key={args.task_key})")
+    sys.exit(0)
+
+
+def cmd_wire_home(args: argparse.Namespace) -> None:
+    from tools.home_wiring import wire_home_files
+
+    res = wire_home_files(
+        home_dir=Path(args.home_dir) if args.home_dir else None,
+        muse7_home=Path(args.muse7_home) if args.muse7_home else None,
+        data_dir=Path(args.data_dir) if args.data_dir else None,
+        dry_run=args.dry_run,
+        unwire=args.unwire,
+        install_shim=not getattr(args, "no_shim", False),
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Muse7-Agency Home Wiring ({res['status']}) ===")
+        print(f"Home Dir: {res['home_dir']}")
+        print(f"Muse7 Home: {res['muse7_home']}")
+        print(f"Data Dir: {res['data_dir']}")
+        print(f"Total Block Bytes: {res['total_block_bytes']} (Within Budget: {res['within_budget']})")
+        if res.get("backup_dir"):
+            print(f"Backup Dir: {res['backup_dir']}")
+        for f in res["files"]:
+            err_msg = f" (Error: {f['error']})" if f["error"] else ""
+            backed = " [Backed Up]" if f["backed_up"] else ""
+            print(f" - {f['name']}: action={f['action']}, bytes={f['block_bytes']}{backed}{err_msg}")
+        if "shim" in res:
+            print(f"Shim Status: {res['shim']['status']} | Local: {res['shim']['local_shim']}")
+    sys.exit(0 if res["status"] != "ERROR" else 1)
+
+
+def cmd_update(args: argparse.Namespace) -> None:
+    from tools.self_updater import rollback_update, run_self_update
+
+    effective_no_wire = bool(args.no_wire) and not bool(getattr(args, "wire_home", False))
+    if args.rollback:
+        res = rollback_update(
+            muse7_home=Path(args.muse7_home) if args.muse7_home else None,
+            data_dir=Path(args.data_dir) if args.data_dir else None,
+            home_dir=Path(args.home_dir) if args.home_dir else None,
+            no_wire=effective_no_wire,
+            install_shim=not args.no_shim,
+        )
+    else:
+        res = run_self_update(
+            muse7_home=Path(args.muse7_home) if args.muse7_home else None,
+            data_dir=Path(args.data_dir) if args.data_dir else None,
+            home_dir=Path(args.home_dir) if args.home_dir else None,
+            remote=args.remote,
+            branch=args.branch,
+            check_only=args.check,
+            dry_run=args.dry_run,
+            no_wire=effective_no_wire,
+            no_tests=args.no_tests,
+            install_shim=not args.no_shim,
+        )
+
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Muse7-Agency Self-Update ({res['status']}) ===")
+        print(json.dumps(res, indent=2))
+    sys.exit(res.get("exit_code", 0))
+
+
+def cmd_init(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from memory.ledger_fts5 import MemoryStore
+    from registry.capability_registry import CapabilityRegistry
+    from registry.skill_router import SkillRouter
+
+    cfg = load_config()
+    store = MemoryStore(cfg.db_path)
+    store.init_schema()
+
+    router = SkillRouter(cfg.db_path, cfg.synonyms_path)
+    router.build_index(cfg.skills_dir, cfg.user_skills_dir, cfg.catalog_path)
+
+    blocked = cfg.autonomy.get("blocked_capabilities", ["media.generate_video"])
+    cap_reg = CapabilityRegistry(cfg.db_path)
+    cap_reg.probe_all(
+        cfg.skills_dir, cfg.connectors_dir, blocked_names=blocked, user_skills_dir=cfg.user_skills_dir
+    )
+
+    if getattr(args, "json", False):
+        print(
+            json.dumps(
+                {
+                    "status": "OK",
+                    "home": str(cfg.home),
+                    "data_dir": str(cfg.data_dir),
+                    "skills_dir": str(cfg.skills_dir),
+                    "user_skills_dir": str(cfg.user_skills_dir),
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"[Muse7-Agency] Initialized successfully. Home: {cfg.home}, DataDir: {cfg.data_dir}")
+    sys.exit(0)
+
+
+def cmd_status(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from core.dead_ends import DeadEndTracker
+    from core.resource_governor import ResourceGovernor
+    from memory.ledger_fts5 import MemoryStore
+    from registry.capability_registry import CapabilityRegistry
+
+    cfg = load_config()
+    limits = cfg.get_resource_limits()
+    gov = ResourceGovernor(limits)
+    decision = gov.evaluate()
+
+    cap_reg = CapabilityRegistry(cfg.db_path)
+    caps = cap_reg.get_summary()
+
+    store = MemoryStore(cfg.db_path)
+    mem_stats = store.get_stats()
+
+    DeadEndTracker(cfg.data_dir)
+    dead_count = 0
+    if cfg.dead_ends_path.exists() and cfg.dead_ends_path.is_file():
+        try:
+            with open(cfg.dead_ends_path, "r", encoding="utf-8") as f:
+                dead_count = sum(1 for line in f if line.strip())
+        except Exception:
+            dead_count = 0
+
+    status_data = {
+        "self_rss_mib": decision.self_rss_mib,
+        "mem_available_mib": decision.mem_available_mib,
+        "psi_some_avg10": decision.psi_some_avg10,
+        "swap_usage_pct": decision.swap_usage_pct,
+        "action": decision.action,
+        "concurrency": decision.concurrency,
+        "reason": decision.reason,
+        "data_dir": str(cfg.data_dir),
+        "capabilities": caps,
+        "memory_stats": mem_stats,
+        "dead_ends_count": dead_count,
+    }
+
+    if args.json:
+        print(json.dumps(status_data, indent=2))
+    else:
+        print("=== Muse7-Agency Status ===")
+        print(f"Self RSS: {decision.self_rss_mib:.1f} MiB (Target < 40.0)")
+        print(f"Mem Available: {decision.mem_available_mib:.1f} MiB")
+        print(f"PSI Memory avg10: {decision.psi_some_avg10:.2f}%")
+        print(f"Swap Usage: {decision.swap_usage_pct:.1f}%")
+        print(f"Governor Decision: {decision.action} (Concurrency: {decision.concurrency})")
+        print(f"Capabilities: {len(caps)} probed")
+        print(f"Memory Stats: {mem_stats}")
+        print(f"Dead Ends Count: {dead_count}")
+
+    if decision.action == "ABORT_PRESSURE":
+        sys.exit(3)
+    if decision.action == "THROTTLE_WAIT":
+        sys.exit(2)
+    sys.exit(0)
+
+
+def cmd_govern(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from core.resource_governor import ResourceGovernor
+
+    cfg = load_config()
+    gov = ResourceGovernor(cfg.get_resource_limits())
+    decision = gov.evaluate()
+    print(
+        json.dumps(
+            {
+                "action": decision.action,
+                "concurrency": decision.concurrency,
+                "reason": decision.reason,
+            },
+            indent=2,
+        )
+    )
+    if decision.action == "ABORT_PRESSURE":
+        sys.exit(3)
+    if decision.action == "THROTTLE_WAIT":
+        sys.exit(2)
+    sys.exit(0)
+
+
+def cmd_route(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from registry.skill_router import SkillRouter
+
+    cfg = load_config()
+    router = SkillRouter(cfg.db_path, cfg.synonyms_path)
+    results = router.route(
+        args.query,
+        top_k=args.top,
+        include_catalog=not getattr(args, "installed_only", False),
+        catalog_only=getattr(args, "catalog_only", False),
+    )
+
+    if getattr(args, "envelope", False):
+        env = CLIEnvelope(
+            ok=True,
+            status="OK",
+            error_code=None,
+            trace_id=_new_trace_id(),
+            message=f"Routed {len(results)} skill(s)",
+            details={"results": results, "count": len(results)},
+        )
+        _emit_envelope(env, bool(args.json), label="Route")
+    elif args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        print(f"=== Routing Results for: '{args.query}' ===")
+        for r in results:
+            print(f"- [{r['domain']}] {r['name']} ({r['path']}) [Affinity: {r['affinity_score']:.2f}]")
+    sys.exit(0)
+
+
+def cmd_run_gated(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from core.dead_ends import DeadEndTracker
+    from core.factgate import (
+        FactGate,
+        classify_command,
+        detect_command_forgery,
+        is_trivial_command,
+    )
+    from core.resource_governor import ResourceGovernor
+    from core.resource_reaper import ResourceReaper
+    from core.taint_guard import TaintGuard
+    from core.wave_coordinator import WaveCoordinator, WaveTask
+
+    cfg = load_config()
+    autonomy = cfg.autonomy
+    res_limits = cfg.get_resource_limits()
+
+    denied = autonomy.get("denied_commands", ["swapoff", "rm -rf /", "dd if=/dev/zero", "chmod 777 /"])
+    protected = autonomy.get("protected_paths", [".env", ".env.*", ".git/hooks", ".ssh/id_"])
+    tg = TaintGuard(denied_commands=denied, protected_paths=protected)
+
+    pivot_threshold = autonomy.get("autonomy", {}).get("auto_pivot_after_failures", 3)
+    dead_tracker = DeadEndTracker(cfg.data_dir, threshold=pivot_threshold)
+
+    should_piv, piv_msg = dead_tracker.should_pivot(args.task_key)
+    if should_piv:
+        print(f"[BLOCKED] Dead-end pivot triggered: {piv_msg}", file=sys.stderr)
+        sys.exit(4)
+
+    cmd_args = args.cmd_args
+    if cmd_args and cmd_args[0] == "--":
+        cmd_args = cmd_args[1:]
+
+    if not cmd_args:
+        print("[ERROR] No command specified for run-gated", file=sys.stderr)
+        sys.exit(1)
+
+    cmd_str = " ".join(cmd_args)
+    ok, msg = tg.evaluate_command(cmd_str)
+    if not ok:
+        print(f"[DENIED] Policy violation: {msg}", file=sys.stderr)
+        sys.exit(5)
+
+    cmd_kind = "other"
+    fg: Optional[FactGate] = None
+    if args.evidence_id:
+        forgery_msg = detect_command_forgery(cmd_args)
+        if forgery_msg:
+            print(f"[DENIED] Forged/masked command rejected: {forgery_msg}", file=sys.stderr)
+            sys.exit(5)
+
+        trivial, triv_msg = is_trivial_command(cmd_args)
+        if trivial:
+            print(f"[DENIED] Trivial command rejected for evidence: {triv_msg}", file=sys.stderr)
+            sys.exit(5)
+
+        cmd_kind = classify_command(cmd_args)
+        fg = FactGate(cfg.db_path)
+        ok_att, att_msg = fg.can_attest(args.evidence_id, cmd_kind)
+        if not ok_att:
+            print(f"[DENIED] Anti-laundering violation: {att_msg}", file=sys.stderr)
+            sys.exit(5)
+
+    gov = ResourceGovernor(res_limits)
+    reaper = ResourceReaper(cfg.data_dir)
+    coord = WaveCoordinator(cfg.data_dir, gov, reaper, tg, workspace_dir=Path.cwd())
+
+    effective_timeout = float(args.timeout) if args.timeout is not None else float(res_limits.get("worker_timeout_s", 90.0))
+    task = WaveTask(command=cmd_args, timeout_sec=effective_timeout)
+    results = coord.run_wave([task], use_bwrap=args.bwrap)
+    res = results[0]
+
+    scrubbed_out = tg.scrub_secrets(res.stdout)
+    scrubbed_err = tg.scrub_secrets(res.stderr)
+
+    if res.exit_code != 0:
+        dead_tracker.record_failure(args.task_key, scrubbed_err or f"Exit code {res.exit_code}")
+
+    if scrubbed_out:
+        print(scrubbed_out, end="")
+    if scrubbed_err:
+        print(scrubbed_err, file=sys.stderr, end="")
+
+    if args.evidence_id:
+        if fg is None:
+            fg = FactGate(cfg.db_path)
+        status = "ATTESTED" if res.exit_code == 0 else "FAILED"
+        watched = [Path(p) for p in args.watch] if args.watch else []
+        try:
+            fg.record_evidence(
+                args.evidence_id,
+                args.task_key,
+                status,
+                scrubbed_out,
+                watched,
+                command_kind=cmd_kind,
+                command_summary=cmd_str[:240],
+                exit_code=res.exit_code,
+                duration_ms=res.duration_ms,
+                peak_rss_mib=res.peak_rss_mib,
+            )
+        except ValueError as exc:
+            print(f"[DENIED] FactGate witness error: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    exit_rc = 3 if res.exit_code == -3 else res.exit_code
+    sys.exit(exit_rc)
+
+
+def cmd_reap(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from core.resource_reaper import ResourceReaper
+    from memory.ledger_fts5 import MemoryStore
+
+    cfg = load_config()
+    reaper = ResourceReaper(cfg.data_dir)
+    memory_cfg = cfg.autonomy.get("memory", {})
+    tmp_ttl = memory_cfg.get("tmp_ttl_seconds", 7200)
+    orphans, tmp_cleaned, swap_delta, cumulative_swap = reaper.reap(max_age_seconds=tmp_ttl)
+
+    store = MemoryStore(cfg.db_path)
+    pruned_count = 0
+    compact_res: Dict[str, Any] = {"compacted_count": 0}
+
+    compact_after = memory_cfg.get("compact_after_hours", 24.0)
+    compact_threshold = memory_cfg.get("compact_active_threshold", 100)
+
+    if args.prune_memory:
+        pruned_count = store.prune_expired()
+    if args.compact_sessions:
+        compact_res = store.maybe_auto_compact(
+            active_threshold=compact_threshold, older_than_hours=compact_after
+        )
+
+    print(
+        json.dumps(
+            {
+                "orphans_reaped": orphans,
+                "tmp_files_cleaned": tmp_cleaned,
+                "swap_delta_mib": swap_delta,
+                "cumulative_swap_delta_mib": cumulative_swap,
+                "pruned_memory_entries": pruned_count,
+                "compacted_memory_entries": compact_res.get("compacted_count", 0),
+                "compact_trigger_reason": compact_res.get("trigger_reason"),
+            },
+            indent=2,
+        )
+    )
+    sys.exit(0)
+
+
+def cmd_verify(args: argparse.Namespace) -> None:
+    if args.diff and args.evidence_id:
+        print("[ERROR] --diff and --evidence-id are mutually exclusive", file=sys.stderr)
+        sys.exit(2)
+    if (args.staged or args.base is not None or args.strict) and not args.diff:
+        print("[ERROR] --staged, --base, and --strict require --diff", file=sys.stderr)
+        sys.exit(2)
+    if args.base is not None and not args.base.strip():
+        print("[ERROR] --base must be a non-empty git ref", file=sys.stderr)
+        sys.exit(2)
+    if args.staged and args.base is not None:
+        print("[ERROR] --staged and --base are mutually exclusive", file=sys.stderr)
+        sys.exit(2)
+
+    use_envelope = bool(getattr(args, "envelope", False))
+
+    if args.diff:
+        from tools.security_scanner import scan_git_diff
+
+        res = scan_git_diff(Path.cwd(), staged=args.staged, base_ref=args.base)
+        bad_diff = res["status"] == "ERROR" or (args.strict and len(res["findings"]) > 0)
+        if use_envelope:
+            env = CLIEnvelope(
+                ok=not bad_diff,
+                status=str(res["status"]),
+                error_code="DIFF_HYGIENE_FAILED" if bad_diff else None,
+                trace_id=_new_trace_id(),
+                message=f"Diff scan {res['status']} ({len(res['findings'])} findings)",
+                details=res,
+            )
+            _emit_envelope(env, bool(args.json), label="Verify Diff")
+        elif args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"=== Diff Hygiene ({res['status']}, mode={res['mode']}) ===\n"
+                f"Files: {res['files_changed']} | +{res['lines_added']} / -{res['lines_deleted']} "
+                f"(net {res['net_delta']:+d}) | Untracked scanned: {res['untracked_scanned']} | "
+                f"Findings: {len(res['findings'])}"
+            )
+            if res.get("error"):
+                print(f"Error: {res['error']}", file=sys.stderr)
+            for f in res["findings"]:
+                print(f"- [{f['severity']}] {f['category']} ({f['file']}:{f['line']}): {f['description']}")
+        sys.exit(1 if bad_diff else 0)
+
+    from core.config import load_config
+    from core.factgate import FactGate
+
+    cfg = load_config()
+    fg = FactGate(cfg.db_path)
+    if args.evidence_id:
+        status, msg = fg.verify_witness(args.evidence_id)
+        if use_envelope:
+            env = CLIEnvelope(
+                ok=(status == "ATTESTED"),
+                status=status,
+                error_code=None if status == "ATTESTED" else "WITNESS_NOT_ATTESTED",
+                trace_id=_new_trace_id(),
+                message=msg,
+                details={"evidence_id": args.evidence_id, "status": status, "message": msg},
+            )
+            _emit_envelope(env, bool(args.json), label="Verify Witness")
+        else:
+            print(json.dumps({"evidence_id": args.evidence_id, "status": status, "message": msg}, indent=2))
+        sys.exit(0 if status == "ATTESTED" else 1)
+
+    results = fg.verify_all()
+    has_bad = any(s in ("STALE", "FAILED", "BLOCKED") for _, s in results)
+    if use_envelope:
+        env = CLIEnvelope(
+            ok=not has_bad,
+            status="ATTESTED" if not has_bad else "FAILED",
+            error_code="WITNESS_VERIFICATION_FAILED" if has_bad else None,
+            trace_id=_new_trace_id(),
+            message=f"Verified {len(results)} evidence ledger entries",
+            details={"results": results},
+        )
+        _emit_envelope(env, bool(args.json), label="Verify All")
+    else:
+        print(json.dumps(results, indent=2))
+    sys.exit(1 if has_bad else 0)
+
+
+def cmd_inspect(args: argparse.Namespace) -> None:
+    from tools.artifact_inspector import inspect_artifact
+
+    target = Path(args.target)
+    res = inspect_artifact(target, max_files=args.max_files)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Artifact Inspector: {res['target']} ===")
+        print(res["summary"])
+        print(json.dumps(res["details"], indent=2))
+    sys.exit(0)
+
+
+def cmd_scan_sec(args: argparse.Namespace) -> None:
+    from tools.security_scanner import scan_path
+
+    target = Path(args.target)
+    res = scan_path(target, max_files=args.max_files)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Security Scan: {res['target']} (Risk Score: {res['risk_score']}) ===")
+        print(f"Files scanned: {res['files_scanned']}, Summary: {res['summary']}")
+        for f in res["findings"]:
+            print(f"- [{f['severity']}] {f.get('category')}: {f.get('description')} ({f.get('file')})")
+    sys.exit(0)
+
+
+def cmd_media_qa(args: argparse.Namespace) -> None:
+    from tools.media_qa import inspect_media
+
+    target = Path(args.target)
+    cs = Path(args.contact_sheet) if args.contact_sheet else None
+    try:
+        res = inspect_media(target, check_black=args.check_black, contact_sheet=cs, cols=args.cols, rows=args.rows)
+    except (ValueError, PermissionError) as exc:
+        res = {
+            "status": "FAIL",
+            "ok": False,
+            "errors": [str(exc)],
+            "basic_file_info": {"file_name": target.name, "exists": False, "size_bytes": 0},
+        }
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Media QA: {target.name} (Status: {res['status']}) ===")
+        print(json.dumps(res, indent=2))
+    sys.exit(0 if res.get("status") != "FAIL" else 1)
+
+
+def cmd_humanize(args: argparse.Namespace) -> None:
+    from tools.office_humanizer import humanize_file
+
+    target = Path(args.target)
+    res = humanize_file(target)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Office Humanizer Analysis: {target.name} ===")
+        print(json.dumps(res, indent=2))
+    sys.exit(0)
+
+
+def cmd_acquire_skill(args: argparse.Namespace) -> None:
+    from tools.skill_forge import acquire_skill, remove_skill
+
+    if getattr(args, "remove", False):
+        res = remove_skill(slug=args.slug, dry_run=getattr(args, "dry_run", False))
+    else:
+        res = acquire_skill(slug=args.slug, dry_run=getattr(args, "dry_run", False))
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"[{res.get('status')}] {args.slug}: {res.get('skill_path') or res.get('errors') or ''}")
+    sys.exit(0 if res.get("status") in ("INSTALLED", "REMOVED", "DRY_RUN", "NOT_FOUND") else 1)
+
+
+def cmd_offload_plan(args: argparse.Namespace) -> None:
+    from tools.cloud_offload import plan_offload
+
+    res = plan_offload(
+        task_type=args.task_type,
+        estimated_ram_mib=args.ram_mib,
+        needs_gpu=args.needs_gpu,
+        needs_browser=args.needs_browser,
+        gpu_endpoint=args.endpoint,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"=== Cloud Offload Plan: {args.task_type} ===")
+        print(json.dumps(res, indent=2))
+    sys.exit(0)
+
+
+def _studio_presets(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.presets import list_presets
+
+    items = list_presets(kind=args.kind)
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Loaded {len(items)} preset(s)",
+        details={"presets": items, "count": len(items)},
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Presets")
+    return int(ExitCode.OK)
+
+
+def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.hooks import select_hooks
+
+    excl = [s.strip() for s in str(args.exclude or "").split(",") if s.strip()]
+    items = select_hooks(
+        topic=args.topic or "",
+        category=args.category,
+        funnel=args.funnel,
+        lang=args.lang,
+        exclude_ids=excl or None,
+        limit=args.limit,
+    )
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Selected {len(items)} hook formula(s)",
+        details={"hooks": items, "count": len(items)},
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Hooks")
+    return int(ExitCode.OK)
+
+
+def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.brief_compiler import compile_from_prompt, compile_from_spec_file
+    from studio.contracts import EpisodeState
+    from studio.episodes import get_episode_dir
+    from studio.presets import DEFAULT_STYLE_PRESET
+    from studio.prompt_compiler import export_external_prompts
+
+    has_prompt = bool(args.prompt and str(args.prompt).strip())
+    has_spec = bool(args.spec_file and str(args.spec_file).strip())
+    if has_prompt == has_spec:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="CLI_ERROR",
+            trace_id=trace_id,
+            message="Provide exactly one of --prompt or --spec-file",
+            details={},
+        )
+        _emit_envelope(env, bool(args.json), label="Studio Brief")
+        return int(ExitCode.CLI_OR_THROTTLE)
+
+    audio_p = Path(args.audio) if args.audio else None
+    if has_spec:
+        episode = compile_from_spec_file(
+            Path(args.spec_file),
+            episode_id=args.id,
+            asset_mode=args.mode,
+            aspect_ratio=args.aspect,
+            style_preset=args.style,
+            character_preset=args.character,
+            audio_path=audio_p,
+        )
+    else:
+        episode = compile_from_prompt(
+            str(args.prompt),
+            episode_id=args.id,
+            style_preset=args.style or DEFAULT_STYLE_PRESET,
+            character_preset=args.character if args.character is not None else "char-host-analyst",
+            aspect_ratio=args.aspect or "9:16",
+            target_duration_sec=args.duration,
+            asset_mode=args.mode,
+            lang=args.lang,
+            audio_path=audio_p,
+        )
+
+    prompts_path: Optional[str] = None
+    if args.export_prompts:
+        ep_dir = get_episode_dir(episode["episode_id"])
+        prompts_path = str(export_external_prompts(episode, ep_dir))
+
+    passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
+    qa_sum = episode.get("qa_summary") or {}
+    env = CLIEnvelope(
+        ok=passed,
+        status=str(episode.get("agency_state") or "INIT"),
+        error_code=None if passed else "QA_LINT_FAILED",
+        trace_id=trace_id,
+        message=(
+            f"Compiled episode {episode['episode_id']} ({len(episode['scenes'])} scenes, "
+            f"{episode['target_duration_sec']}s, mode={episode['asset_mode']})"
+            if passed
+            else f"Episode {episode['episode_id']} failed QA lint ({qa_sum.get('error_count', 0)} errors)"
+        ),
+        details={
+            "episode_id": episode["episode_id"],
+            "title": episode["title"],
+            "language": episode["language"],
+            "aspect_ratio": episode["aspect_ratio"],
+            "style_preset": episode["style_preset"],
+            "asset_mode": episode["asset_mode"],
+            "agency_state": episode["agency_state"],
+            "hook_id": episode.get("hook_id"),
+            "target_duration_sec": episode["target_duration_sec"],
+            "audio_mode": episode["audio_mode"],
+            "qa_summary": qa_sum,
+            "prompts_external_path": prompts_path,
+            "episode": episode,
+        },
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Brief")
+    return int(ExitCode.OK if passed else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
+def _studio_lint(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.episodes import load_episode
+    from studio.linter import lint_episode
+
+    episode = load_episode(args.episode_id)
+    report = lint_episode(episode)
+    passed = bool(report.get("passed"))
+    env = CLIEnvelope(
+        ok=passed,
+        status="OK" if passed else "FAILED_QA",
+        error_code=None if passed else "QA_LINT_FAILED",
+        trace_id=trace_id,
+        message=f"Lint {'passed' if passed else 'failed'} for {args.episode_id} ({report['error_count']} errors)",
+        details=report,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Lint")
+    return int(ExitCode.OK if passed else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
+def _studio_step(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.ffmpeg_renderer import step_episode
+
+    refused = [s.strip() for s in str(args.mark_refused or "").split(",") if s.strip()]
+    res = step_episode(
+        episode_id=args.episode,
+        audio_path=Path(args.audio) if args.audio else None,
+        force_720p=bool(args.force_720p),
+        reconcile_fallback=bool(args.reconcile_fallback),
+        mark_refused=refused or None,
+        dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+        auto_deliver=True,
+    )
+    rc = int(res.get("exit_code", ExitCode.OK))
+    ok = bool(res.get("ok"))
+    state = str(res.get("agency_state") or ("OK" if ok else "ERROR"))
+    err_code: Optional[str] = None
+    if not ok:
+        if rc == int(ExitCode.AWAITING_HOST_ASSETS):
+            err_code = "AWAITING_HOST_ASSETS"
+        elif rc == int(ExitCode.RENDER_LOCK_BUSY):
+            err_code = "RENDER_LOCK_BUSY"
+        elif rc == int(ExitCode.ABORT_PRESSURE):
+            err_code = "ABORT_PRESSURE"
+        else:
+            err_code = "MEDIA_RENDER_OR_QA_FAILED"
+
+    env = CLIEnvelope(
+        ok=ok,
+        status=state,
+        error_code=err_code,
+        trace_id=trace_id,
+        message=str(res.get("message") or f"Episode {args.episode} -> {state}"),
+        details=res,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Step")
+    return rc
+
+
+def _studio_render(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.ffmpeg_renderer import step_episode
+
+    res = step_episode(
+        episode_id=args.episode_id,
+        audio_path=Path(args.audio) if args.audio else None,
+        force_720p=bool(args.force_720p),
+        auto_deliver=False,
+    )
+    rc = int(res.get("exit_code", ExitCode.OK))
+    ok = bool(res.get("ok"))
+    state = str(res.get("agency_state") or ("VERIFIED" if ok else "ERROR"))
+    err_code = None if ok else state
+    env = CLIEnvelope(
+        ok=ok,
+        status=state,
+        error_code=err_code,
+        trace_id=trace_id,
+        message=str(res.get("message") or f"Render {args.episode_id} -> {state}"),
+        details=res,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Render")
+    return rc
+
+
+def _studio_verify_media(args: argparse.Namespace, trace_id: str) -> int:
+    from tools.media_qa import inspect_media, verify_rendered_video
+
+    target = Path(args.target)
+    insp = inspect_media(target)
+    if not insp.get("ok"):
+        env = CLIEnvelope(
+            ok=False,
+            status="FAIL",
+            error_code="MEDIA_PROBE_FAILED",
+            trace_id=trace_id,
+            message="; ".join(insp.get("errors") or ["Media probe failed"]),
+            details=insp,
+        )
+        _emit_envelope(env, bool(args.json), label="Studio Verify Media")
+        return int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+    streams = (insp.get("probe_data") or {}).get("streams") or []
+    v_stream = next((s for s in streams if isinstance(s, dict) and s.get("codec_type") == "video"), None)
+    if not v_stream:
+        env = CLIEnvelope(
+            ok=False,
+            status="FAIL",
+            error_code="NO_VIDEO_STREAM",
+            trace_id=trace_id,
+            message="No video stream found in target media",
+            details=insp,
+        )
+        _emit_envelope(env, bool(args.json), label="Studio Verify Media")
+        return int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+    w = int(v_stream.get("width") or 0)
+    h = int(v_stream.get("height") or 0)
+    fps = 30
+    rate_raw = str(v_stream.get("avg_frame_rate") or v_stream.get("r_frame_rate") or "")
+    if "/" in rate_raw:
+        try:
+            num, den = rate_raw.split("/", 1)
+            if float(den) > 0:
+                fps = max(1, int(round(float(num) / float(den))))
+        except ValueError:
+            fps = 30
+
+    sheet_out = Path(args.sheet_out) if args.sheet_out else None
+    report = verify_rendered_video(
+        target,
+        expected_width=w,
+        expected_height=h,
+        expected_fps=fps,
+        audio_mode=args.audio_mode,
+        contact_sheet_path=sheet_out,
+        require_audio=True,
+    )
+    env = CLIEnvelope(
+        ok=report.ok,
+        status=report.status,
+        error_code=None if report.ok else "MEDIA_QA_FAILED",
+        trace_id=trace_id,
+        message="Rendered video verified" if report.ok else "; ".join(report.errors),
+        details=report.to_dict(),
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Verify Media")
+    return int(ExitCode.OK if report.ok else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
+def _studio_deliver(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.delivery import deliver_episode
+
+    deliv = deliver_episode(
+        args.episode_id,
+        dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+    )
+    env = CLIEnvelope(
+        ok=True,
+        status="DELIVERED",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Delivered episode {args.episode_id} to {deliv['dest_dir']}",
+        details=deliv,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Deliver")
+    return int(ExitCode.OK)
+
+
+def _studio_clip(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.edl_clipper import clip_video
+
+    res = clip_video(
+        source_path=Path(args.source),
+        transcript_path=Path(args.transcript) if args.transcript else None,
+        extract=bool(args.extract),
+        top_k=args.top_k,
+        aspect_ratio=args.aspect,
+        reframe=args.reframe,
+        force_720p=bool(getattr(args, "force_720p", False)),
+        dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+    )
+    rc = int(res.get("exit_code", ExitCode.OK))
+    ok = bool(res.get("ok"))
+    env = CLIEnvelope(
+        ok=ok,
+        status="OK" if ok else "ERROR",
+        error_code=None if ok else "CLIP_EXTRACTION_FAILED",
+        trace_id=trace_id,
+        message=f"5D EDL clip ({res.get('mode')}) -> {len(res.get('candidates') or [])} candidates",
+        details=res,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Clip")
+    return rc
+
+
+def _studio_list(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.episodes import list_episodes
+
+    rows = list_episodes()
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Found {len(rows)} episode(s)",
+        details={"episodes": rows, "count": len(rows)},
+    )
+    _emit_envelope(env, bool(args.json), label="Studio List")
+    return int(ExitCode.OK)
+
+
+def _studio_show(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.episodes import load_episode
+
+    ep = load_episode(args.episode_id)
+    env = CLIEnvelope(
+        ok=True,
+        status=str(ep.get("agency_state") or "OK"),
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Episode {args.episode_id}",
+        details={"episode": ep},
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Show")
+    return int(ExitCode.OK)
+
+
+def cmd_studio(args: argparse.Namespace) -> None:
+    trace_id = _new_trace_id()
+    as_json = bool(getattr(args, "json", False))
+    sub = getattr(args, "studio_cmd", None)
+
+    handlers = {
+        "presets": _studio_presets,
+        "hooks": _studio_hooks,
+        "brief": _studio_brief,
+        "lint": _studio_lint,
+        "step": _studio_step,
+        "render": _studio_render,
+        "verify-media": _studio_verify_media,
+        "deliver": _studio_deliver,
+        "clip": _studio_clip,
+        "list": _studio_list,
+        "show": _studio_show,
+    }
+    fn = handlers.get(sub)
+    if fn is None:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="UNKNOWN_STUDIO_SUBCOMMAND",
+            trace_id=trace_id,
+            message=f"Unknown studio subcommand: {sub}",
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Studio")
+        sys.exit(int(ExitCode.CLI_OR_THROTTLE))
+
+    try:
+        rc = fn(args, trace_id)
+        sys.exit(rc)
+    except PermissionError as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="SECURITY_VIOLATION",
+            error_code="SECURITY_VIOLATION",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Studio")
+        sys.exit(int(ExitCode.SECURITY_VIOLATION))
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="INVALID_INPUT_OR_NOT_FOUND",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Studio")
+        sys.exit(int(ExitCode.GENERAL_ERROR))
+    except RuntimeError as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="STUDIO_RUNTIME_ERROR",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Studio")
+        sys.exit(int(ExitCode.MEDIA_RENDER_OR_QA_FAILED))
+
+
+def _build_studio_parser(subparsers: Any) -> None:
+    st_root = subparsers.add_parser("studio", help="Creator Studio pipeline (brief, lint, step, render, clip, deliver)")
+    st_sub = st_root.add_subparsers(dest="studio_cmd", required=True)
+
+    p_presets = st_sub.add_parser("presets", help="List style and character presets")
+    p_presets.add_argument("--kind", choices=["style", "character"], default=None, help="Filter by preset kind")
+    p_presets.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_hooks = st_sub.add_parser("hooks", help="Select bilingual hook formulas")
+    p_hooks.add_argument("--category", type=str, default=None, help="Hook category filter")
+    p_hooks.add_argument("--funnel", type=str, default=None, help="Funnel filter")
+    p_hooks.add_argument("--lang", choices=["id", "en"], default="id", help="Hook template language")
+    p_hooks.add_argument("--topic", type=str, default="", help="Topic text for keyword overlap ranking")
+    p_hooks.add_argument("--exclude", type=str, default="", help="Comma-separated hook IDs to exclude")
+    p_hooks.add_argument("--limit", type=int, default=3, help="Max hooks to return")
+    p_hooks.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_brief = st_sub.add_parser("brief", help="Compile and QA-lint an episode brief")
+    p_brief.add_argument("--prompt", type=str, default=None, help="Plain topic prompt (offline fallback)")
+    p_brief.add_argument("--spec-file", type=str, default=None, help="Host-LLM structured JSON spec file")
+    p_brief.add_argument("--id", type=str, default=None, help="Episode slug ID")
+    p_brief.add_argument("--style", type=str, default=None, help="Style preset ID")
+    p_brief.add_argument("--character", type=str, default=None, help="Character preset ID")
+    p_brief.add_argument("--aspect", choices=["9:16", "16:9"], default=None, help="Video aspect ratio")
+    p_brief.add_argument("--duration", type=int, default=30, help="Target duration in seconds")
+    p_brief.add_argument("--mode", choices=["hybrid_ai", "programmatic"], default="hybrid_ai", help="Asset mode")
+    p_brief.add_argument("--lang", choices=["auto", "id", "en"], default="auto", help="Language selection")
+    p_brief.add_argument("--audio", type=str, default=None, help="Optional pre-staged speech audio path")
+    p_brief.add_argument("--export-prompts", action="store_true", help="Write prompts_external.json")
+    p_brief.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_lint = st_sub.add_parser("lint", help="Run QA-01..QA-15 lint on an existing episode")
+    p_lint.add_argument("episode_id", type=str, help="Episode ID")
+    p_lint.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_step = st_sub.add_parser("step", help="Advance episode state machine through assets, render, QA, and delivery")
+    p_step.add_argument("--episode", type=str, required=True, help="Episode ID")
+    p_step.add_argument("--audio", type=str, default=None, help="Optional speech audio path")
+    p_step.add_argument("--force-720p", action="store_true", help="Force 720p render profile")
+    p_step.add_argument("--reconcile-fallback", action="store_true", help="Fallback missing host images to local cards")
+    p_step.add_argument("--mark-refused", type=str, default="", help="Comma-separated scene IDs refused by safety filter")
+    p_step.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    p_step.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_render = st_sub.add_parser("render", help="Render and verify an episode without auto-delivery")
+    p_render.add_argument("episode_id", type=str, help="Episode ID")
+    p_render.add_argument("--audio", type=str, default=None, help="Optional speech audio path")
+    p_render.add_argument("--force-720p", action="store_true", help="Force 720p render profile")
+    p_render.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_vmedia = st_sub.add_parser("verify-media", help="Run fail-closed rendered video QA and contact sheet check")
+    p_vmedia.add_argument("target", type=str, help="Target .mp4 path")
+    p_vmedia.add_argument("--audio-mode", choices=["speech", "lavfi_ambient"], default="lavfi_ambient", help="Loudness band")
+    p_vmedia.add_argument("--sheet-out", type=str, default=None, help="Optional 6-tile contact sheet output path")
+    p_vmedia.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_deliv = st_sub.add_parser("deliver", help="Atomically deliver verified episode artifacts and attest in FactGate")
+    p_deliv.add_argument("episode_id", type=str, help="Episode ID")
+    p_deliv.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    p_deliv.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_clip = st_sub.add_parser("clip", help="Score and optionally extract 5D EDL Shorts from long-form video")
+    p_clip.add_argument("--source", type=str, required=True, help="Source video path")
+    p_clip.add_argument("--transcript", type=str, default=None, help="Optional .srt/.vtt/.json transcript path")
+    p_clip.add_argument("--extract", action="store_true", help="Extract, verify, and deliver top-K clips")
+    p_clip.add_argument("--top-k", type=int, default=3, help="Number of top non-overlapping clips")
+    p_clip.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
+    p_clip.add_argument("--reframe", choices=["pillarbox", "crop"], default=None, help="Reframing mode")
+    p_clip.add_argument("--force-720p", action="store_true", help="Force 720p extraction profile")
+    p_clip.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    p_clip.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_list = st_sub.add_parser("list", help="List studio episodes")
+    p_list.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_show = st_sub.add_parser("show", help="Show full episode.json payload")
+    p_show.add_argument("episode_id", type=str, help="Episode ID")
+    p_show.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+
+def main() -> None:
+    """Entrypoint for Muse7-Agency Unified CLI."""
+    parser = argparse.ArgumentParser(description="Muse7-Agency Control CLI")
+    subparsers = parser.add_subparsers(dest="subcommand", required=True)
+
+    subparsers.add_parser("init", help="Initialize Muse7-Agency data directories and schemas").add_argument(
+        "--json", action="store_true", help="Output in JSON"
+    )
+
+    st_parser = subparsers.add_parser("status", help="Check system resources, capabilities, and memory stats")
+    st_parser.add_argument("--json", action="store_true", help="Output in JSON")
+
+    subparsers.add_parser("govern", help="Evaluate governor policy decision")
+
+    rt_parser = subparsers.add_parser("route", help="Route query to relevant skill using BM25 and synonyms")
+    rt_parser.add_argument("query", type=str, help="Routing query")
+    rt_parser.add_argument("--top", type=int, default=5, help="Top K results")
+    rt_parser.add_argument("--installed-only", action="store_true", help="Search only installed skills")
+    rt_parser.add_argument("--catalog-only", action="store_true", help="Search only catalog skills")
+    rt_parser.add_argument("--json", action="store_true", help="Output in JSON")
+    rt_parser.add_argument("--envelope", action="store_true", help="Wrap JSON output in CLIEnvelope")
+
+    rg_parser = subparsers.add_parser("run-gated", help="Run command under taint guard, resource governor, and factgate")
+    rg_parser.add_argument("--task-key", type=str, required=True, help="Task key for dead-end tracking")
+    rg_parser.add_argument("--evidence-id", type=str, help="Evidence ledger ID")
+    rg_parser.add_argument("--timeout", type=float, default=None, help="Timeout in seconds (defaults to worker_timeout_s)")
+    rg_parser.add_argument("--bwrap", action="store_true", help="Run inside bwrap sandbox wrapper")
+    rg_parser.add_argument("--watch", nargs="*", help="Watched files for FactGate SHA-256 witness")
+    rg_parser.add_argument("cmd_args", nargs=argparse.REMAINDER, help="Command to execute")
+
+    rp_parser = subparsers.add_parser("reap", help="Run resource reaper (orphans, tmp, gc, swap delta)")
+    rp_parser.add_argument("--prune-memory", action="store_true", help="Prune expired memory entries")
+    rp_parser.add_argument("--compact-sessions", action="store_true", help="Compact older session entries")
+
+    vf_parser = subparsers.add_parser("verify", help="Verify FactGate witness ledger or git diff hygiene")
+    vf_parser.add_argument("--evidence-id", type=str, help="Specific evidence ID to verify")
+    vf_parser.add_argument("--diff", action="store_true", help="Scan git diff for hygiene issues")
+    vf_parser.add_argument("--staged", action="store_true", help="Scan staged git diff (requires --diff)")
+    vf_parser.add_argument("--base", type=str, help="Scan git diff against base ref (requires --diff)")
+    vf_parser.add_argument("--strict", action="store_true", help="Fail if diff hygiene findings exist (requires --diff)")
+    vf_parser.add_argument("--json", action="store_true", help="Output in JSON")
+    vf_parser.add_argument("--envelope", action="store_true", help="Wrap JSON output in CLIEnvelope")
+
+    mem_add_parser = subparsers.add_parser("mem-add", help="Add a memory entry")
+    mem_add_parser.add_argument("--content", type=str, required=True, help="Memory content")
+    mem_add_parser.add_argument("--category", type=str, default="general", help="Memory category")
+    mem_add_parser.add_argument("--ttl-hours", type=float, default=24.0, help="TTL hours")
+    mem_add_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    mem_search_parser = subparsers.add_parser("mem-search", help="Search memory entries using FTS5")
+    mem_search_parser.add_argument("query", type=str, help="Search query")
+    mem_search_parser.add_argument("--limit", type=int, default=10, help="Max results")
+    mem_search_parser.add_argument("--json", action="store_true", help="Output JSON")
+    mem_search_parser.add_argument("--envelope", action="store_true", help="Wrap JSON output in CLIEnvelope")
+
+    mem_forget_parser = subparsers.add_parser("mem-forget", help="Prune or forget expired memory entries")
+    mem_forget_parser.add_argument("--hard-delete-hours", type=float, default=168.0, help="Hard delete hours older than")
+    mem_forget_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    der_parser = subparsers.add_parser("dead-end-reset", help="Reset dead-end tracker entry for task key")
+    der_parser.add_argument("--task-key", type=str, required=True, help="Task key to reset")
+    der_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    ins_parser = subparsers.add_parser("inspect", help="Inspect artifact blueprint")
+    ins_parser.add_argument("target", type=str, help="Target file or directory")
+    ins_parser.add_argument("--max-files", type=int, default=500, help="Max files to scan")
+    ins_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    scan_parser = subparsers.add_parser("scan-sec", help="Scan path for secrets and unsafe sinks")
+    scan_parser.add_argument("target", type=str, help="Target file or directory")
+    scan_parser.add_argument("--max-files", type=int, default=500, help="Max files to scan")
+    scan_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    mq_parser = subparsers.add_parser("media-qa", help="Inspect media properties and render contact sheet")
+    mq_parser.add_argument("target", type=str, help="Target media file")
+    mq_parser.add_argument("--check-black", action="store_true", help="Check black frames")
+    mq_parser.add_argument("--contact-sheet", type=str, help="Contact sheet output image path")
+    mq_parser.add_argument("--cols", type=int, default=4, help="Contact sheet columns")
+    mq_parser.add_argument("--rows", type=int, default=3, help="Contact sheet rows")
+    mq_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    hum_parser = subparsers.add_parser("humanize", help="Extract text and analyze office/academic humanizer metrics")
+    hum_parser.add_argument("target", type=str, help="Target document file")
+    hum_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    off_parser = subparsers.add_parser("offload-plan", help="Plan cloud offload pathway")
+    off_parser.add_argument("--task-type", type=str, required=True, help="Task type")
+    off_parser.add_argument("--ram-mib", type=float, default=100.0, help="Estimated RAM MiB")
+    off_parser.add_argument("--needs-gpu", action="store_true", help="Requires GPU")
+    off_parser.add_argument("--needs-browser", action="store_true", help="Requires browser")
+    off_parser.add_argument("--endpoint", type=str, help="GPU endpoint")
+    off_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    wh_parser = subparsers.add_parser("wire-home", help="Wire Muse7-Agency profile blocks in home directory")
+    wh_parser.add_argument("--home-dir", type=str, help="Target home directory")
+    wh_parser.add_argument("--muse7-home", type=str, help="Muse7-Agency home/root directory")
+    wh_parser.add_argument("--data-dir", type=str, help="Muse7-Agency data directory")
+    wh_parser.add_argument("--dry-run", action="store_true", help="Dry run without writing files")
+    wh_parser.add_argument("--unwire", action="store_true", help="Remove wiring blocks")
+    wh_parser.add_argument("--no-shim", action="store_true", help="Do not install command shim")
+    wh_parser.add_argument("--json", action="store_true", help="Output in JSON")
+
+    update_parser = subparsers.add_parser("update", help="Run Muse7-Agency self-update or check for updates")
+    update_parser.add_argument("--check", action="store_true", help="Check only without updating")
+    update_parser.add_argument("--dry-run", action="store_true", help="Dry run update")
+    update_parser.add_argument("--no-wire", action="store_true", help="Skip home wiring during update")
+    update_parser.add_argument("--wire-home", action="store_true", help="Compatibility alias ensuring home wiring runs")
+    update_parser.add_argument("--no-tests", action="store_true", help="Skip post-update test suite")
+    update_parser.add_argument("--no-shim", action="store_true", help="Skip command shim installation")
+    update_parser.add_argument("--rollback", action="store_true", help="Rollback to previous commit")
+    update_parser.add_argument("--remote", type=str, default="origin", help="Git remote")
+    update_parser.add_argument("--branch", type=str, default="main", help="Git branch")
+    update_parser.add_argument("--home-dir", type=str, help="User home directory")
+    update_parser.add_argument("--muse7-home", type=str, help="Muse7-Agency home directory")
+    update_parser.add_argument("--data-dir", type=str, help="Muse7-Agency data directory")
+    update_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    doc_parser = subparsers.add_parser("doctor", help="Run self-healing checks and maintenance")
+    doc_parser.add_argument("--fix", action="store_true", help="Apply auto-fixes")
+    doc_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    forge_parser = subparsers.add_parser("forge-skill", help="Forge and validate custom skill")
+    forge_parser.add_argument("--slug", type=str, required=True, help="Skill slug")
+    forge_parser.add_argument("--name", type=str, required=True, help="Skill name")
+    forge_parser.add_argument("--domain", type=str, default="software_engineering", help="Skill domain")
+    forge_parser.add_argument("--description", type=str, required=True, help="Skill description")
+    forge_parser.add_argument("--instructions", type=str, help="Skill instructions")
+    forge_parser.add_argument("--instructions-file", type=str, help="Instructions markdown file path")
+    forge_parser.add_argument("--test-query", type=str, help="Query to test routing")
+    forge_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    acq_parser = subparsers.add_parser("acquire-skill", help="Acquire or remove skill from catalog")
+    acq_parser.add_argument("slug", type=str, help="Catalog skill slug")
+    acq_parser.add_argument("--remove", action="store_true", help="Remove acquired skill")
+    acq_parser.add_argument("--dry-run", action="store_true", help="Dry run action")
+    acq_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    ui_parser = subparsers.add_parser("ui-audit", help="Audit static HTML/CSS/DESIGN.md against anti-slop guidelines")
+    ui_parser.add_argument("target", type=str, nargs="?", default=".", help="Target file or directory")
+    ui_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    mp_parser = subparsers.add_parser("motion-plan", help="Generate motion graphics plan and scene script")
+    mp_parser.add_argument("--title", type=str, default="Cinematic Promo", help="Motion title")
+    mp_parser.add_argument("--duration", type=float, default=10.0, help="Duration in seconds")
+    mp_parser.add_argument("--fps", type=int, default=30, help="Frames per second")
+    mp_parser.add_argument("--resolution", type=str, default="1080x1920", help="Resolution WxH")
+    mp_parser.add_argument("--output-dir", type=str, help="Output directory for scene files")
+    mp_parser.add_argument("--write", action="store_true", help="Write scene files to output directory")
+    mp_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    ri_parser = subparsers.add_parser("research-ingest", help="Ingest cloud web research with CAPTCHA check and taint guard")
+    ri_parser.add_argument("--url", type=str, required=True, help="Source URL")
+    ri_parser.add_argument("--text", type=str, help="Raw research text")
+    ri_parser.add_argument("--input", type=str, help="Input file path containing raw research")
+    ri_parser.add_argument("--topic", type=str, default="general", help="Research topic")
+    ri_parser.add_argument("--ttl-hours", type=float, default=24.0, help="TTL hours")
+    ri_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    wf_parser = subparsers.add_parser("offload-workflow", help="Generate GitHub Actions CI workflow YAML")
+    wf_parser.add_argument("--kind", type=str, default="heavy-test", help="Job kind (rust, go, docker, blender, heavy-test)")
+    wf_parser.add_argument("--repo", type=str, default="muse7-agency", help="Repository name")
+    wf_parser.add_argument("--cmd", action="append", help="Commands to execute")
+    wf_parser.add_argument("--output", type=str, help="Output YAML file path")
+    wf_parser.add_argument("--timeout-min", type=int, default=30, help="Timeout in minutes")
+    wf_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    _build_studio_parser(subparsers)
+
+    args = parser.parse_args()
+
+    if args.subcommand == "wire-home":
+        cmd_wire_home(args)
+    elif args.subcommand == "mem-add":
+        cmd_mem_add(args)
+    elif args.subcommand == "mem-search":
+        cmd_mem_search(args)
+    elif args.subcommand == "mem-forget":
+        cmd_mem_forget(args)
+    elif args.subcommand == "dead-end-reset":
+        cmd_dead_end_reset(args)
+    elif args.subcommand == "update":
+        cmd_update(args)
+    elif args.subcommand == "init":
+        cmd_init(args)
+    elif args.subcommand == "status":
+        cmd_status(args)
+    elif args.subcommand == "govern":
+        cmd_govern(args)
+    elif args.subcommand == "route":
+        cmd_route(args)
+    elif args.subcommand == "run-gated":
+        cmd_run_gated(args)
+    elif args.subcommand == "reap":
+        cmd_reap(args)
+    elif args.subcommand == "verify":
+        cmd_verify(args)
+    elif args.subcommand == "inspect":
+        cmd_inspect(args)
+    elif args.subcommand == "scan-sec":
+        cmd_scan_sec(args)
+    elif args.subcommand == "media-qa":
+        cmd_media_qa(args)
+    elif args.subcommand == "humanize":
+        cmd_humanize(args)
+    elif args.subcommand == "offload-plan":
+        cmd_offload_plan(args)
+    elif args.subcommand == "doctor":
+        from tools.doctor import run_doctor
+
+        res = run_doctor(fix=getattr(args, "fix", False))
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Overall Status: {res['overall_status']}")
+            for k, v in res["checks"].items():
+                print(f" - {k}: {v['status']}")
+        sys.exit(0 if res["overall_status"] != "UNHEALTHY" else 1)
+    elif args.subcommand == "forge-skill":
+        from tools.skill_forge import forge_skill
+
+        if getattr(args, "instructions", None):
+            instructions_text = args.instructions
+        elif getattr(args, "instructions_file", None):
+            instructions_text = Path(args.instructions_file).read_text(encoding="utf-8")
+        else:
+            instructions_text = f"Execute steps for {args.name}."
+
+        res = forge_skill(
+            slug=args.slug,
+            name=args.name,
+            domain=args.domain,
+            description=args.description,
+            instructions=instructions_text,
+            test_query=args.test_query,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Status: {res['status']} | Slug: {res['slug']} | Verified: {res['routed_verified']}")
+        sys.exit(0 if res["status"] == "CREATED" else 1)
+    elif args.subcommand == "acquire-skill":
+        cmd_acquire_skill(args)
+    elif args.subcommand == "ui-audit":
+        from tools.ui_audit import audit_ui
+
+        res = audit_ui(Path(args.target))
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Status: {res['status']} | Score: {res['score']}/100 | Files: {res['files_audited']}")
+        sys.exit(0 if res["score"] >= 70 else 1)
+    elif args.subcommand == "motion-plan":
+        from tools.motion_pipeline import generate_motion_plan
+
+        res = generate_motion_plan(
+            title=args.title,
+            duration_sec=args.duration,
+            fps=args.fps,
+            resolution=args.resolution,
+            output_dir=Path(args.output_dir) if args.output_dir else None,
+            write_files=args.write,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Motion Plan: {res['title']} ({res['resolution']} @ {res['fps']}fps)")
+        sys.exit(0)
+    elif args.subcommand == "research-ingest":
+        from tools.research_synthesizer import ingest_research
+
+        raw_txt = args.text or (Path(args.input).read_text(encoding="utf-8") if args.input else "")
+        res = ingest_research(
+            source_url=args.url,
+            raw_content=raw_txt,
+            topic=args.topic,
+            ttl_hours=args.ttl_hours,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"Status: {res['status']}")
+        if res["status"] == "BLOCKED_CAPTCHA":
+            sys.exit(4)
+        sys.exit(0 if res["status"] == "INGESTED" else 1)
+    elif args.subcommand == "offload-workflow":
+        from tools.cloud_offload import generate_github_workflow
+
+        try:
+            res = generate_github_workflow(
+                job_kind=args.kind,
+                repo_name=args.repo,
+                commands=args.cmd,
+                output_path=Path(args.output) if args.output else None,
+                timeout_minutes=args.timeout_min,
+            )
+            if getattr(args, "json", False):
+                print(json.dumps({"status": "SUCCESS", **res}, indent=2))
+            else:
+                print(f"Workflow Generated for {res['job_kind']} (Output: {res['output_path']})")
+            sys.exit(0)
+        except Exception as e:
+            err_data = {"status": "ERROR", "error": str(e)}
+            if getattr(args, "json", False):
+                print(json.dumps(err_data, indent=2))
+            else:
+                print(f"Error: {e}", file=sys.stderr)
+            sys.exit(5)
+    elif args.subcommand == "studio":
+        cmd_studio(args)
+
+
+if __name__ == "__main__":
+    main()

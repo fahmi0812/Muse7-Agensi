@@ -1,0 +1,24 @@
+{
+  "id": "chalk-doodle",
+  "kind": "style",
+  "name": "Chalk Doodle",
+  "tagline": "Zen Style — papan tulis kapur gelap, garis hand-drawn wobble, gerak snappy.",
+  "prompt_modifier": "hand-drawn chalk illustration on dark slate chalkboard, pastel chalk strokes, warm storybook doodle texture",
+  "negative_prompt": "photorealistic 3D, glossy plastic, harsh neon, watermark, blurry, messy smudges, illegible garbled text",
+  "palette_hex": {
+    "bg": "#1B2327",
+    "fg": "#F4F1EA",
+    "accent": "#FBBF24",
+    "muted": "#9CA3AF"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "chalk_matte",
+  "card_layout": "center_statement",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#F4F1EA",
+    "highlight_hex": "#FBBF24",
+    "outline_hex": "#111827",
+    "outline_px": 4
+  }
+}

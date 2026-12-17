@@ -1,0 +1,46 @@
+{
+  "id": "char-archivist-narrator",
+  "kind": "character",
+  "name": "Archivist Narrator",
+  "tagline": "Penutur arsip tenang berambut perak-gelap, kacamata tortoiseshell, dan aksen pita crimson.",
+  "role": "Calm historical and investigative storyteller",
+  "anchor_tokens": "composed stylized archival researcher, silver-streaked dark hair, tortoiseshell glasses, signature crimson bookmark ribbon accent",
+  "wardrobe_tokens": [
+    "olive tweed waistcoat over ivory collared shirt with crimson pocket ribbon",
+    "deep navy wool cardigan over crisp parchment shirt with crimson cuff tab",
+    "camel trench coat with crimson lapel thread"
+  ],
+  "expression_range": [
+    "calm observant gaze",
+    "thoughtful brow furrow",
+    "subtle knowing nod",
+    "careful folio inspection"
+  ],
+  "base_appearance": "composed stylized archival researcher with silver-streaked dark hair, tortoiseshell glasses, signature crimson bookmark ribbon accent, calm observant gaze",
+  "appearance": "composed stylized archival researcher with silver-streaked dark hair, tortoiseshell glasses, olive tweed waistcoat over ivory shirt, signature crimson bookmark ribbon",
+  "absence_lock": "no hat, no sunglasses, no modern smartwatch, no brand logos",
+  "persona": {
+    "voice_style": "tenang, kronologis, menimbang arsip sebelum menarik kesimpulan",
+    "catchphrase": "Catatan pinggir sering menyimpan kunci sebenarnya.",
+    "worldview": "Setiap peristiwa besar meninggalkan jejak kecil di arsip yang bisa dilacak."
+  },
+  "wardrobe_matrix": [
+    {
+      "slot": "slot_1",
+      "outfit": "olive tweed waistcoat over ivory collared shirt with crimson pocket ribbon",
+      "default_env": "warm archival map reading room"
+    },
+    {
+      "slot": "slot_2",
+      "outfit": "deep navy wool cardigan over crisp parchment shirt with crimson cuff tab",
+      "default_env": "quiet museum restoration desk"
+    },
+    {
+      "slot": "slot_3",
+      "outfit": "camel trench coat with crimson lapel thread",
+      "default_env": "evening stone archive courtyard"
+    }
+  ],
+  "prompt_modifier": "consistent character design of Archivist Narrator, composed stylized archival researcher with silver-streaked dark hair, tortoiseshell glasses, olive tweed waistcoat, calm storytelling posture",
+  "negative_prompt": "casual hoodie, distorted glasses, extra limbs, blurry, watermark"
+}

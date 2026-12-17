@@ -1,0 +1,690 @@
+"""Deterministic QA-01..QA-15 pre-render and publish-pack linter for Muse7-Agency Studio."""
+import re
+from pathlib import Path
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+
+from core.taint_guard import TaintGuard
+from studio.presets import load_preset
+
+NO_AI_SLOP_PATTERNS: Tuple[Tuple[str, str, re.Pattern], ...] = (
+    ("SLOP-01", "di era digital", re.compile(r"di era digital", re.IGNORECASE)),
+    ("SLOP-02", "pernahkah kamu/anda berpikir", re.compile(r"pernahkah (?:kamu|anda) berpikir", re.IGNORECASE)),
+    ("SLOP-03", "dalam dunia yang terus berkembang", re.compile(r"dalam dunia yang terus berkembang", re.IGNORECASE)),
+    ("SLOP-04", "in today's fast-paced", re.compile(r"in today'?s fast-paced", re.IGNORECASE)),
+    ("SLOP-05", "have you ever wondered", re.compile(r"have you ever wondered", re.IGNORECASE)),
+    ("SLOP-06", "bukan hanya X melainkan", re.compile(r"bukan hanya .{1,60} melainkan", re.IGNORECASE)),
+    ("SLOP-07", "tidak hanya X tetapi juga", re.compile(r"tidak hanya .{1,60} tetapi juga", re.IGNORECASE)),
+    ("SLOP-08", "it's not just X it's", re.compile(r"it'?s not just .{1,60} it'?s", re.IGNORECASE)),
+    ("SLOP-09", "not about X it's about", re.compile(r"not about .{1,60} it'?s about", re.IGNORECASE)),
+    ("SLOP-10", "what nobody tells you", re.compile(r"what nobody tells you", re.IGNORECASE)),
+    ("SLOP-11", "rahasia yang disembunyikan", re.compile(r"rahasia yang disembunyikan", re.IGNORECASE)),
+    ("SLOP-12", "the truth about X nobody", re.compile(r"the truth about .{1,50} nobody", re.IGNORECASE)),
+    ("SLOP-13", "here's why that matters", re.compile(r"here'?s why that matters", re.IGNORECASE)),
+    ("SLOP-14", "tonton sampai habis", re.compile(r"tonton sampai habis", re.IGNORECASE)),
+    ("SLOP-15", "watch till/until the end", re.compile(r"watch (?:till|until) the end", re.IGNORECASE)),
+    ("SLOP-16", "like dan subscribe sekarang", re.compile(r"like dan subscribe sekarang", re.IGNORECASE)),
+    ("SLOP-17", "mind-blowing", re.compile(r"\bmind-blowing\b", re.IGNORECASE)),
+    ("SLOP-18", "game-changer", re.compile(r"\bgame-changer\b", re.IGNORECASE)),
+    ("SLOP-19", "revolutionary", re.compile(r"\brevolutionary\b", re.IGNORECASE)),
+    ("SLOP-20", "unlock the power", re.compile(r"unlock the power", re.IGNORECASE)),
+    ("SLOP-21", "delve into", re.compile(r"\bdelve(?:s|d)? into\b", re.IGNORECASE)),
+    ("SLOP-22", "tapestry", re.compile(r"\btapestry\b", re.IGNORECASE)),
+    ("SLOP-23", "testament to", re.compile(r"\btestament to\b", re.IGNORECASE)),
+    ("SLOP-24", "kesimpulannya adalah", re.compile(r"kesimpulannya adalah", re.IGNORECASE)),
+)
+
+ID_STOPWORDS: FrozenSet[str] = frozenset(
+    {
+        "yang", "dan", "di", "ke", "dari", "ini", "itu", "untuk", "dengan",
+        "pada", "adalah", "atau", "dalam", "saat", "bisa", "akan", "tidak",
+        "bukan", "kenapa", "cara", "apa", "bagaimana", "karena", "namun",
+        "tapi", "maka", "setiap", "hanya", "juga", "agar", "saatnya",
+    }
+)
+
+EN_STOPWORDS: FrozenSet[str] = frozenset(
+    {
+        "the", "and", "of", "to", "in", "for", "on", "with", "that", "this",
+        "is", "are", "was", "were", "it", "not", "but", "why", "how", "what",
+        "from", "by", "as", "at", "or", "an", "be", "can", "will", "if", "when",
+    }
+)
+
+_TOKEN_RE = re.compile(r"[a-z]+", re.IGNORECASE)
+_DIGIT_TOKEN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\b")
+_PUNCT_CLUSTER_RE = re.compile(r"[!?]+")
+_CONSECUTIVE_CAPS_RE = re.compile(r"\b[A-Z]{2,}\b(?:\s+\b[A-Z]{2,}\b){3,}")
+_DOUBLE_QUOTE_RE = re.compile(r'"[^"\n]{2,}"')
+_SINGLE_QUOTE_RE = re.compile(r"(?:^|[\s(\[{])'[^'\n]{2,}'(?=$|[\s.,!?;:)\]}])")
+_ASPECT_9_16_RE = re.compile(r"\b9\s*:\s*16\b")
+_ASPECT_16_9_RE = re.compile(r"\b16\s*:\s*9\b")
+
+LIKENESS_RE = re.compile(
+    r"\b(?:"
+    r"deepfake of|celebrity face of|exact face of|real face of|photorealistic celebrity|"
+    r"mirip wajah artis|wajah asli presiden|wajah asli artis|"
+    r"suara asli presiden|suara asli artis|clone voice of"
+    r")\b",
+    re.IGNORECASE,
+)
+
+TRADEMARK_IP_RE = re.compile(
+    r"\b(?:"
+    r"pixar|disney|dreamworks|ghibli|marvel|dc comics|"
+    r"superman|batman|bat-man|spiderman|spider-man|ironman|iron man|hulk"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_REALISTIC_DISCLOSURE_TRIGGER_RE = re.compile(
+    r"\b(?:"
+    r"photorealistic|35mm documentary|real human|human interview|news anchor|"
+    r"breaking news|berita terkini|finansial|saham|kripto|investasi|ekonomi|"
+    r"sejarah|historical|finance|economy|documentary footage"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_PUBLISH_DISCLOSURE_RE = re.compile(
+    r"\b(?:"
+    r"ai|artificial\s+intelligence|synthetic|sintetis|ai-generated|"
+    r"dibuat\s+dengan\s+ai|rekayasa\s+ai|konten\s+ai"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _finding(
+    rule_id: str,
+    scene_id: str,
+    message: str,
+    fix_hint: str,
+    severity: str = "ERROR",
+) -> Dict[str, Any]:
+    return {
+        "rule_id": rule_id,
+        "severity": severity,
+        "scene_id": scene_id,
+        "message": message,
+        "fix_hint": fix_hint,
+    }
+
+
+def _check_slop(text: str, scene_id: str, findings: List[Dict[str, Any]]) -> None:
+    if not text:
+        return
+    for slop_id, slop_desc, slop_re in NO_AI_SLOP_PATTERNS:
+        if slop_re.search(text):
+            findings.append(
+                _finding(
+                    "QA-01",
+                    scene_id,
+                    f"AI-slop phrase {slop_id} ({slop_desc}) detected",
+                    "Replace generic AI filler phrase with concrete factual phrasing.",
+                )
+            )
+
+
+def _check_language_parity(
+    text: str,
+    expected_lang: str,
+    scene_id: str,
+    findings: List[Dict[str, Any]],
+) -> None:
+    if expected_lang not in ("id", "en"):
+        findings.append(
+            _finding(
+                "QA-15",
+                scene_id,
+                f"Unsupported language {expected_lang!r} (expected 'id' or 'en')",
+                "Set language to 'id' or 'en'.",
+            )
+        )
+        return
+    tokens = [t.lower() for t in _TOKEN_RE.findall(text or "")]
+    id_hits = sum(1 for t in tokens if t in ID_STOPWORDS)
+    en_hits = sum(1 for t in tokens if t in EN_STOPWORDS)
+
+    if expected_lang == "id":
+        if (en_hits > id_hits and en_hits >= 2) or (id_hits == 0 and en_hits >= 1):
+            findings.append(
+                _finding(
+                    "QA-15",
+                    scene_id,
+                    f"Language mismatch for 'id' (id_stopwords={id_hits}, en_stopwords={en_hits})",
+                    "Rewrite text in Indonesian to match episode.language='id'.",
+                )
+            )
+    else:
+        if (id_hits > en_hits and id_hits >= 2) or (en_hits == 0 and id_hits >= 1):
+            findings.append(
+                _finding(
+                    "QA-15",
+                    scene_id,
+                    f"Language mismatch for 'en' (en_stopwords={en_hits}, id_stopwords={id_hits})",
+                    "Rewrite text in English to match episode.language='en'.",
+                )
+            )
+
+
+def _check_title_hygiene(title: str, findings: List[Dict[str, Any]]) -> None:
+    clean = str(title or "").strip()
+    if not clean or len(clean) > 90:
+        findings.append(
+            _finding(
+                "QA-06",
+                "episode",
+                f"Title length {len(clean)} must be 1..90 characters",
+                "Trim title to <= 90 non-empty characters.",
+            )
+        )
+    clusters = _PUNCT_CLUSTER_RE.findall(clean)
+    if len(clusters) > 1:
+        findings.append(
+            _finding(
+                "QA-06",
+                "episode",
+                f"Title has {len(clusters)} exclamation/question clusters (max 1)",
+                "Keep at most one '!' or '?' cluster in title.",
+            )
+        )
+    if _CONSECUTIVE_CAPS_RE.search(clean):
+        findings.append(
+            _finding(
+                "QA-06",
+                "episode",
+                "Title contains > 3 consecutive ALL-CAPS words",
+                "Use natural sentence or title casing without shouting.",
+            )
+        )
+
+
+def lint_episode(
+    episode: Dict[str, Any],
+    host_batch: Optional[Dict[str, Any]] = None,
+    assets_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Run deterministic QA-01..QA-15 checks over an episode dict and optional HostSyscallBatch."""
+    findings: List[Dict[str, Any]] = []
+    guard = TaintGuard()
+
+    ep_id = str(episode.get("episode_id") or "")
+    title = str(episode.get("title") or "")
+    topic = str(episode.get("topic") or "")
+    language = str(episode.get("language") or "")
+    aspect_ratio = str(episode.get("aspect_ratio") or "")
+    audio_mode = str(episode.get("audio_mode") or "lavfi_ambient").strip().lower()
+    brief = episode.get("brief_6slot") if isinstance(episode.get("brief_6slot"), dict) else {}
+    scenes = list(episode.get("scenes") or [])
+
+    # QA-06: Title hygiene
+    _check_title_hygiene(title, findings)
+
+    # QA-01 & QA-10 on root and brief fields
+    root_fields: List[Tuple[str, str]] = [
+        ("episode", title),
+        ("episode", topic),
+    ]
+    for bkey in ("hook_tension", "audience_stakes", "core_twist", "proof_evidence", "payoff_loop"):
+        root_fields.append(("episode", str(brief.get(bkey) or "")))
+
+    for loc, txt in root_fields:
+        _check_slop(txt, loc, findings)
+        _, hits = guard.scrub_untrusted_text(txt)
+        if hits:
+            findings.append(
+                _finding(
+                    "QA-10",
+                    loc,
+                    f"TaintGuard detected untrusted pattern(s): {', '.join(hits)}",
+                    "Remove prompt-injection directives or secret tokens from text.",
+                )
+            )
+
+    # QA-04: Non-empty 6-slot fields & S01 <= 3.5s
+    required_brief = ("hook_tension", "audience_stakes", "core_twist", "proof_evidence", "payoff_loop", "style_preset")
+    empty_brief = [k for k in required_brief if not str(brief.get(k) or "").strip()]
+    if empty_brief:
+        findings.append(
+            _finding(
+                "QA-04",
+                "episode",
+                f"Empty Brief6Slot fields: {', '.join(empty_brief)}",
+                "Populate all required Brief6Slot fields.",
+            )
+        )
+    if not scenes:
+        findings.append(
+            _finding(
+                "QA-04",
+                "episode",
+                "Episode has zero scenes",
+                "Add at least one scene with S01 duration_sec <= 3.5.",
+            )
+        )
+    else:
+        s01_dur = float(scenes[0].get("duration_sec") or 0.0)
+        if s01_dur <= 0.0 or s01_dur > 3.5:
+            findings.append(
+                _finding(
+                    "QA-04",
+                    str(scenes[0].get("scene_id") or "S01"),
+                    f"Opening scene duration {s01_dur:.2f}s exceeds 3.5s cap",
+                    "Shorten S01 opening hook to <= 3.5 seconds.",
+                )
+            )
+
+    # QA-08: Aspect ratio and preset layout match
+    style_id = str(episode.get("style_preset") or brief.get("style_preset") or "").strip()
+    style_data: Optional[Dict[str, Any]] = None
+    if style_id:
+        try:
+            style_data = load_preset(style_id, assets_dir=assets_dir, expected_kind="style")
+        except (FileNotFoundError, ValueError):
+            style_data = None
+    if aspect_ratio not in ("9:16", "16:9"):
+        findings.append(
+            _finding(
+                "QA-08",
+                "episode",
+                f"Unsupported aspect_ratio {aspect_ratio!r} (expected '9:16' or '16:9')",
+                "Set aspect_ratio to '9:16' or '16:9'.",
+            )
+        )
+    if style_data is None:
+        findings.append(
+            _finding(
+                "QA-08",
+                "episode",
+                f"Unknown or invalid style_preset {style_id!r}",
+                "Select a valid style preset from assets/presets/.",
+            )
+        )
+    elif style_data.get("card_layout") not in ("split_stat", "center_statement", "forensic_grid"):
+        findings.append(
+            _finding(
+                "QA-08",
+                "episode",
+                f"Preset {style_id!r} missing valid card_layout",
+                "Set preset card_layout to split_stat, center_statement, or forensic_grid.",
+            )
+        )
+
+    # QA-09: Causal progression for >= 3 scenes
+    hook_tension = str(brief.get("hook_tension") or "")
+    core_twist = str(brief.get("core_twist") or "")
+    if len(scenes) >= 3:
+        norm_hook = " ".join(hook_tension.lower().split())
+        norm_twist = " ".join(core_twist.lower().split())
+        if not norm_twist or norm_twist == norm_hook:
+            findings.append(
+                _finding(
+                    "QA-09",
+                    "episode",
+                    "Multi-scene episode must have distinct core_twist != hook_tension",
+                    "Provide a causal twist distinct from the opening hook_tension.",
+                )
+            )
+
+    # QA-07: HostSyscallBatch bounds
+    batch = host_batch if host_batch is not None else episode.get("host_batch")
+    if isinstance(batch, dict):
+        items = batch.get("items") or []
+        max_calls = int(batch.get("max_calls", 4))
+        if len(items) > 4 or max_calls > 4:
+            findings.append(
+                _finding(
+                    "QA-07",
+                    "episode",
+                    f"HostSyscallBatch exceeds 4 calls (items={len(items)}, max_calls={max_calls})",
+                    "Limit HostSyscallBatch to <= 4 total image calls.",
+                )
+            )
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            dep = item.get("depends_on")
+            if dep not in (None, "", "S00"):
+                findings.append(
+                    _finding(
+                        "QA-07",
+                        str(item.get("target_id") or "episode"),
+                        f"HostSyscallItem depends_on={dep!r} exceeds 1-hop S00 rule",
+                        "Set phase-2 depends_on strictly to 'S00'.",
+                    )
+                )
+            iprompt = str(item.get("prompt") or "")
+            if LIKENESS_RE.search(iprompt) or TRADEMARK_IP_RE.search(iprompt):
+                findings.append(
+                    _finding(
+                        "QA-13",
+                        str(item.get("target_id") or "episode"),
+                        "Blocked likeness or trademark IP token in host_batch prompt",
+                        "Sanitize prompt to remove real-person likeness and trademark tokens.",
+                    )
+                )
+
+    # Scene-level checks
+    grounding_corpus = f"{brief.get('proof_evidence') or ''} {topic} {title}"
+    prev_motion: Optional[str] = None
+    total_dur = 0.0
+    total_words = 0
+    all_narrations: List[str] = []
+    all_visuals: List[str] = []
+    all_captions: List[str] = []
+
+    for idx, scene in enumerate(scenes):
+        sid = str(scene.get("scene_id") or f"S{idx + 1:02d}")
+        dur = float(scene.get("duration_sec") or 0.0)
+        total_dur += max(0.0, dur)
+        narration = str(scene.get("narration") or "")
+        visual_prompt = str(scene.get("visual_prompt") or "")
+        card_headline = str(scene.get("card_headline") or "")
+        card_subtext = str(scene.get("card_subtext") or "")
+
+        all_narrations.append(narration)
+        all_visuals.append(visual_prompt)
+        total_words += len(narration.split())
+
+        for txt in (narration, visual_prompt, card_headline, card_subtext):
+            _check_slop(txt, sid, findings)
+            _, hits = guard.scrub_untrusted_text(txt)
+            if hits:
+                findings.append(
+                    _finding(
+                        "QA-10",
+                        sid,
+                        f"TaintGuard detected untrusted pattern(s): {', '.join(hits)}",
+                        "Remove prompt-injection directives or secret tokens.",
+                    )
+                )
+
+        # QA-08 aspect conflict in visual prompt
+        if aspect_ratio == "9:16" and _ASPECT_16_9_RE.search(visual_prompt) and not _ASPECT_9_16_RE.search(visual_prompt):
+            findings.append(
+                _finding(
+                    "QA-08",
+                    sid,
+                    "visual_prompt specifies 16:9 inside a 9:16 episode",
+                    "Align visual_prompt framing with 9:16 vertical aspect.",
+                )
+            )
+        elif aspect_ratio == "16:9" and _ASPECT_9_16_RE.search(visual_prompt) and not _ASPECT_16_9_RE.search(visual_prompt):
+            findings.append(
+                _finding(
+                    "QA-08",
+                    sid,
+                    "visual_prompt specifies 9:16 inside a 16:9 episode",
+                    "Align visual_prompt framing with 16:9 landscape aspect.",
+                )
+            )
+
+        # QA-02 & QA-03: Camera motion & bounds
+        cam = scene.get("camera") if isinstance(scene.get("camera"), dict) else {}
+        motion = str(cam.get("motion") or "").strip()
+        z0 = float(cam.get("zoom_start", 1.0))
+        z1 = float(cam.get("zoom_end", 1.0))
+        px0 = float(cam.get("pan_x_start", 0.0))
+        px1 = float(cam.get("pan_x_end", 0.0))
+        py0 = float(cam.get("pan_y_start", 0.0))
+        py1 = float(cam.get("pan_y_end", 0.0))
+        roll = float(cam.get("roll_deg", 0.0))
+
+        zoom_delta = abs(z1 - z0)
+        pan_delta = max(abs(px1 - px0), abs(py1 - py0))
+        if zoom_delta < 0.03 and pan_delta < 0.02:
+            findings.append(
+                _finding(
+                    "QA-02",
+                    sid,
+                    f"Camera is effectively static (zoom_delta={zoom_delta:.3f}, pan_delta={pan_delta:.3f})",
+                    "Use a 4-axis preset with >= 0.03 zoom or >= 0.02 pan delta.",
+                )
+            )
+        if prev_motion is not None and motion and motion == prev_motion:
+            findings.append(
+                _finding(
+                    "QA-02",
+                    sid,
+                    f"Consecutive scenes share identical camera.motion {motion!r}",
+                    "Alternate camera.motion across consecutive scenes.",
+                )
+            )
+        prev_motion = motion
+
+        if not (1.00 <= z0 <= 1.25 and 1.00 <= z1 <= 1.25):
+            findings.append(
+                _finding(
+                    "QA-03",
+                    sid,
+                    f"Camera zoom out of bounds [1.00, 1.25]: {z0:.3f}->{z1:.3f}",
+                    "Clamp zoom_start and zoom_end within [1.00, 1.25].",
+                )
+            )
+        if max(abs(px0), abs(px1), abs(py0), abs(py1)) > 0.12:
+            findings.append(
+                _finding(
+                    "QA-03",
+                    sid,
+                    "Camera pan exceeds [-0.12, 0.12] bound",
+                    "Keep pan_x and pan_y within [-0.12, 0.12].",
+                )
+            )
+        if abs(roll) > 3.0:
+            findings.append(
+                _finding(
+                    "QA-03",
+                    sid,
+                    f"Camera roll_deg={roll:.2f} exceeds [-3.0, 3.0]",
+                    "Keep |roll_deg| <= 3.0.",
+                )
+            )
+        if abs(roll) >= 0.1 and min(z0, z1) < 1.08:
+            findings.append(
+                _finding(
+                    "QA-03",
+                    sid,
+                    f"Roll {roll:.2f} deg requires min zoom >= 1.08 overscan (got {min(z0, z1):.3f})",
+                    "Increase zoom_start/zoom_end to >= 1.08 when roll_deg != 0.",
+                )
+            )
+
+        # QA-11: CaptionChunk bounds
+        captions = scene.get("captions") or []
+        for cidx, chunk in enumerate(captions):
+            if not isinstance(chunk, dict):
+                continue
+            ctext = str(chunk.get("text") or "").strip()
+            all_captions.append(ctext)
+            cwords = ctext.split()
+            if not (1 <= len(cwords) <= 4) or len(ctext) > 28:
+                findings.append(
+                    _finding(
+                        "QA-11",
+                        sid,
+                        f"Caption[{cidx}] {ctext!r} violates 1..4 words / <= 28 chars",
+                        "Split caption into 1..4 word chunks <= 28 characters.",
+                    )
+                )
+            st = float(chunk.get("start_sec", 0.0))
+            en = float(chunk.get("end_sec", 0.0))
+            if st < 0.0 or en <= st or en > dur + 0.05:
+                findings.append(
+                    _finding(
+                        "QA-11",
+                        sid,
+                        f"Caption[{cidx}] timing [{st:.2f}, {en:.2f}] invalid for scene dur={dur:.2f}s",
+                        "Ensure 0 <= start_sec < end_sec <= duration_sec.",
+                    )
+                )
+            if "y_pct" in chunk:
+                yp = float(chunk["y_pct"])
+                if aspect_ratio == "9:16" and not (60.0 <= yp <= 74.0):
+                    findings.append(
+                        _finding("QA-11", sid, f"Caption y_pct={yp} outside 9:16 [60, 74]", "Move caption into safe y zone.")
+                    )
+                elif aspect_ratio == "16:9" and not (76.0 <= yp <= 88.0):
+                    findings.append(
+                        _finding("QA-11", sid, f"Caption y_pct={yp} outside 16:9 [76, 88]", "Move caption into safe y zone.")
+                    )
+            if "margin_left_pct" in chunk or "margin_right_pct" in chunk:
+                ml = float(chunk.get("margin_left_pct", 10.0))
+                mr = float(chunk.get("margin_right_pct", 15.0))
+                min_l, min_r = (8.0, 15.0) if aspect_ratio == "9:16" else (10.0, 10.0)
+                if ml < min_l or mr < min_r:
+                    findings.append(
+                        _finding(
+                            "QA-11",
+                            sid,
+                            f"Caption margins L={ml}%, R={mr}% below {aspect_ratio} minimum ({min_l}%, {min_r}%)",
+                            "Increase left/right caption margins into safe zone.",
+                        )
+                    )
+
+        # QA-12: No quoted dialogue in visual_prompt; digits after S01 must be grounded
+        if _DOUBLE_QUOTE_RE.search(visual_prompt) or _SINGLE_QUOTE_RE.search(visual_prompt):
+            findings.append(
+                _finding(
+                    "QA-12",
+                    sid,
+                    "Quoted dialogue/speech string detected in visual_prompt",
+                    "Describe visual action without quoted dialogue or speech bubbles.",
+                )
+            )
+        if idx >= 1:
+            for num_tok in _DIGIT_TOKEN_RE.findall(narration):
+                if num_tok not in grounding_corpus:
+                    findings.append(
+                        _finding(
+                            "QA-12",
+                            sid,
+                            f"Ungrounded numeric token {num_tok!r} in narration after S01",
+                            "Add supporting statistic to brief_6slot.proof_evidence or remove ungrounded digit.",
+                        )
+                    )
+
+        # QA-13: Likeness and trademark tokens
+        if LIKENESS_RE.search(visual_prompt) or LIKENESS_RE.search(narration):
+            findings.append(
+                _finding(
+                    "QA-13",
+                    sid,
+                    "Blocked real-person likeness or voice-cloning trigger detected",
+                    "Use stylized fictional character descriptions without real-person likeness.",
+                )
+            )
+        if TRADEMARK_IP_RE.search(visual_prompt):
+            findings.append(
+                _finding(
+                    "QA-13",
+                    sid,
+                    "Blocked trademarked studio/IP token detected in visual_prompt",
+                    "Replace trademarked studio/character names with generic visual descriptors.",
+                )
+            )
+
+    # QA-05: WPM ceiling
+    max_wpm = 95.0 if audio_mode == "lavfi_ambient" else 145.0
+    if total_dur > 0.0:
+        actual_wpm = (total_words / total_dur) * 60.0
+        if actual_wpm > max_wpm:
+            findings.append(
+                _finding(
+                    "QA-05",
+                    "episode",
+                    f"Narration pace {actual_wpm:.1f} WPM exceeds {max_wpm:.0f} WPM limit for {audio_mode}",
+                    "Trim scene narration word count or switch to speech audio.",
+                )
+            )
+    pacing_wpm = brief.get("pacing_wpm")
+    if isinstance(pacing_wpm, (int, float)) and not isinstance(pacing_wpm, bool):
+        if float(pacing_wpm) > max_wpm:
+            findings.append(
+                _finding(
+                    "QA-05",
+                    "episode",
+                    f"brief_6slot.pacing_wpm={pacing_wpm} exceeds {max_wpm:.0f} WPM limit for {audio_mode}",
+                    "Lower pacing_wpm within audio_mode budget.",
+                )
+            )
+
+    # QA-14: Synthetic media disclosure
+    disclosure = str(brief.get("ai_disclosure") or "")
+    if disclosure not in ("stylized_exempt", "realistic_synthetic"):
+        findings.append(
+            _finding(
+                "QA-14",
+                "episode",
+                f"Invalid ai_disclosure {disclosure!r}",
+                "Set ai_disclosure to 'stylized_exempt' or 'realistic_synthetic'.",
+            )
+        )
+    else:
+        needs_realistic = bool(
+            (style_data and style_data.get("ai_disclosure_default") == "realistic_synthetic")
+            or _REALISTIC_DISCLOSURE_TRIGGER_RE.search(f"{title} {topic} {' '.join(all_visuals)}")
+        )
+        if needs_realistic and disclosure != "realistic_synthetic":
+            findings.append(
+                _finding(
+                    "QA-14",
+                    "episode",
+                    "Realistic human/news/finance/history style or topic requires ai_disclosure='realistic_synthetic'",
+                    "Set brief_6slot.ai_disclosure to 'realistic_synthetic'.",
+                )
+            )
+
+    # QA-15: Language parity across hook, narration, captions
+    parity_corpus = " ".join([hook_tension] + all_narrations + all_captions)
+    _check_language_parity(parity_corpus, language, "episode", findings)
+
+    error_count = sum(1 for f in findings if f["severity"] == "ERROR")
+    warn_count = sum(1 for f in findings if f["severity"] != "ERROR")
+    return {
+        "episode_id": ep_id,
+        "passed": error_count == 0,
+        "error_count": error_count,
+        "warn_count": warn_count,
+        "findings": findings,
+    }
+
+
+def lint_publish_pack(
+    text: str,
+    language: str,
+    ai_disclosure: str,
+    title: str = "",
+) -> List[Dict[str, Any]]:
+    """Validate publish_pack.md copy against QA-01, QA-06, QA-10, QA-14, and QA-15."""
+    findings: List[Dict[str, Any]] = []
+    guard = TaintGuard()
+
+    if title:
+        _check_title_hygiene(title, findings)
+    _check_slop(text, "publish_pack", findings)
+    if title:
+        _check_slop(title, "publish_pack", findings)
+
+    _, hits = guard.scrub_untrusted_text(text)
+    if hits:
+        findings.append(
+            _finding(
+                "QA-10",
+                "publish_pack",
+                f"TaintGuard detected untrusted pattern(s) in publish pack: {', '.join(hits)}",
+                "Remove prompt-injection or secret text from publish_pack.md.",
+            )
+        )
+
+    if ai_disclosure == "realistic_synthetic" and not _PUBLISH_DISCLOSURE_RE.search(text or ""):
+        findings.append(
+            _finding(
+                "QA-14",
+                "publish_pack",
+                "publish_pack.md missing synthetic/AI disclosure notice required by realistic_synthetic",
+                "Include an explicit AI-generated / synthetic media disclosure line.",
+            )
+        )
+
+    _check_language_parity(text, language, "publish_pack", findings)
+    return findings

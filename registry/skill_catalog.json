@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "trusted_repos": [
+    "anthropics/skills",
+    "obra/superpowers",
+    "mattpocock/skills",
+    "AgriciDaniel/claude-seo",
+    "Itsriober/awesome-skills"
+  ],
+  "skills": [
+    {
+      "skill_id": "pdf-pro",
+      "domain": "documents_office",
+      "name": "PDF Document Processing",
+      "description": "Extract, create, merge, split, and fill PDF documents reliably.",
+      "tags": ["pdf", "document", "extract", "form", "dokumen"],
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "path": "skills/pdf/SKILL.md"
+    },
+    {
+      "skill_id": "docx-pro",
+      "domain": "documents_office",
+      "name": "DOCX Word Processing",
+      "description": "Create, edit, and format Word DOCX files with tracked changes and clean styles.",
+      "tags": ["docx", "word", "document", "dokumen", "laporan"],
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "path": "skills/docx/SKILL.md"
+    },
+    {
+      "skill_id": "pptx-slides",
+      "domain": "documents_office",
+      "name": "PPTX Presentation Builder",
+      "description": "Design and edit PowerPoint PPTX slide decks with clean visual layouts.",
+      "tags": ["pptx", "slides", "presentation", "presentasi", "deck"],
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "path": "skills/pptx/SKILL.md"
+    },
+    {
+      "skill_id": "frontend-design",
+      "domain": "ui_ux_design",
+      "name": "Frontend Design Craft",
+      "description": "Build distinctive, production-grade web interfaces with strong typography and layout.",
+      "tags": ["frontend", "ui", "ux", "css", "html", "design", "antarmuka"],
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "path": "skills/frontend-design/SKILL.md"
+    },
+    {
+      "skill_id": "mcp-builder",
+      "domain": "software_engineering",
+      "name": "MCP Server Builder",
+      "description": "Design and build Model Context Protocol (MCP) servers and tool integrations.",
+      "tags": ["mcp", "server", "tools", "integration", "api"],
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "path": "skills/mcp-builder/SKILL.md"
+    },
+    {
+      "skill_id": "tdd-discipline",
+      "domain": "software_engineering",
+      "name": "Test-Driven Development",
+      "description": "Strict red-green-refactor TDD workflow for reliable software delivery.",
+      "tags": ["tdd", "test", "testing", "unit", "uji", "pengujian"],
+      "repo": "obra/superpowers",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "path": "skills/test-driven-development/SKILL.md"
+    },
+    {
+      "skill_id": "systematic-debugging",
+      "domain": "software_engineering",
+      "name": "Systematic Debugging",
+      "description": "Root-cause debugging workflow with reproduction before editing code.",
+      "tags": ["debug", "debugging", "bug", "error", "trace", "perbaikan"],
+      "repo": "obra/superpowers",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "path": "skills/systematic-debugging/SKILL.md"
+    },
+    {
+      "skill_id": "codebase-architecture",
+      "domain": "software_engineering",
+      "name": "Improve Codebase Architecture",
+      "description": "Deepen shallow modules and simplify codebase boundaries cleanly.",
+      "tags": ["architecture", "refactor", "module", "arsitektur", "design"],
+      "repo": "mattpocock/skills",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "path": "skills/engineering/improve-codebase-architecture/SKILL.md"
+    },
+    {
+      "skill_id": "code-review-rigor",
+      "domain": "software_engineering",
+      "name": "Rigorous Code Review",
+      "description": "Structured code review checking correctness, edge cases, and maintainability.",
+      "tags": ["review", "diff", "audit", "quality", "code"],
+      "repo": "mattpocock/skills",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "path": "skills/engineering/code-review/SKILL.md"
+    },
+    {
+      "skill_id": "seo-audit",
+      "domain": "seo_growth",
+      "name": "Technical SEO Audit",
+      "description": "Comprehensive technical SEO, metadata, schema, and Core Web Vitals audit.",
+      "tags": ["seo", "search", "ranking", "metadata", "sitemap", "cwv", "marketing"],
+      "repo": "AgriciDaniel/claude-seo",
+      "ref": "b209a0976b2bf5b1363c537c2505a53c2680316f",
+      "path": "skills/seo-audit/SKILL.md"
+    },
+    {
+      "skill_id": "seo-image-gen",
+      "domain": "seo_growth",
+      "name": "SEO Visual & Image Optimization",
+      "description": "Generate and optimize web images, alt text, and Open Graph visuals for SEO.",
+      "tags": ["seo", "image", "alt", "opengraph", "visual", "gambar"],
+      "repo": "AgriciDaniel/claude-seo",
+      "ref": "b209a0976b2bf5b1363c537c2505a53c2680316f",
+      "path": "extensions/banana/skills/seo-image-gen/SKILL.md"
+    },
+    {
+      "skill_id": "web-3d-experience",
+      "domain": "3d_blender_video",
+      "name": "3D Web & Spatial Experience",
+      "description": "Build interactive 3D web scenes, WebGL/Three.js models, and spatial visuals.",
+      "tags": ["3d", "webgl", "threejs", "blender", "spatial", "scene", "render"],
+      "repo": "Itsriober/awesome-skills",
+      "ref": "233fa9ff73dba45b0cebea9282524a9a113e260e",
+      "path": "skills/3d-web-experience/SKILL.md"
+    },
+    {
+      "skill_id": "agent-memory-mcp",
+      "domain": "data_rag",
+      "name": "Agent Memory & Retrieval MCP",
+      "description": "Design persistent agent memory graphs and structured retrieval workflows.",
+      "tags": ["memory", "rag", "mcp", "retrieval", "knowledge", "memori", "data"],
+      "repo": "Itsriober/awesome-skills",
+      "ref": "233fa9ff73dba45b0cebea9282524a9a113e260e",
+      "path": "skills/agent-memory-mcp/SKILL.md"
+    }
+  ]
+}

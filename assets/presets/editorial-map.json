@@ -1,0 +1,24 @@
+{
+  "id": "editorial-map",
+  "kind": "style",
+  "name": "Editorial Map",
+  "tagline": "Peta kartografi & grid data — dasar cream-slate arsip hangat, rute vektor cyan dan crimson kontras.",
+  "prompt_modifier": "tactile flat-shaded cartographic and data-grid editorial visual grammar, warm archival cream-slate base, high-contrast cyan and crimson vector route callouts, crisp geometric contours",
+  "negative_prompt": "muddy dark grime, photorealistic clutter, messy handwriting, no text on screen, watermark, blurry, distorted proportions",
+  "palette_hex": {
+    "bg": "#EFECE6",
+    "fg": "#1E293B",
+    "accent": "#0284C7",
+    "muted": "#64748B"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "map_archival",
+  "card_layout": "forensic_grid",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFFFF",
+    "highlight_hex": "#38BDF8",
+    "outline_hex": "#0F172A",
+    "outline_px": 4
+  }
+}

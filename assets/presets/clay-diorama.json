@@ -1,0 +1,24 @@
+{
+  "id": "clay-diorama",
+  "kind": "style",
+  "name": "Clay Diorama",
+  "tagline": "Miniatur clay taktil — tekstur matte buatan tangan, pencahayaan softbox hangat, palet terracotta-sage.",
+  "prompt_modifier": "tactile hand-sculpted matte polymer clay miniature diorama, softbox warm key light, subtle thumbprint clay texture, terracotta sage and warm cream palette, shallow tabletop depth of field",
+  "negative_prompt": "glossy plastic CGI, harsh neon, hyper-realistic skin pores, no text on screen, watermark, blurry, extra limbs",
+  "palette_hex": {
+    "bg": "#231F1D",
+    "fg": "#FAF5EE",
+    "accent": "#E07A5F",
+    "muted": "#81B29A"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "clay_soft",
+  "card_layout": "center_statement",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FAF5EE",
+    "highlight_hex": "#F2CC8F",
+    "outline_hex": "#1F1A17",
+    "outline_px": 4
+  }
+}

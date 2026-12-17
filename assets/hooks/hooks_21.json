@@ -1,0 +1,233 @@
+[
+  {
+    "id": "H01",
+    "name": "Missing Piece Gap",
+    "category": "curiosity_gap",
+    "retention_tier": "S",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Close-up of one missing puzzle slot or blank row highlighted in high contrast",
+    "template_id": "Semua orang lihat angka ini, tapi hampir semua melewatkan satu baris yang kosong.",
+    "template_en": "Everyone checks this chart, yet almost nobody notices the one blank row.",
+    "keywords": ["angka", "data", "grafik", "chart", "missing", "kosong", "baris", "row", "audit", "memori", "memory"]
+  },
+  {
+    "id": "H02",
+    "name": "Wrong Assumption Setup",
+    "category": "curiosity_gap",
+    "retention_tier": "A",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Two familiar objects side-by-side where the smaller one tips a heavy scale",
+    "template_id": "Kalau kamu kira masalahnya ada di alat yang mahal, coba lihat uji 10 detik ini.",
+    "template_en": "If you think the bottleneck is expensive gear, watch this 10-second desk test.",
+    "keywords": ["asumsi", "bottleneck", "uji", "test", "mahal", "gear", "linux", "vm", "latensi", "latency"]
+  },
+  {
+    "id": "H03",
+    "name": "Hidden Cost Ledger",
+    "category": "curiosity_gap",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Receipt or itemized ledger sliding upward to expose a single red-ink line item",
+    "template_id": "Label harganya kelihatan murah di depan, tapi ongkos aslinya baru muncul di baris keempat.",
+    "template_en": "The sticker price looks cheap upfront, but the real cost sits on line four.",
+    "keywords": ["biaya", "ongkos", "cost", "budget", "ledger", "harga", "price", "ram", "swap", "overhead"]
+  },
+  {
+    "id": "H04",
+    "name": "Delayed Mechanism",
+    "category": "curiosity_gap",
+    "retention_tier": "B",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Hand holding an ordinary switch while a distant indicator flips three seconds later",
+    "template_id": "Tombol ini ditekan hari Senin, tapi efeknya baru meledak di layar tiga hari kemudian.",
+    "template_en": "This switch gets pressed on Monday, and the real spike hits the screen three days later.",
+    "keywords": ["mekanisme", "mechanism", "delay", "efek", "spike", "trigger", "tombol", "switch", "cache", "queue"]
+  },
+  {
+    "id": "H05",
+    "name": "Unlikely Origin Trace",
+    "category": "curiosity_gap",
+    "retention_tier": "A",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Everyday desk object resting atop an unfolded archival blueprint map with one circled measurement",
+    "template_id": "Benda sepele di meja kerjamu ini ternyata lahir dari satu kesalahan ukur tahun 1974.",
+    "template_en": "This everyday object on your desk started as a single measurement mistake in 1974.",
+    "keywords": ["sejarah", "origin", "history", "desain", "design", "kesalahan", "mistake", "arsip", "blueprint"]
+  },
+  {
+    "id": "H06",
+    "name": "Rule Flip",
+    "category": "contrarian",
+    "retention_tier": "S",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Character physically crossing out step one on a clean whiteboard or checklist card",
+    "template_id": "Aturan pertama yang sering diajarkan pemula justru membuat hasilnya paling cepat berantakan.",
+    "template_en": "The first rule taught to beginners is the exact step that breaks the result.",
+    "keywords": ["aturan", "rule", "pemula", "beginner", "workflow", "salah", "mitos", "myth", "tips", "render"]
+  },
+  {
+    "id": "H07",
+    "name": "Cheap Beats Expensive",
+    "category": "contrarian",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Split frame comparing an elaborate rig against a simple tabletop tool outperforming it",
+    "template_id": "Alat paling mahal di ruangan ini kalah rapi oleh trik sederhana dari barang seharga kopi.",
+    "template_en": "The priciest rig in the room gets beaten by a simple trick costing less than coffee.",
+    "keywords": ["murah", "sederhana", "simple", "trik", "trick", "hemat", "cpu", "ringan", "lightweight", "ffmpeg"]
+  },
+  {
+    "id": "H08",
+    "name": "Metric Illusion",
+    "category": "contrarian",
+    "retention_tier": "A",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Green upward arrow flashing red as a magnifying glass reveals hollow denominator data",
+    "template_id": "Grafiknya memang naik dua kali lipat, tapi angkanya justru menandakan sistemnya bocor.",
+    "template_en": "The chart doubled this month, and that exact spike proves the workflow is leaking.",
+    "keywords": ["metrik", "metric", "grafik", "chart", "bocor", "leak", "telemetry", "rss", "kpi", "growth"]
+  },
+  {
+    "id": "H09",
+    "name": "Survivorship Trap",
+    "category": "contrarian",
+    "retention_tier": "S",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Spotlight illuminating one polished trophy while dozens of identical failed prototypes sit in shadow",
+    "template_id": "Kita hanya melihat satu contoh yang berhasil, sementara sembilan puluh sembilan tiruannya gagal dengan cara yang sama.",
+    "template_en": "You only see the one winner on stage, while ninety-nine copies failed the exact same step.",
+    "keywords": ["gagal", "fail", "sukses", "winner", "survivorship", "benchmark", "case", "bisnis", "startup"]
+  },
+  {
+    "id": "H10",
+    "name": "Zero-Second Action Cold Open",
+    "category": "visual_shock",
+    "retention_tier": "S",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Immediate mid-motion spill, snap, or spark in frame 1 before any narrator greeting",
+    "template_id": "Jangan berkedip—begitu kunci ini diputar setengah milimeter, seluruh polanya berubah.",
+    "template_en": "Watch closely—the moment this dial turns half a millimeter, the entire pattern flips.",
+    "keywords": ["pola", "pattern", "visual", "gerak", "motion", "kamera", "camera", "zoom", "animasi", "demo"]
+  },
+  {
+    "id": "H11",
+    "name": "Before-After Scale Shock",
+    "category": "visual_shock",
+    "retention_tier": "S",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Instant wipe cut from a tiny speck or single pixel to an entire room-filling structure",
+    "template_id": "Dari satu titik sekecil ujung jarum ini, perbedaannya melebar sampai memenuhi satu layar penuh.",
+    "template_en": "From a dot the size of a pinhead, the gap widens until it fills the whole room.",
+    "keywords": ["skala", "scale", "before", "after", "perbandingan", "contrast", "pixel", "resolusi", "1080p", "720p"]
+  },
+  {
+    "id": "H12",
+    "name": "Physical Stress Snap",
+    "category": "visual_shock",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Tension gauge climbing past the amber tick mark right as a sample bends visibly",
+    "template_id": "Di beban ke delapan belas, bahan yang kelihatan paling tebal ini malah retak lebih dulu.",
+    "template_en": "At load eighteen, the thickest sample in the lineup is the first one to crack.",
+    "keywords": ["beban", "load", "stress", "pressure", "psi", "oom", "limit", "batas", "retak", "crash"]
+  },
+  {
+    "id": "H13",
+    "name": "Instant Silhouette Reveal",
+    "category": "visual_shock",
+    "retention_tier": "B",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Hard rim light snapping on to expose an unexpected silhouette hidden in dark backdrop",
+    "template_id": "Dari depan bentuknya terlihat normal, sampai lampunya dinyalakan dari samping.",
+    "template_en": "From the front it looks ordinary, until the side light snaps on.",
+    "keywords": ["bayangan", "silhouette", "lampu", "light", "reveal", "sudut", "angle", "perspektif", "hidden"]
+  },
+  {
+    "id": "H14",
+    "name": "Rapid Side-by-Side Drift",
+    "category": "visual_shock",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Side-by-side comparison frame where the left track stays aligned while the right track drifts off-axis",
+    "template_id": "Keduanya dimulai dari bahan yang persis sama, tapi di detik ketiga hasilnya sudah jauh berbeda.",
+    "template_en": "Both start from the exact same input, yet by second three they drift completely apart.",
+    "keywords": ["banding", "compare", "drift", "sync", "audio", "video", "fps", "frame", "codec", "mp4"]
+  },
+  {
+    "id": "H15",
+    "name": "Silent Mistake Warning",
+    "category": "stakes_risk",
+    "retention_tier": "S",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Finger hovering one inch over a wrong switch while an amber warning indicator pulses softly",
+    "template_id": "Satu pengaturan bawaan ini aktif diam-diam, dan itu cukup bikin kerjaan seminggu hilang.",
+    "template_en": "One default toggle stays on silently, and that single switch wipes out a week of work.",
+    "keywords": ["risiko", "risk", "default", "config", "bug", "hilang", "wipe", "security", "keamanan", "tmp"]
+  },
+  {
+    "id": "H16",
+    "name": "Irreversible Threshold",
+    "category": "stakes_risk",
+    "retention_tier": "A",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Sand or liquid crossing a painted red calibration line on a clear glass cylinder",
+    "template_id": "Begitu melewati batas ini, menambah tenaga dua kali lipat pun tidak akan mengembalikan akurasinya.",
+    "template_en": "Once it crosses this calibration line, doubling the effort cannot recover the accuracy.",
+    "keywords": ["threshold", "batas", "akurasi", "accuracy", "balloon", "virtio", "swap", "thrashing", "quota"]
+  },
+  {
+    "id": "H17",
+    "name": "Costly Time Sink",
+    "category": "stakes_risk",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Stack of repeated identical drafts piling high beside a single clean one-page sheet",
+    "template_id": "Kebiasaan kecil ini memakan empat puluh persen waktumu setiap minggu tanpa pernah tercatat.",
+    "template_en": "This tiny habit eats forty percent of your week without ever showing up on a timesheet.",
+    "keywords": ["waktu", "time", "produktivitas", "efisiensi", "efficiency", "otomatis", "automate", "cli", "script"]
+  },
+  {
+    "id": "H18",
+    "name": "Fragile Dependency",
+    "category": "stakes_risk",
+    "retention_tier": "B",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Pulling one thin wooden peg out of a balanced tower causing the top shelf to tilt",
+    "template_id": "Seluruh alur kerjamu berdiri di atas satu bagian kecil ini—dan belum ada cadangannya.",
+    "template_en": "Your entire workflow rests on this single narrow pin—and there is no backup under it.",
+    "keywords": ["dependency", "dependensi", "backup", "cadangan", "rollback", "sqlite", "database", "lock", "dag"]
+  },
+  {
+    "id": "H19",
+    "name": "Forensic Timestamp Clues",
+    "category": "discovery_forensic",
+    "retention_tier": "S",
+    "best_funnel": "TOF_attraction",
+    "visual_directive": "Loupe or cyan laser pointer sweeping across two mismatched timestamps on an evidence board",
+    "template_id": "Semua laporannya terdengar rapi, sampai dua catatan waktu ini diletakkan bersebelahan.",
+    "template_en": "Every report sounded airtight, until these two timestamps sat side by side.",
+    "keywords": ["forensik", "forensic", "jejak", "timestamp", "bukti", "evidence", "log", "factgate", "sha256", "verifikasi"]
+  },
+  {
+    "id": "H20",
+    "name": "Archive Margin Note",
+    "category": "discovery_forensic",
+    "retention_tier": "A",
+    "best_funnel": "MOF_community",
+    "visual_directive": "Gloved finger lifting a dusty archival folio page to reveal a handwritten red margin mark",
+    "template_id": "Dokumen utamanya memang bersih, tapi catatan kecil di pinggir halaman ini membongkar motif aslinya.",
+    "template_en": "The main document looks spotless, yet this penciled margin note changes the whole case.",
+    "keywords": ["dokumen", "document", "catatan", "note", "arsip", "archive", "investigate", "investigasi", "kasus"]
+  },
+  {
+    "id": "H21",
+    "name": "Packet Trace Anomaly",
+    "category": "discovery_forensic",
+    "retention_tier": "A",
+    "best_funnel": "BOF_authority",
+    "visual_directive": "Clean rhythmic signal wave suddenly showing one sharp inverted cyan spike",
+    "template_id": "Di antara seribu sinyal yang identik, cuma satu denyut terbalik ini yang membocorkan sumbernya.",
+    "template_en": "Out of a thousand identical pulses, this single inverted spike points straight to the source.",
+    "keywords": ["sinyal", "signal", "packet", "trace", "anomali", "anomaly", "kernel", "proc", "network", "jaringan"]
+  }
+]

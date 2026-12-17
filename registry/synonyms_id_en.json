@@ -1,0 +1,70 @@
+{
+  "software_engineering": {
+    "en": ["code", "refactor", "bug", "test", "build", "architecture", "rust", "python", "typescript", "git", "api", "egm", "goldfish", "critique", "yagni", "simple", "simplify", "deepen", "shallow"],
+    "id": ["kode", "perbaikan", "baku", "uji", "bangun", "arsitektur", "pemrograman", "pengujian", "fungsi", "skrip", "kritik", "sederhana", "simplifikasi", "redundansi"]
+  },
+  "artifact_diagnostics": {
+    "en": ["diagnostics", "binary", "apk", "disassemble", "inspect", "audit", "memory", "dump", "analyze"],
+    "id": ["analisis", "biner", "pemeriksaan", "audit", "memori", "diagnostik", "bedah", "bongkar", "berkas"]
+  },
+  "defensive_security": {
+    "en": ["security", "vulnerability", "auth", "owasp", "sanitization", "guard", "taint", "secure", "threat"],
+    "id": ["keamanan", "kerentanan", "otentikasi", "pengamanan", "perlindungan", "penjagaan", "ancaman", "pembersihan"]
+  },
+  "media_motion": {
+    "en": ["motion", "video", "animation", "render", "graphics", "blender", "canvas", "ad", "flyer", "mp4", "storyboard"],
+    "id": ["animasi", "video", "grafik", "tampilan", "poster", "iklan", "brosur", "peraga", "visual", "render", "mp4", "storyboard"]
+  },
+  "documents_office": {
+    "en": ["document", "thesis", "report", "slides", "academic", "pdf", "docx", "markdown", "summary", "docs-pack", "prd", "humanize", "humanizer", "prose", "eyd"],
+    "id": ["dokumen", "skripsi", "laporan", "makalah", "presentasi", "akademik", "ringkasan", "catatan", "usulan", "penyusunan", "humanisasi", "alami", "dokumentasi", "gaya"]
+  },
+  "resource_governance": {
+    "en": ["resource", "balloon", "memory", "governor", "offload", "router", "pressure", "swap", "cpu"],
+    "id": ["sumberdaya", "memori", "pengaturan", "beban", "router", "tekanan", "alih", "pembatasan", "kuota"]
+  },
+  "creative_motion": {
+    "en": ["creative", "motion", "animation", "video", "fps", "resolution", "shorts", "tiktok", "reels", "scene", "clip", "edl", "subtitle", "narration", "hook", "trend", "render", "mp4", "storyboard"],
+    "id": ["gerak", "animasi", "video", "resolusi", "bingkai", "pendek", "tontonan", "kreatif", "adegan", "shorts", "reels", "tiktok", "potong", "klip", "edl", "subtitle", "takarir", "narasi", "hook", "tren", "render", "mp4", "storyboard"]
+  },
+  "creator_studio": {
+    "en": ["video", "shorts", "reels", "tiktok", "clip", "edl", "subtitle", "captions", "narration", "hook", "trend", "render", "mp4", "animation", "storyboard"],
+    "id": ["video", "shorts", "reels", "tiktok", "potong", "klip", "edl", "subtitle", "takarir", "narasi", "hook", "tren", "render", "mp4", "animasi", "storyboard"]
+  },
+  "ui_ux_design": {
+    "en": ["ui", "ux", "design", "anti", "slop", "html", "css", "accessibility", "viewport", "semantic", "loop", "modern", "popover", "dialog", "cwv", "container", "web"],
+    "id": ["antarmuka", "desain", "tampilan", "html", "css", "aksesibilitas", "semantik", "tata", "letak", "web", "modern", "iterasi"]
+  },
+  "deep_research": {
+    "en": ["research", "synthesizer", "cloud", "browser", "captcha", "extraction", "citation", "fact", "ingest", "trend"],
+    "id": ["riset", "penelitian", "sintesis", "peramban", "pencarian", "sitasi", "fakta", "penelusuran", "pengumpulan", "tren"]
+  },
+  "skill_authoring": {
+    "en": ["forge", "skill", "authoring", "slug", "validator", "custom", "metadata", "schema", "instruction"],
+    "id": ["pembuatan", "keterampilan", "keahlian", "slug", "validator", "skema", "instruksi", "kustom", "perancangan"]
+  },
+  "devops_systems": {
+    "en": ["devops", "linux", "systemd", "docker", "container", "ssh", "tls", "nginx", "network", "server", "shell"],
+    "id": ["server", "jaringan", "sistem", "kontainer", "layanan", "infrastruktur", "skrip", "proses"]
+  },
+  "mobile_android": {
+    "en": ["android", "mobile", "kotlin", "flutter", "apk", "adb", "gradle", "ios", "app"],
+    "id": ["seluler", "ponsel", "aplikasi", "android", "perangkat"]
+  },
+  "data_rag": {
+    "en": ["rag", "retrieval", "embedding", "chunk", "chunking", "fts5", "sqlite", "index", "knowledge", "dataset"],
+    "id": ["pencarian", "indeks", "potongan", "pengetahuan", "basisdata", "ekstraksi", "data"]
+  },
+  "seo_growth": {
+    "en": ["seo", "sitemap", "metadata", "ranking", "keyword", "backlink", "opengraph", "cwv", "marketing"],
+    "id": ["optimasi", "kata", "kunci", "peringkat", "pemasaran", "trafik", "pencarian"]
+  },
+  "3d_blender_video": {
+    "en": ["3d", "blender", "threejs", "webgl", "mesh", "shader", "scene", "remotion", "spatial"],
+    "id": ["tiga", "dimensi", "model", "adegan", "render", "animasi", "video"]
+  },
+  "pentest_osint": {
+    "en": ["pentest", "osint", "recon", "scanner", "hardening", "cve", "exploit", "compliance"],
+    "id": ["uji", "penetrasi", "intelijen", "pemindaian", "penguatan", "keamanan"]
+  }
+}

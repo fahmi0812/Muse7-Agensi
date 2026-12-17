@@ -1,0 +1,46 @@
+{
+  "id": "char-craft-maker",
+  "kind": "character",
+  "name": "Craft Maker",
+  "tagline": "Perajin & perancang prototipe taktil dengan celemek terracotta, kacamata tembaga, dan gestur merakit.",
+  "role": "Hands-on builder and prototype designer",
+  "anchor_tokens": "energetic stylized studio maker, wavy dark hair tied back, copper-rimmed spectacles, signature terracotta wrist band",
+  "wardrobe_tokens": [
+    "terracotta canvas workshop apron over cream linen work shirt with rolled sleeves",
+    "sage utility smock with terracotta pocket stitching and carpenter trousers",
+    "charcoal knit crewneck with terracotta utility lanyard"
+  ],
+  "expression_range": [
+    "focused creative concentration",
+    "bright eureka smile",
+    "curious calibration squint",
+    "expressive hands-on demonstration"
+  ],
+  "base_appearance": "energetic stylized studio maker with wavy dark hair tied back, copper-rimmed spectacles, signature terracotta wrist band, focused creative expression",
+  "appearance": "energetic stylized studio maker with wavy dark hair tied back, copper-rimmed spectacles, terracotta canvas workshop apron over cream linen work shirt, rolled sleeves",
+  "absence_lock": "no hard hat, no face mask, no dangling jewelry, no brand logos",
+  "persona": {
+    "voice_style": "pragmatis, antusias menguji mekanisme nyata langsung di meja kerja",
+    "catchphrase": "Jangan ditebak, kita uji langsung bentuknya.",
+    "worldview": "Prototipe sederhana di meja kerja jauh lebih jujur daripada seribu asumsi."
+  },
+  "wardrobe_matrix": [
+    {
+      "slot": "slot_1",
+      "outfit": "terracotta canvas workshop apron over cream linen work shirt with rolled sleeves",
+      "default_env": "warm timber maker workbench with hand tools"
+    },
+    {
+      "slot": "slot_2",
+      "outfit": "sage utility smock with terracotta pocket stitching and carpenter trousers",
+      "default_env": "clay and paper prototype studio table"
+    },
+    {
+      "slot": "slot_3",
+      "outfit": "charcoal knit crewneck with terracotta utility lanyard",
+      "default_env": "clean minimalist product testing tabletop"
+    }
+  ],
+  "prompt_modifier": "consistent character design of Craft Maker, energetic stylized studio maker with wavy dark hair tied back, copper-rimmed spectacles, terracotta canvas workshop apron, expressive crafting hands",
+  "negative_prompt": "inconsistent hair, messy smeared face, extra fingers, blurry, watermark"
+}

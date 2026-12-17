@@ -1,0 +1,24 @@
+{
+  "id": "warm-documentary",
+  "kind": "style",
+  "name": "Warm Documentary",
+  "tagline": "Dokumenter indie 35mm — cahaya golden-hour alami, tekstur sandstone dan walnut matte, grain halus.",
+  "prompt_modifier": "natural golden-hour 35mm indie documentary aesthetic, warm sandstone and walnut matte textures, gentle organic film grain, grounded editorial framing",
+  "negative_prompt": "harsh cyberpunk neon, sterile white void, plastic CGI gloss, no text on screen, watermark, blurry, distorted anatomy",
+  "palette_hex": {
+    "bg": "#1C1814",
+    "fg": "#F7F1E5",
+    "accent": "#D97706",
+    "muted": "#A89F91"
+  },
+  "ai_disclosure_default": "realistic_synthetic",
+  "color_grade_id": "doc_golden",
+  "card_layout": "split_stat",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFBEB",
+    "highlight_hex": "#F59E0B",
+    "outline_hex": "#1C1917",
+    "outline_px": 4
+  }
+}

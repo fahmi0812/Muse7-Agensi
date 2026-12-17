@@ -1,0 +1,62 @@
+{
+  "cyber_cool": {
+    "contrast": 1.08,
+    "saturation": 1.06,
+    "brightness": -0.01,
+    "gamma": 0.98
+  },
+  "chalk_matte": {
+    "contrast": 1.04,
+    "saturation": 0.95,
+    "brightness": 0.0,
+    "gamma": 1.02
+  },
+  "paper_warm": {
+    "contrast": 1.05,
+    "saturation": 1.12,
+    "brightness": 0.01,
+    "gamma": 1.01
+  },
+  "retro_crt": {
+    "contrast": 1.14,
+    "saturation": 1.15,
+    "brightness": -0.02,
+    "gamma": 0.96
+  },
+  "diagram_crisp": {
+    "contrast": 1.06,
+    "saturation": 1.04,
+    "brightness": 0.0,
+    "gamma": 1.0
+  },
+  "clay_soft": {
+    "contrast": 1.02,
+    "saturation": 1.08,
+    "brightness": 0.02,
+    "gamma": 1.03
+  },
+  "drama_chiaroscuro": {
+    "contrast": 1.16,
+    "saturation": 0.96,
+    "brightness": -0.03,
+    "gamma": 0.94
+  },
+  "doc_golden": {
+    "contrast": 1.05,
+    "saturation": 1.09,
+    "brightness": 0.01,
+    "gamma": 1.02
+  },
+  "impasto_rich": {
+    "contrast": 1.07,
+    "saturation": 1.16,
+    "brightness": 0.0,
+    "gamma": 1.01
+  },
+  "map_archival": {
+    "contrast": 1.04,
+    "saturation": 1.02,
+    "brightness": 0.01,
+    "gamma": 1.0
+  }
+}

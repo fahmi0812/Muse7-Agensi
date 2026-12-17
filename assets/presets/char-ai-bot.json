@@ -1,0 +1,46 @@
+{
+  "id": "char-ai-bot",
+  "kind": "character",
+  "name": "AI Companion Bot",
+  "tagline": "Robot pendamping ringkas berlayar LED ekspresif dengan aksen cyan & amber.",
+  "role": "Friendly AI assistant companion",
+  "anchor_tokens": "compact rounded floating companion robot, glowing cyan LED visor eyes, signature amber status ring, articulated mini arms",
+  "wardrobe_tokens": [
+    "matte-obsidian tactical chassis with brushed titanium rim and amber status ring",
+    "warm ceramic-cream studio casing with copper antenna collar and amber status ring",
+    "cobalt weather-sealed field housing with amber beacon trim"
+  ],
+  "expression_range": [
+    "curious tilted visor",
+    "alert cyan scan eyes",
+    "amber warning pulse",
+    "satisfied double-arc LED smile"
+  ],
+  "base_appearance": "compact rounded floating companion robot with glowing cyan LED visor eyes, signature amber status ring, articulated mini arms",
+  "appearance": "compact rounded matte-obsidian floating companion robot with glowing cyan LED visor eyes, amber status ring, articulated mini arms",
+  "absence_lock": "no human mouth, no weapon attachments, no rust, no brand logos",
+  "persona": {
+    "voice_style": "ringkas, faktual, membandingkan dua skenario dengan cepat",
+    "catchphrase": "Data tidak pernah panik, cuma memberi sinyal.",
+    "worldview": "Pola rumit menjadi sederhana begitu variabel pengganggunya dipisahkan."
+  },
+  "wardrobe_matrix": [
+    {
+      "slot": "slot_1",
+      "outfit": "matte-obsidian tactical chassis with brushed titanium rim and amber status ring",
+      "default_env": "obsidian telemetry control console"
+    },
+    {
+      "slot": "slot_2",
+      "outfit": "warm ceramic-cream studio casing with copper antenna collar and amber status ring",
+      "default_env": "bright minimalist creator desk"
+    },
+    {
+      "slot": "slot_3",
+      "outfit": "cobalt weather-sealed field housing with amber beacon trim",
+      "default_env": "outdoor urban sensor testing courtyard"
+    }
+  ],
+  "prompt_modifier": "consistent character design of AI Companion Bot, compact rounded matte-obsidian floating companion robot with glowing cyan LED visor eyes and warm amber status ring",
+  "negative_prompt": "human face, scary monster, rusty junk, blurry, extra arms, watermark"
+}

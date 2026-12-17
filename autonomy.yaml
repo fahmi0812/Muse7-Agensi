@@ -1,0 +1,62 @@
+autonomy:
+  auto_approve_safe_read: true
+  auto_pivot_after_failures: 3
+  require_factgate_for_claims: true
+  respect_sandbox_boundaries: true
+
+resources:
+  rss_budget_mib: 235
+  self_rss_target_mib: 40
+  mem_abort_mib: 150
+  mem_throttle_mib: 300
+  mem_serial_mib: 600
+  balloon_caution_mib: 4096
+  psi_some_abort: 40.0
+  psi_some_throttle: 15.0
+  psi_some_serial: 3.0
+  swap_abort_pct: 85.0
+  nice_level: 10
+  worker_threads: 1
+  max_parallel_workers: 3
+  mem_render_720p_mib: 430
+  worker_timeout_s: 90
+  render_scene_timeout_s: 60
+
+memory:
+  prune_ttl_hours: 6
+  compact_after_hours: 24
+  compact_schedule_hour: 3
+  compact_active_threshold: 100
+  tmp_ttl_seconds: 7200
+
+studio:
+  max_host_image_calls: 4
+  default_fps: 30
+  speech_target_lufs: -16.0
+  ambient_target_lufs: -23.0
+  max_true_peak_db: -1.5
+  silent_tts_max_wpm: 95
+  max_scene_retries: 1
+
+denied_commands:
+  - "swapoff"
+  - "rm -rf /"
+  - "dd if=/dev/zero"
+  - "chmod 777 /"
+  - "mkfs"
+  - ":(){:|:&};:"
+
+protected_paths:
+  - ".env"
+  - ".env.*"
+  - ".git/hooks"
+  - ".ssh/id_"
+  - "~/.config/muse/vault"
+  - "/etc/shadow"
+  - ".aws/credentials"
+  - ".npmrc"
+  - ".pypirc"
+  - ".git-credentials"
+
+blocked_capabilities:
+  - "media.generate_video"

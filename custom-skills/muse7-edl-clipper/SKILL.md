@@ -1,0 +1,21 @@
+---
+name: Muse7 EDL Clipper
+domain: creator_studio
+description: Score and extract top 5D EDL vertical 9:16 Shorts from long-form videos in ~/workspace/ with media_qa verification and FactGate attestation.
+---
+
+# Muse7 EDL Clipper
+
+Turn long-form recordings uploaded to `~/workspace/` into verified `9:16` (or `16:9`) Shorts delivered to `~/workspace/your_files/`.
+
+## Workflow
+1. **Locate Source & Optional Transcript**:
+   - Accept a user video in `~/workspace/` and an optional `.srt`, `.vtt`, or `.json` transcript.
+   - Transcript text is scrubbed against prompt injection (`QA-10`) before scoring. If no transcript is given, `edl_clipper` automatically runs low-memory audio-only `-vn` `silencedetect` speech-window scoring.
+2. **Score & Extract (`studio clip`)**:
+   - Preview candidates only: `muse7agency studio clip --source <video> [--transcript <file>] --top-k 3 --json`.
+   - Extract, verify, and deliver:
+     `muse7agency studio clip --source <video> [--transcript <file>] --extract --top-k 3 --aspect 9:16 --json`
+   - Uses input-seek (`-ss` before `-i`), non-overlapping `IoU <= 0.40` 5D EDL selection (`hook_strength`, `self_containment`, `value_density`, `tension_turn`, `payoff_closure`), `180x320` blur-pyramid `pillarbox` (or `crop`), single-thread `x264` memory caps (`< 235 MiB` PGID RSS), and automatic `720p` step-down under low `MemAvailable`.
+3. **Verify & Present**:
+   - Every clip passes `verify_rendered_video`, generates a 6-tile contact sheet, records a `media_verify` `FactGate` witness, and stages atomically into `~/workspace/your_files/<clip_slug>/`.

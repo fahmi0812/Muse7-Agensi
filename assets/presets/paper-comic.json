@@ -1,0 +1,24 @@
+{
+  "id": "paper-comic",
+  "kind": "style",
+  "name": "Paper Comic",
+  "tagline": "Warm Editorial — kertas krem hangat, garis tinta tegas komik, aksen pop cerah.",
+  "prompt_modifier": "warm cream paper editorial comic illustration, bold clean ink outlines, vibrant cobalt and crimson accents",
+  "negative_prompt": "dark muddy shadows, blurry, photorealistic CGI, watermark, distorted anatomy, extra fingers, garbled speech bubbles",
+  "palette_hex": {
+    "bg": "#FBF6EC",
+    "fg": "#18181B",
+    "accent": "#DC2626",
+    "muted": "#52525B"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "paper_warm",
+  "card_layout": "split_stat",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFFFF",
+    "highlight_hex": "#FACC15",
+    "outline_hex": "#18181B",
+    "outline_px": 4
+  }
+}

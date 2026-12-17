@@ -1,0 +1,24 @@
+{
+  "id": "line-diagram",
+  "kind": "style",
+  "name": "Line Diagram",
+  "tagline": "Vektor Grid & Diagram — grid bersih, vektor garis kontras, edukatif.",
+  "prompt_modifier": "clean vector educational flat illustration, crisp geometric lines, teal and warm coral contrast on deep slate",
+  "negative_prompt": "photorealistic noise, heavy grunge, blurry, watermark, cluttered background, distorted geometry, garbled labels",
+  "palette_hex": {
+    "bg": "#0F172A",
+    "fg": "#F1F5F9",
+    "accent": "#2DD4BF",
+    "muted": "#64748B"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "diagram_crisp",
+  "card_layout": "split_stat",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFFFF",
+    "highlight_hex": "#2DD4BF",
+    "outline_hex": "#0F172A",
+    "outline_px": 4
+  }
+}

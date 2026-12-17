@@ -1,0 +1,24 @@
+{
+  "id": "cyber-forensics",
+  "kind": "style",
+  "name": "Cyber Forensics",
+  "tagline": "Default Dark — forensik siber, cyan/amber & crimson, mono+sans, gerak halus.",
+  "prompt_modifier": "dark cyber forensics studio lighting, obsidian background, surgical cyan and amber rim light, sharp editorial 3D",
+  "negative_prompt": "blurry, low quality, oversaturated neon clutter, watermark, distorted face, extra limbs, illegible garbled text",
+  "palette_hex": {
+    "bg": "#0B1020",
+    "fg": "#F8FAFC",
+    "accent": "#38BDF8",
+    "muted": "#94A3B8"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "cyber_cool",
+  "card_layout": "forensic_grid",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FFFFFF",
+    "highlight_hex": "#38BDF8",
+    "outline_hex": "#000000",
+    "outline_px": 4
+  }
+}

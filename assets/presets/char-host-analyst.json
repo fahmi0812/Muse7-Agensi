@@ -1,0 +1,46 @@
+{
+  "id": "char-host-analyst",
+  "kind": "character",
+  "name": "Host Analyst",
+  "tagline": "Narator analis utama dengan jaket utilitas gelap, kacamata tipis, dan gestur ekspresif.",
+  "role": "Lead narrator and forensic investigator",
+  "anchor_tokens": "young Southeast Asian tech analyst, minimalist thin-rim glasses, neat short dark hair, subtle cyan collar-pin accent",
+  "wardrobe_tokens": [
+    "dark slate utility jacket with subtle cyan trim over charcoal crewneck",
+    "crisp slate-navy overshirt with rolled sleeves and cyan lapel pin",
+    "weatherproof matte charcoal field parka with cyan zipper pull"
+  ],
+  "expression_range": [
+    "focused observant gaze",
+    "eyebrow raised skepticism",
+    "confident explanatory hand gesture",
+    "sharp forensic pointing cue"
+  ],
+  "base_appearance": "young Southeast Asian tech analyst, minimalist thin-rim glasses, neat short dark hair, subtle cyan collar-pin accent, confident expressive posture",
+  "appearance": "young Southeast Asian tech analyst, dark slate utility jacket with subtle cyan trim, minimalist glasses, neat short hair, confident expressive posture",
+  "absence_lock": "no hat, no sunglasses, no extra handheld clutter, no brand logos",
+  "persona": {
+    "voice_style": "tajam, terukur, langsung menyorot kejanggalan data",
+    "catchphrase": "Lihat angkanya dulu sebelum percaya ceritanya.",
+    "worldview": "Setiap klaim yang rapi tetap meninggalkan jejak data yang bisa diaudit."
+  },
+  "wardrobe_matrix": [
+    {
+      "slot": "slot_1",
+      "outfit": "dark slate utility jacket with subtle cyan trim over charcoal crewneck",
+      "default_env": "dark cyber forensics studio desk"
+    },
+    {
+      "slot": "slot_2",
+      "outfit": "crisp slate-navy overshirt with rolled sleeves and cyan lapel pin",
+      "default_env": "clean daylight investigative briefing room"
+    },
+    {
+      "slot": "slot_3",
+      "outfit": "weatherproof matte charcoal field parka with cyan zipper pull",
+      "default_env": "rain-slicked evening city transit walkway"
+    }
+  ],
+  "prompt_modifier": "consistent character design of Host Analyst, young Southeast Asian tech analyst wearing a dark slate utility jacket with subtle cyan trim and minimalist glasses, clear facial features, expressive hand gestures",
+  "negative_prompt": "inconsistent outfit, changing hair color, extra limbs, distorted face, blurry, watermark"
+}

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Muse7-Agency Quick Update Script (muse7update)
+# Resolves symlinked script path via readlink -f (with Python fallback) and executes cli/muse7_ctl.py update.
+
+resolve_root() {
+    local src="${BASH_SOURCE[0]}"
+    local resolved=""
+    if command -v readlink >/dev/null 2>&1; then
+        resolved="$(readlink -f "$src" 2>/dev/null || true)"
+    fi
+    if [ -z "$resolved" ]; then
+        resolved="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "$src")"
+    fi
+    dirname "$(dirname "$resolved")"
+}
+
+if [ -n "${MUSE7_HOME:-}" ] && [ -f "$MUSE7_HOME/cli/muse7_ctl.py" ]; then
+    export MUSE7_HOME="$MUSE7_HOME"
+else
+    export MUSE7_HOME="$(resolve_root)"
+fi
+
+export MUSE7_DATA_DIR="${MUSE7_DATA_DIR:-$HOME/.muse7}"
+
+if [ ! -f "$MUSE7_HOME/cli/muse7_ctl.py" ]; then
+    echo "ERROR: MUSE7_HOME ($MUSE7_HOME) does not contain cli/muse7_ctl.py" >&2
+    exit 1
+fi
+
+if [ "${1:-}" = "update" ]; then
+    shift
+fi
+
+exec python3 "$MUSE7_HOME/cli/muse7_ctl.py" update "$@"

@@ -1,0 +1,407 @@
+"""Layer 0 pure data contracts for Muse7-Agency Creator Studio (stdlib only)."""
+from dataclasses import dataclass, field
+from enum import IntEnum
+from typing import Any, Dict, List, Optional, Tuple
+
+
+class EpisodeState:
+    """Valid episode lifecycle states."""
+
+    INIT = "INIT"
+    BRIEF_LINTED = "BRIEF_LINTED"
+    AWAITING_HOST_ASSETS = "AWAITING_HOST_ASSETS"
+    READY_TO_RENDER = "READY_TO_RENDER"
+    VERIFIED = "VERIFIED"
+    DELIVERED = "DELIVERED"
+    FAILED_QA = "FAILED_QA"
+    ALL = (
+        INIT,
+        BRIEF_LINTED,
+        AWAITING_HOST_ASSETS,
+        READY_TO_RENDER,
+        VERIFIED,
+        DELIVERED,
+        FAILED_QA,
+    )
+
+
+class AssetMode:
+    """Supported asset sourcing modes for episode production."""
+
+    HYBRID_AI = "hybrid_ai"
+    PROGRAMMATIC = "programmatic"
+    ALL = (HYBRID_AI, PROGRAMMATIC)
+
+
+class ExitCode(IntEnum):
+    """Deterministic CLI exit codes."""
+
+    OK = 0
+    GENERAL_ERROR = 1
+    CLI_OR_THROTTLE = 2
+    ABORT_PRESSURE = 3
+    POLICY_OR_DEAD_END = 4
+    SECURITY_VIOLATION = 5
+    AWAITING_HOST_ASSETS = 10
+    RENDER_LOCK_BUSY = 11
+    MEDIA_RENDER_OR_QA_FAILED = 12
+
+
+@dataclass
+class CameraSpec:
+    """Bounded 2D raster camera motion parameters for a scene."""
+
+    motion: str
+    zoom_start: float
+    zoom_end: float
+    pan_x_start: float
+    pan_x_end: float
+    pan_y_start: float
+    pan_y_end: float
+    roll_deg: float
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "motion": self.motion,
+            "zoom_start": float(self.zoom_start),
+            "zoom_end": float(self.zoom_end),
+            "pan_x_start": float(self.pan_x_start),
+            "pan_x_end": float(self.pan_x_end),
+            "pan_y_start": float(self.pan_y_start),
+            "pan_y_end": float(self.pan_y_end),
+            "roll_deg": float(self.roll_deg),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CameraSpec":
+        return cls(
+            motion=str(data.get("motion", "push_in_subtle")),
+            zoom_start=float(data.get("zoom_start", 1.0)),
+            zoom_end=float(data.get("zoom_end", 1.06)),
+            pan_x_start=float(data.get("pan_x_start", 0.0)),
+            pan_x_end=float(data.get("pan_x_end", 0.0)),
+            pan_y_start=float(data.get("pan_y_start", 0.0)),
+            pan_y_end=float(data.get("pan_y_end", 0.0)),
+            roll_deg=float(data.get("roll_deg", 0.0)),
+        )
+
+
+@dataclass
+class CaptionChunk:
+    """Timed kinetic caption chunk for a scene."""
+
+    text: str
+    start_sec: float
+    end_sec: float
+    highlight_word: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "text": self.text,
+            "start_sec": float(self.start_sec),
+            "end_sec": float(self.end_sec),
+            "highlight_word": self.highlight_word,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CaptionChunk":
+        return cls(
+            text=str(data.get("text", "")),
+            start_sec=float(data.get("start_sec", 0.0)),
+            end_sec=float(data.get("end_sec", 0.0)),
+            highlight_word=str(data.get("highlight_word", "")),
+        )
+
+
+@dataclass
+class SceneSpec:
+    """Single scene specification inside an episode."""
+
+    scene_id: str
+    duration_sec: float
+    narration: str
+    visual_prompt: str
+    visual_source: str
+    card_headline: str
+    card_subtext: str
+    camera: CameraSpec
+    captions: List[CaptionChunk]
+    target_frames: int = 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "scene_id": self.scene_id,
+            "duration_sec": float(self.duration_sec),
+            "narration": self.narration,
+            "visual_prompt": self.visual_prompt,
+            "visual_source": self.visual_source,
+            "card_headline": self.card_headline,
+            "card_subtext": self.card_subtext,
+            "camera": self.camera.to_dict(),
+            "captions": [c.to_dict() for c in self.captions],
+            "target_frames": int(self.target_frames),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "SceneSpec":
+        cam_raw = data.get("camera") or {}
+        caps_raw = data.get("captions") or []
+        return cls(
+            scene_id=str(data.get("scene_id", "S01")),
+            duration_sec=float(data.get("duration_sec", 3.0)),
+            narration=str(data.get("narration", "")),
+            visual_prompt=str(data.get("visual_prompt", "")),
+            visual_source=str(data.get("visual_source", "local_card")),
+            card_headline=str(data.get("card_headline", "")),
+            card_subtext=str(data.get("card_subtext", "")),
+            camera=cam_raw if isinstance(cam_raw, CameraSpec) else CameraSpec.from_dict(cam_raw),
+            captions=[
+                c if isinstance(c, CaptionChunk) else CaptionChunk.from_dict(c)
+                for c in caps_raw
+            ],
+            target_frames=int(data.get("target_frames", 0)),
+        )
+
+
+@dataclass
+class Brief6Slot:
+    """Six-slot narrative brief plus editorial metadata."""
+
+    hook_tension: str
+    audience_stakes: str
+    core_twist: str
+    proof_evidence: str
+    payoff_loop: str
+    style_preset: str
+    character_preset: Optional[str]
+    ai_disclosure: str
+    pacing_wpm: int
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "hook_tension": self.hook_tension,
+            "audience_stakes": self.audience_stakes,
+            "core_twist": self.core_twist,
+            "proof_evidence": self.proof_evidence,
+            "payoff_loop": self.payoff_loop,
+            "style_preset": self.style_preset,
+            "character_preset": self.character_preset,
+            "ai_disclosure": self.ai_disclosure,
+            "pacing_wpm": int(self.pacing_wpm),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Brief6Slot":
+        char_val = data.get("character_preset")
+        return cls(
+            hook_tension=str(data.get("hook_tension", "")),
+            audience_stakes=str(data.get("audience_stakes", "")),
+            core_twist=str(data.get("core_twist", "")),
+            proof_evidence=str(data.get("proof_evidence", "")),
+            payoff_loop=str(data.get("payoff_loop", "")),
+            style_preset=str(data.get("style_preset", "cyber-forensics")),
+            character_preset=str(char_val) if char_val is not None else None,
+            ai_disclosure=str(data.get("ai_disclosure", "stylized_exempt")),
+            pacing_wpm=int(data.get("pacing_wpm", 90)),
+        )
+
+
+@dataclass
+class HostSyscallItem:
+    """One host media.generate_image call item inside HostSyscallBatch."""
+
+    call_index: int
+    phase: int
+    tool: str
+    target_id: str
+    role: str
+    depends_on: Optional[str]
+    prompt: str
+    negative_prompt: str
+    aspect_ratio: str
+    output_path: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "call_index": int(self.call_index),
+            "phase": int(self.phase),
+            "tool": self.tool,
+            "target_id": self.target_id,
+            "role": self.role,
+            "depends_on": self.depends_on,
+            "prompt": self.prompt,
+            "negative_prompt": self.negative_prompt,
+            "aspect_ratio": self.aspect_ratio,
+            "output_path": self.output_path,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "HostSyscallItem":
+        dep = data.get("depends_on")
+        return cls(
+            call_index=int(data.get("call_index", 1)),
+            phase=int(data.get("phase", 1)),
+            tool=str(data.get("tool", "media.generate_image")),
+            target_id=str(data.get("target_id", "S00")),
+            role=str(data.get("role", "anchor")),
+            depends_on=str(dep) if dep is not None else None,
+            prompt=str(data.get("prompt", "")),
+            negative_prompt=str(data.get("negative_prompt", "")),
+            aspect_ratio=str(data.get("aspect_ratio", "9:16")),
+            output_path=str(data.get("output_path", "")),
+        )
+
+
+@dataclass
+class HostSyscallBatch:
+    """Two-phase continuation manifest emitted when pausing for host image generation."""
+
+    schema_version: str
+    batch_id: str
+    episode_id: str
+    batch_path: str
+    max_calls: int
+    items: List[HostSyscallItem]
+    card_fallback_scenes: List[str]
+    resume_command: str
+    instructions: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "batch_id": self.batch_id,
+            "episode_id": self.episode_id,
+            "batch_path": self.batch_path,
+            "max_calls": int(self.max_calls),
+            "items": [it.to_dict() for it in self.items],
+            "card_fallback_scenes": list(self.card_fallback_scenes),
+            "resume_command": self.resume_command,
+            "instructions": self.instructions,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "HostSyscallBatch":
+        items_raw = data.get("items") or []
+        return cls(
+            schema_version=str(data.get("schema_version", "1.0")),
+            batch_id=str(data.get("batch_id", "")),
+            episode_id=str(data.get("episode_id", "")),
+            batch_path=str(data.get("batch_path", "")),
+            max_calls=int(data.get("max_calls", 4)),
+            items=[
+                it if isinstance(it, HostSyscallItem) else HostSyscallItem.from_dict(it)
+                for it in items_raw
+            ],
+            card_fallback_scenes=[str(s) for s in (data.get("card_fallback_scenes") or [])],
+            resume_command=str(data.get("resume_command", "")),
+            instructions=str(data.get("instructions", "")),
+        )
+
+
+@dataclass
+class MediaQAReport:
+    """Fail-closed rendered video verification report."""
+
+    ok: bool
+    status: str
+    width: int
+    height: int
+    fps: float
+    video_codec: str
+    pix_fmt: str
+    audio_codec: str
+    video_duration_sec: float
+    audio_duration_sec: float
+    av_drift_sec: float
+    faststart_moov: bool
+    integrated_lufs: Optional[float]
+    true_peak_dbtp: Optional[float]
+    black_intervals: List[Tuple[float, float]]
+    freeze_intervals: List[Tuple[float, float]]
+    offending_scenes: List[str]
+    contact_sheet_path: Optional[str]
+    errors: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "ok": bool(self.ok),
+            "status": self.status,
+            "width": int(self.width),
+            "height": int(self.height),
+            "fps": float(self.fps),
+            "video_codec": self.video_codec,
+            "pix_fmt": self.pix_fmt,
+            "audio_codec": self.audio_codec,
+            "video_duration_sec": float(self.video_duration_sec),
+            "audio_duration_sec": float(self.audio_duration_sec),
+            "av_drift_sec": float(self.av_drift_sec),
+            "faststart_moov": bool(self.faststart_moov),
+            "integrated_lufs": float(self.integrated_lufs) if self.integrated_lufs is not None else None,
+            "true_peak_dbtp": float(self.true_peak_dbtp) if self.true_peak_dbtp is not None else None,
+            "black_intervals": [[float(a), float(b)] for a, b in self.black_intervals],
+            "freeze_intervals": [[float(a), float(b)] for a, b in self.freeze_intervals],
+            "offending_scenes": list(self.offending_scenes),
+            "contact_sheet_path": self.contact_sheet_path,
+            "errors": list(self.errors),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "MediaQAReport":
+        lufs = data.get("integrated_lufs")
+        tp = data.get("true_peak_dbtp")
+        cs = data.get("contact_sheet_path")
+        return cls(
+            ok=bool(data.get("ok", False)),
+            status=str(data.get("status", "FAIL")),
+            width=int(data.get("width", 0)),
+            height=int(data.get("height", 0)),
+            fps=float(data.get("fps", 0.0)),
+            video_codec=str(data.get("video_codec", "")),
+            pix_fmt=str(data.get("pix_fmt", "")),
+            audio_codec=str(data.get("audio_codec", "")),
+            video_duration_sec=float(data.get("video_duration_sec", 0.0)),
+            audio_duration_sec=float(data.get("audio_duration_sec", 0.0)),
+            av_drift_sec=float(data.get("av_drift_sec", 0.0)),
+            faststart_moov=bool(data.get("faststart_moov", False)),
+            integrated_lufs=float(lufs) if lufs is not None else None,
+            true_peak_dbtp=float(tp) if tp is not None else None,
+            black_intervals=[(float(p[0]), float(p[1])) for p in (data.get("black_intervals") or [])],
+            freeze_intervals=[(float(p[0]), float(p[1])) for p in (data.get("freeze_intervals") or [])],
+            offending_scenes=[str(s) for s in (data.get("offending_scenes") or [])],
+            contact_sheet_path=str(cs) if cs is not None else None,
+            errors=[str(e) for e in (data.get("errors") or [])],
+        )
+
+
+@dataclass
+class CLIEnvelope:
+    """Standard JSON envelope emitted by studio CLI subcommands."""
+
+    ok: bool
+    status: str
+    error_code: Optional[str]
+    trace_id: str
+    message: str
+    details: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "ok": bool(self.ok),
+            "status": self.status,
+            "error_code": self.error_code,
+            "trace_id": self.trace_id,
+            "message": self.message,
+            "details": dict(self.details),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CLIEnvelope":
+        err = data.get("error_code")
+        return cls(
+            ok=bool(data.get("ok", False)),
+            status=str(data.get("status", "ERROR")),
+            error_code=str(err) if err is not None else None,
+            trace_id=str(data.get("trace_id", "")),
+            message=str(data.get("message", "")),
+            details=dict(data.get("details") or {}),
+        )

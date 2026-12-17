@@ -1,0 +1,260 @@
+"""Doctor tool for Muse7-Agency: self-healing, resource/SQLite checks, and studio toolchain readiness."""
+import os
+import shutil
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from core.config import Muse7Config, load_config
+from core.db import connect_db
+from core.dead_ends import DeadEndTracker
+from core.resource_governor import ResourceGovernor
+from core.resource_reaper import ResourceReaper
+from memory.ledger_fts5 import MemoryStore
+from registry.capability_registry import CapabilityRegistry, probe_ffmpeg_capabilities
+from registry.skill_router import SkillRouter
+
+
+def _detect_mount_fstype(target_path: Path) -> Tuple[str, bool]:
+    """Return (fstype, is_tmpfs) for target_path by inspecting /proc/mounts."""
+    resolved = str(Path(target_path).resolve())
+    best_mount = ""
+    best_fstype = "unknown"
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                mnt = parts[1].replace("\\040", " ")
+                fstype = parts[2]
+                if mnt == "/":
+                    matched = resolved.startswith("/")
+                else:
+                    matched = resolved == mnt or resolved.startswith(mnt.rstrip("/") + "/")
+                if matched and len(mnt) > len(best_mount):
+                    best_mount = mnt
+                    best_fstype = fstype
+    except OSError:
+        best_fstype = "unknown"
+
+    is_tmpfs = best_fstype == "tmpfs" or (
+        best_fstype == "unknown" and resolved.startswith(("/tmp", "/var/tmp"))
+    )
+    return best_fstype, is_tmpfs
+
+
+def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str, Any]:
+    """Run core runtime and Creator Studio diagnostics, optionally applying self-healing fixes."""
+    if cfg is None:
+        cfg = load_config()
+
+    checks: Dict[str, Any] = {}
+    actions_taken: List[str] = []
+    overall_status = "HEALTHY"
+
+    if fix:
+        try:
+            db_path = cfg.db_path
+            store = MemoryStore(db_path)
+            store.init_schema()
+            actions_taken.append("Initialized MemoryStore schema and WAL mode")
+
+            router = SkillRouter(db_path, cfg.synonyms_path)
+            router.build_index(cfg.skills_dir, cfg.user_skills_dir, cfg.catalog_path)
+            actions_taken.append("Rebuilt SkillRouter index")
+
+            cap_reg = CapabilityRegistry(db_path)
+            cap_reg.probe_all(
+                cfg.skills_dir,
+                cfg.connectors_dir,
+                blocked_names=cfg.autonomy.get("blocked_capabilities", ["media.generate_video"]),
+                user_skills_dir=cfg.user_skills_dir,
+            )
+            actions_taken.append("Probed and updated CapabilityRegistry status")
+
+            reaper = ResourceReaper(cfg.data_dir)
+            reaper.reap(max_age_seconds=60)
+
+            try:
+                store.prune_expired()
+            except TypeError:
+                try:
+                    store.prune_expired(0.0)
+                except Exception as exc:
+                    actions_taken.append(f"FAILED: prune_expired failed: {exc}")
+
+            memory_cfg = cfg.autonomy.get("memory", {})
+            compact_after = memory_cfg.get("compact_after_hours", 24.0)
+            compact_threshold = memory_cfg.get("compact_active_threshold", 100)
+            store.maybe_auto_compact(active_threshold=compact_threshold, older_than_hours=compact_after)
+            actions_taken.append("Reaped temporary resources via ResourceReaper and compacted sessions")
+
+            dead_ends_path = cfg.dead_ends_path
+            if dead_ends_path.exists() and dead_ends_path.is_dir():
+                shutil.rmtree(dead_ends_path)
+            dead_ends_path.parent.mkdir(parents=True, exist_ok=True)
+            if not dead_ends_path.exists():
+                dead_ends_path.touch(exist_ok=True)
+            DeadEndTracker(cfg.data_dir)
+            actions_taken.append("Ensured dead_ends path exists as regular file")
+        except Exception as exc:
+            actions_taken.append(f"FAILED: doctor fix routine failed: {exc}")
+
+    gov = ResourceGovernor(cfg.get_resource_limits())
+    decision = gov.evaluate()
+    self_rss_mib = decision.self_rss_mib
+
+    resources_ok = (decision.action != "ABORT_PRESSURE") and (self_rss_mib < 40.0)
+    checks["resources"] = {
+        "status": "OK" if resources_ok else "DEGRADED",
+        "self_rss_mib": round(self_rss_mib, 2),
+        "governor_allowed": decision.action != "ABORT_PRESSURE",
+        "reason": decision.reason,
+    }
+    if not resources_ok:
+        overall_status = "DEGRADED"
+
+    data_dir_str = str(cfg.data_dir.resolve())
+    in_tmp = data_dir_str.startswith("/tmp") or data_dir_str.startswith("/var/tmp")
+    checks["data_dir"] = {
+        "status": "WARN" if in_tmp else "OK",
+        "path": data_dir_str,
+        "warning": "Data directory located in /tmp" if in_tmp else None,
+    }
+
+    sqlite_ok = True
+    sqlite_details: Dict[str, Any] = {}
+    db_path = cfg.db_path
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(connect_db(db_path)) as conn:
+            conn.row_factory = sqlite3.Row
+            jm = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+            ic = conn.execute("PRAGMA integrity_check;").fetchone()[0]
+            sqlite_details["journal_mode"] = str(jm).lower()
+            sqlite_details["integrity_check"] = str(ic).lower()
+            if str(ic).lower() != "ok" or str(jm).lower() != "wal":
+                sqlite_ok = False
+    except Exception as e:
+        sqlite_ok = False
+        sqlite_details["error"] = str(e)
+
+    checks["sqlite"] = {
+        "status": "OK" if sqlite_ok else "UNHEALTHY",
+        "details": sqlite_details,
+    }
+    if not sqlite_ok:
+        overall_status = "UNHEALTHY"
+
+    dead_ends_ok = True
+    dead_ends_path = cfg.dead_ends_path
+    if dead_ends_path.exists() and dead_ends_path.is_dir():
+        dead_ends_ok = False
+    checks["dead_ends"] = {
+        "status": "OK" if dead_ends_ok else "UNHEALTHY",
+        "path": str(dead_ends_path),
+        "is_regular_file": (not dead_ends_path.exists()) or dead_ends_path.is_file(),
+    }
+    if not dead_ends_ok:
+        overall_status = "UNHEALTHY"
+
+    cap_reg = CapabilityRegistry(db_path)
+    blocked_caps = cfg.autonomy.get("blocked_capabilities", ["media.generate_video"])
+    if fix:
+        caps_probe = cap_reg.probe_all(
+            cfg.skills_dir, cfg.connectors_dir, blocked_names=blocked_caps, user_skills_dir=cfg.user_skills_dir
+        )
+    else:
+        caps_probe = cap_reg.get_summary()
+        if not caps_probe:
+            caps_probe = cap_reg.probe_all(
+                cfg.skills_dir, cfg.connectors_dir, blocked_names=blocked_caps, user_skills_dir=cfg.user_skills_dir
+            )
+
+    bwrap_path = shutil.which("bwrap")
+    gh_status = "NOT_CHECKED"
+    try:
+        res = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True, timeout=5)
+        gh_status = "LOGGED_IN" if res.returncode == 0 else "NOT_LOGGED_IN"
+    except Exception:
+        gh_status = "UNAVAILABLE"
+
+    checks["capabilities"] = {
+        "status": "OK",
+        "probed_count": len(caps_probe),
+        "bwrap_available": bwrap_path is not None,
+        "github_cli_status": gh_status,
+    }
+
+    home_dir = cfg.home
+    budget_files = [home_dir / "AGENTS.md", home_dir / "IDENTITY.md", home_dir / "autonomy.yaml"]
+    total_bytes = 0
+    file_sizes: Dict[str, int] = {}
+    for bf in budget_files:
+        if bf.exists() and bf.is_file():
+            sz = bf.stat().st_size
+            total_bytes += sz
+            file_sizes[bf.name] = sz
+        else:
+            file_sizes[bf.name] = 0
+
+    budget_ok = total_bytes < 4096
+    checks["config_budget"] = {
+        "status": "OK" if budget_ok else "UNHEALTHY",
+        "total_bytes": total_bytes,
+        "limit_bytes": 4096,
+        "file_sizes": file_sizes,
+    }
+    if not budget_ok:
+        overall_status = "UNHEALTHY"
+
+    ff_caps = probe_ffmpeg_capabilities()
+    caption_tiers = [t for t in ("ass", "drawtext", "pil") if ff_caps.get(t)]
+    has_caption_tier = len(caption_tiers) > 0
+    tmp_fstype, tmp_is_tmpfs = _detect_mount_fstype(cfg.tmp_dir)
+
+    assets_dir = cfg.assets_dir
+    assets_bytes = 0
+    if assets_dir.is_dir():
+        assets_bytes = sum(p.stat().st_size for p in assets_dir.rglob("*") if p.is_file())
+    assets_budget = 450 * 1024
+    assets_ok = assets_bytes < assets_budget
+
+    studio_warnings: List[str] = []
+    if tmp_is_tmpfs:
+        studio_warnings.append(f"TMPDIR {cfg.tmp_dir} resides on tmpfs ({tmp_fstype})")
+
+    studio_ready = bool(ff_caps.get("ffmpeg")) and bool(ff_caps.get("ffprobe")) and has_caption_tier and assets_ok
+    if not studio_ready:
+        studio_status = "UNHEALTHY"
+        overall_status = "UNHEALTHY"
+    elif tmp_is_tmpfs:
+        studio_status = "WARN"
+    else:
+        studio_status = "OK"
+
+    checks["studio_toolchain"] = {
+        "status": studio_status,
+        "ffmpeg_available": bool(ff_caps.get("ffmpeg")),
+        "ffprobe_available": bool(ff_caps.get("ffprobe")),
+        "caption_tiers": caption_tiers,
+        "has_caption_tier": has_caption_tier,
+        "local_tts": bool(ff_caps.get("local_tts")),
+        "tmp_dir": str(cfg.tmp_dir.resolve()),
+        "tmp_fstype": tmp_fstype,
+        "tmp_non_tmpfs": not tmp_is_tmpfs,
+        "assets_bytes": assets_bytes,
+        "assets_budget_bytes": assets_budget,
+        "assets_within_budget": assets_ok,
+        "warnings": studio_warnings,
+    }
+
+    return {
+        "overall_status": overall_status,
+        "checks": checks,
+        "fix_applied": fix,
+        "actions_taken": actions_taken,
+    }

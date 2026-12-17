@@ -1,0 +1,106 @@
+# Muse7-Agency Technical Architecture
+
+## 1. Four-Layer Unidirectional DAG & Storage Boundaries
+
+`tests/test_architecture_dag.py` enforces the 4-layer dependency DAG via Python AST inspection, zero `from __future__ import annotations`, zero top-level `PIL` imports, and `typing.get_type_hints()` compatibility across all public symbols:
+
+```text
+Layer 3: cli/muse7_ctl.py, scripts/{muse7agency, muse7update}
+   |  (imports downward only)
+   v
+Layer 2: tools/*, studio/{presets, hooks, episodes, brief_compiler,
+                          prompt_compiler, linter, edl_clipper,
+                          ffmpeg_renderer, delivery}.py
+   |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
+   |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
+   v
+Layer 1: core/{taint_guard, resource_governor, resource_reaper, dead_ends,
+               factgate, wave_coordinator}.py,
+         memory/ledger_fts5.py, registry/{capability_registry, skill_router}.py
+   |
+   v
+Layer 0: core/config.py, core/db.py, studio/contracts.py  (stdlib only)
+```
+
+### Storage Separation
+- **`$MUSE7_HOME` (`~/Muse7-Agency`)**: Immutable code, `assets/` JSON cartridges (`< 450 KB` total), `custom-skills/` (`24` skills, each `< 6,144` B, aggregate YAML frontmatter `< 4,800` B).
+- **`$MUSE7_DATA_DIR` (`~/.muse7`)**: `muse7.db` (SQLite WAL), `tmp/` (`TMPDIR` for all workers, `0` B written to `/tmp`), `render.lock`, `active_workers.json`, `dead_ends.jsonl`, `backups/`, and `studio/episodes/{id}/`.
+- **`~/workspace/your_files/`**: Final `FactGate`-attested deliverables staged atomically via `.tmp` + `fsync` + `os.replace`.
+
+---
+
+## 2. `episode.json` (`schema_version: "3.1"`) State Machine
+
+`studio/episodes.py` validates every `episode.json` against `EPISODE_ROOT_KEYS`:
+`schema_version`, `episode_id`, `title`, `topic`, `language`, `aspect_ratio`, `style_preset`, `character_preset`, `asset_mode`, `agency_state`, `hook_id`, `target_duration_sec`, `locked_width`, `locked_height`, `audio_mode`, `audio_duration_sec`, `brief_6slot`, `scenes`, `host_batch`, `qa_summary`, `deliverables`, `updated_at`.
+
+```text
+[*] --> INIT (studio brief)
+INIT --> BRIEF_LINTED (QA-01..QA-15 passed; exit 0)
+BRIEF_LINTED --> AWAITING_HOST_ASSETS (hybrid_ai; exit 10 + host_syscall_batch.json)
+BRIEF_LINTED --> READY_TO_RENDER (programmatic)
+AWAITING_HOST_ASSETS --> AWAITING_HOST_ASSETS (missing staged images, no fallback; exit 10)
+AWAITING_HOST_ASSETS --> READY_TO_RENDER (staged images verified or --reconcile-fallback)
+READY_TO_RENDER --> VERIFIED (per-scene render + stream-copy concat + verify_rendered_video pass)
+READY_TO_RENDER --> FAILED_QA (defect remains after max_scene_retries=1 surgical local_card repair; exit 12)
+VERIFIED --> DELIVERED (atomic staging + FactGate ATTESTED media_verify + prune renders/S*.mp4)
+```
+
+---
+
+## 3. Two-Phase `HOST_SYSCALL_BATCH` (`S00` Hub-and-Spoke)
+
+Child subprocesses inside `muse.exec` cannot call outer Muse AI image tools directly. When `asset_mode == "hybrid_ai"`, `studio/prompt_compiler.py` writes `$episode_dir/host_syscall_batch.json` capped at `max_calls = 4`:
+
+- **Phase 1 (`call_index = 1`, `phase = 1`)**: `target_id = "S00"`, `depends_on = null`, `tool = "media.generate_image"`, `output_path = ".../assets/S00.webp"` (master character & palette reference sheet).
+- **Phase 2 (`call_index = 2..4`, `phase = 2`)**: Up to 3 hero scene spokes (`[0, len//2, len-1]` deduplicated) with `depends_on = "S00"`. The outer Muse AI agent passes Phase 1's returned `snapshot_id` directly (1-hop) to each Phase 2 call in the same turn, stages `.webp` files to each `output_path`, and runs `resume_command` (`muse7agency studio step --episode <id> --reconcile-fallback --json`).
+- **Policy Lock**: `media.generate_video` is permanently locked (`status="BLOCKED_REGION", locked=1`) in SQLite `capabilities`; zero retries or workarounds are permitted.
+
+---
+
+## 4. `FFmpeg` Filtergraph & Memory Model
+
+Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU cgroup, `< 235 MiB` PGID RSS ceiling):
+
+1. **Render Serialization & Preflight Step-Down**: `acquire_render_lock()` holds an exclusive `flock` on `$MUSE7_DATA_DIR/render.lock` (`ExitCode.RENDER_LOCK_BUSY = 11` on contention). `ResourceGovernor.select_render_profile()` steps down from `1080p` to `720p` (`threads=1`) when `MemAvailable < 430 MiB` or `--force-720p` is passed. `ResourceReaper` skips `$MUSE7_DATA_DIR/tmp` cleanup whenever `render.lock` is held.
+2. **Master Audio First & Bresenham Frame Lock**: `build_master_audio()` builds 48 kHz stereo `audio/master_audio.m4a`:
+   - `user_audio` / local `/opt/hatch/bin/tts`: `highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11` (`-16 LUFS`).
+   - `lavfi_ambient` fallback: `110 Hz + 165 Hz` harmonic pad + filtered pink noise normalized to `-23 LUFS` (`I=-23:TP=-1.5:LRA=7`).
+   - Cumulative Bresenham frame allocation against probed `audio_duration_sec` eliminates multi-scene A/V rounding drift.
+3. **Stateless Per-Scene Micro-Renderer (`render_scene_microclip`)**:
+   - Generates `1.28x` supersampled frames, optional overscanned `rotate`, `zoompan`, `eq` color grade, and a fail-closed 2-tier caption cascade (Tier 1A `ass` -> Tier 1B `drawtext` -> Tier 2 lazy-`PIL` RGBA overlay sprites with explicit `img.close(); del img; gc.collect()`).
+   - Encodes audio-less (`-an`) H.264 BT.709 `tv` range (`keyint=30`, `-video_track_timescale 15360`), then concatenates with `master_audio.m4a` via `-c:v copy -c:a copy -movflags +faststart`.
+   - `verify_rendered_video()` checks streams, `moov < mdat` faststart header, `|v_dur - a_dur| <= 0.15s`, `blackdetect`, `freezedetect`, `ebur128`, and a 6-tile contact sheet; on scene defect, repairs only offending scenes once (`max_scene_retries = 1`) with `local_card` + `push_in_subtle`.
+4. **`5D EDL` Clipper (`studio/edl_clipper.py`)**:
+   - Scores `.srt`/`.vtt`/`.json` transcripts (`QA-10` scrubbed) or `-vn` `silencedetect` speech windows with `IoU <= 0.40` non-overlap suppression.
+   - Splits `-vn` audio `loudnorm` into an isolated pre-pass before input-seek (`-ss` before `-i`) video extraction, enforcing `-threads 1 -filter_threads 1 -filter_complex_threads 1`, `format=yuv420p` in the `180x320` blur-pyramid `pillarbox` graph, `-preset superfast`, and `-x264-params "threads=1:lookahead-threads=1:sync-lookahead=0:rc-lookahead=8:ref=1:bframes=2"` to stay well under the `235 MiB` PGID RSS cap at `1080x1920`.
+
+---
+
+## 5. `QA-01..QA-15` Deterministic Rulebook
+
+All 15 rules in `studio/linter.py` default to `ERROR` severity:
+- `QA-01`: Zero matches against the 24 bilingual AI-slop regexes (`NO_AI_SLOP_PATTERNS`).
+- `QA-02`: Non-zero camera motion delta (`|zoom_end-zoom_start| >= 0.03` or `|pan_end-pan_start| >= 0.02`) and no consecutive identical `CameraSpec.motion`.
+- `QA-03`: Bounded 2D camera (`1.00 <= zoom <= 1.25`, `|pan_x|, |pan_y| <= 0.12`, `|roll_deg| <= 3.0`, `min_zoom >= 1.08` when `|roll_deg| >= 0.1`).
+- `QA-04`: Hook scene `S01` `<= 3.5s` and all `Brief6Slot` fields populated.
+- `QA-05`: Narration WPM `<= 95` in `lavfi_ambient` mode (or `<= 145` with speech audio).
+- `QA-06`: Title `<= 90` chars, `<= 1` `!?` cluster, zero `> 3` consecutive ALL-CAPS words.
+- `QA-07`: `HostSyscallBatch` has `<= 4` items and `depends_on in {None, "S00"}`.
+- `QA-08`: Aspect ratio in `{"9:16", "16:9"}`.
+- `QA-09`: Multi-scene episodes (`>= 3` scenes) have causal twist (`core_twist != hook_tension`).
+- `QA-10`: Zero prompt-injection or secret hits via `TaintGuard.scrub_untrusted_text`.
+- `QA-11`: Caption chunks have `1..4` words (`<= 28` chars) within `9:16`/`16:9` safe margins.
+- `QA-12`: Zero quoted dialogue in `visual_prompt` and numeric claims after `S01` anchored to `proof_evidence`/`topic`/`title`.
+- `QA-13`: Zero blocked celebrity likeness or trademarked IP tokens.
+- `QA-14`: Valid `ai_disclosure` (`"stylized_exempt"` or `"realistic_synthetic"`, mandatory `"realistic_synthetic"` for realistic/news/finance/history topics and in `publish_pack.md`).
+- `QA-15`: Stopword ratio matches `episode.language` (`"id"` or `"en"`).
+
+---
+
+## 6. SQLite `v2` Additive Schema (`memory/schema.sql`, `core/db.py`)
+
+`core/db.py` (`SCHEMA_VERSION = 2`) opens SQLite with `WAL`, `busy_timeout=10000`, `synchronous=NORMAL`, `temp_store=FILE`, and `foreign_keys=ON`. When upgrading a `v1` database (`user_version < 2`), it writes a one-time online backup (`backups/muse7.v1.pre-upgrade.db`) before running additive `ALTER TABLE` statements inside `BEGIN IMMEDIATE`:
+- `evidence_ledger`: adds `command_kind`, `command_summary`, `exit_code`, `duration_ms`, `peak_rss_mib`, `trace_id` (enforcing `COMMAND_KIND_RANK`: `other=1 < media_verify=2 < test=3` and fail-closed SHA-256 verification).
+- `capabilities`: adds `locked INTEGER NOT NULL DEFAULT 0` (making `media.generate_video = BLOCKED_REGION` immutable across resets).
+- `memory_entries` + `memory_fts` (`unicode61`) & `skills_index` + `skills_fts` (`unicode61`): unchanged `v1` FTS5 tables and triggers, reused for `research:trend:*` ingestion and bilingual skill routing.

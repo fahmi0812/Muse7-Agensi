@@ -1,0 +1,24 @@
+{
+  "id": "impasto-storybook",
+  "kind": "style",
+  "name": "Impasto Storybook",
+  "tagline": "Lukisan gouache & sapuan kuas kanvas tebal — ochre kaya, kobalt dalam, kontras perkamen hangat.",
+  "prompt_modifier": "handcrafted gouache and impasto canvas brushwork, rich warm ochre, deep cobalt and warm parchment contrast, expressive tactile paint strokes",
+  "negative_prompt": "cold sterile vector, harsh photoreal noise, neon wireframe, no text on screen, watermark, blurry, extra limbs",
+  "palette_hex": {
+    "bg": "#1E293B",
+    "fg": "#FEF3C7",
+    "accent": "#F59E0B",
+    "muted": "#93C5FD"
+  },
+  "ai_disclosure_default": "stylized_exempt",
+  "color_grade_id": "impasto_rich",
+  "card_layout": "center_statement",
+  "caption_style": {
+    "font_scale": 0.038,
+    "primary_hex": "#FEF3C7",
+    "highlight_hex": "#FBBF24",
+    "outline_hex": "#0F172A",
+    "outline_px": 4
+  }
+}

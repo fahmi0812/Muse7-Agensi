@@ -1,0 +1,34 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Runtime Muse7-Agency & SQLite
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+dead_ends.jsonl
+tmp/
+.backups/
+backups/
+studio_runtime/
+*.mp4
+*.m4a
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.secret
+
+# OS/Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

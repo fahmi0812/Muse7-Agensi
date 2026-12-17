@@ -1,0 +1,46 @@
+{
+  "id": "char-storybook-hero",
+  "kind": "character",
+  "name": "Storybook Hero",
+  "tagline": "Tokoh petualang ceria bergaya buku cerita animasi dengan jubah hangat & tas selempang.",
+  "role": "Playful storybook protagonist",
+  "anchor_tokens": "cheerful stylized animated storybook adventurer, expressive bright eyes, windswept chestnut hair, signature warm amber cuff ribbon",
+  "wardrobe_tokens": [
+    "cobalt linen tunic, warm amber neck scarf, and brown leather satchel",
+    "ochre explorer vest over ivory shirt with amber cuff ribbon and brass compass belt",
+    "forest-green hooded travel cloak with warm amber clasp and rolled scroll tube"
+  ],
+  "expression_range": [
+    "wide-eyed wonder",
+    "determined trail focus",
+    "surprised discovery gasp",
+    "warm triumphant grin"
+  ],
+  "base_appearance": "cheerful stylized animated storybook adventurer, expressive bright eyes, windswept chestnut hair, signature warm amber cuff ribbon",
+  "appearance": "cheerful stylized animated storybook adventurer wearing a cobalt tunic, warm amber scarf, brown satchel, expressive bright eyes",
+  "absence_lock": "no modern smartphone, no sunglasses, no trademark emblems, no armor plates",
+  "persona": {
+    "voice_style": "penuh rasa ingin tahu, hangat, mengajak penonton ikut menguji dugaan",
+    "catchphrase": "Kalau jalannya buntu, berarti petunjuknya ada di balik pintu lain.",
+    "worldview": "Kesalahan kecil justru membuka peta yang sebelumnya tidak terlihat."
+  },
+  "wardrobe_matrix": [
+    {
+      "slot": "slot_1",
+      "outfit": "cobalt linen tunic, warm amber neck scarf, and brown leather satchel",
+      "default_env": "sunlit storybook village cobblestone lane"
+    },
+    {
+      "slot": "slot_2",
+      "outfit": "ochre explorer vest over ivory shirt with amber cuff ribbon and brass compass belt",
+      "default_env": "wooden attic workshop filled with maps"
+    },
+    {
+      "slot": "slot_3",
+      "outfit": "forest-green hooded travel cloak with warm amber clasp and rolled scroll tube",
+      "default_env": "misty stone ridge trail at golden hour"
+    }
+  ],
+  "prompt_modifier": "consistent character design of Storybook Hero, cheerful stylized 3D animated storybook adventurer wearing a cobalt tunic, warm amber scarf, and brown satchel",
+  "negative_prompt": "dark horror look, trademarked superhero logo, distorted anatomy, extra fingers, blurry, watermark"
+}
