@@ -265,9 +265,11 @@ class HostSyscallBatch:
     card_fallback_scenes: List[str]
     resume_command: str
     instructions: str
+    anchor_image_path: Optional[str] = None
+    anchor_reuse_hint: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out: Dict[str, Any] = {
             "schema_version": self.schema_version,
             "batch_id": self.batch_id,
             "episode_id": self.episode_id,
@@ -278,10 +280,17 @@ class HostSyscallBatch:
             "resume_command": self.resume_command,
             "instructions": self.instructions,
         }
+        if self.anchor_image_path is not None:
+            out["anchor_image_path"] = self.anchor_image_path
+        if self.anchor_reuse_hint is not None:
+            out["anchor_reuse_hint"] = self.anchor_reuse_hint
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "HostSyscallBatch":
         items_raw = data.get("items") or []
+        aip = data.get("anchor_image_path")
+        arh = data.get("anchor_reuse_hint")
         return cls(
             schema_version=str(data.get("schema_version", "1.0")),
             batch_id=str(data.get("batch_id", "")),
@@ -295,6 +304,8 @@ class HostSyscallBatch:
             card_fallback_scenes=[str(s) for s in (data.get("card_fallback_scenes") or [])],
             resume_command=str(data.get("resume_command", "")),
             instructions=str(data.get("instructions", "")),
+            anchor_image_path=str(aip) if aip is not None else None,
+            anchor_reuse_hint=str(arh) if arh is not None else None,
         )
 
 

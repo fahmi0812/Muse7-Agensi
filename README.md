@@ -33,6 +33,7 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    muse7agency doctor --fix --json
    python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests"
 4. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md, lalu laporkan commit terpasang, status doctor, dan hasil tes.
+5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup karakter interaktif di chat dari langkah 1 (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ### Prompt Update
@@ -48,6 +49,7 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    - Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
 3. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
 4. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests", lalu laporkan jalur yang diambil serta hasilnya.
+5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup karakter interaktif di chat dari langkah 1 (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ## Pemakaian lewat Terminal
@@ -85,6 +87,24 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 - "Buatkan video 30 detik tentang cara kerja memori di Linux, siapkan ilustrasinya lalu render sampai jadi MP4."
 - "Buatkan video penjelasan 20 detik bergaya diagram garis tentang kenapa swap memperlambat server, langsung render."
 - "Potong ~/workspace/podcast.mp4 memakai ~/workspace/podcast.srt menjadi 3 klip vertikal terbaik dan kirim ke your_files."
+
+## Backup & Pindah Akun
+
+Untuk mencadangkan karakter, foto rujukan, catatan memori, dan gaya buatan sendiri ke akun Muse AI yang baru:
+
+```bash
+# Buat file backup .tar.gz + .sha256 di ~/workspace/your_files/
+muse7agency capsule export --json
+
+# Opsional: enkripsi dengan kata sandi (lewat variabel lingkungan) atau samarkan token sensitif
+MUSE7_CAPSULE_PASSPHRASE="kata-sandi-anda" muse7agency capsule export --encrypt --redact-secrets --json
+
+# Di akun Muse AI baru setelah Muse7-Agency terpasang, cek isi lalu pulihkan:
+muse7agency capsule inspect ~/workspace/your_files/muse7_capsule_YYYYMMDD_HHMMSS.tar.gz --json
+muse7agency capsule import ~/workspace/your_files/muse7_capsule_YYYYMMDD_HHMMSS.tar.gz --mode replace --json
+```
+
+Gunakan `--mode dry-run` untuk melihat ringkasan sebelum menerapkan, atau `--mode merge` jika ingin menggabungkan data tanpa menimpa karakter yang sudah ada.
 
 ## Dokumentasi Teknis dan Lisensi
 

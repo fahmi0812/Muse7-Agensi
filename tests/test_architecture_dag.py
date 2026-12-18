@@ -1,8 +1,6 @@
 """AST 4-layer DAG, type-hint compatibility, and byte-budget tests."""
-import ast
-import importlib
+import subprocess
 import sys
-import typing
 import unittest
 from pathlib import Path
 from typing import Dict, List, Set
@@ -45,7 +43,18 @@ def _path_to_module(py_file: Path) -> str:
     return ".".join(rel.parts)
 
 
-def _extract_first_party_imports(tree: ast.AST, current_pkg: str) -> Set[str]:
+def _all_repo_py_files() -> List[Path]:
+    files: List[Path] = []
+    for sub in ("core", "memory", "registry", "tools", "studio", "cli", "tests"):
+        sub_dir = REPO_ROOT / sub
+        if sub_dir.is_dir():
+            files.extend(sorted(sub_dir.glob("**/*.py")))
+    return files
+
+
+def _extract_first_party_imports(tree: object, current_pkg: str) -> Set[str]:
+    import ast
+
     imports: Set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -107,106 +116,127 @@ def _has_cycle(graph: Dict[str, Set[str]]) -> List[str]:
     return []
 
 
+def _check_zero_future_and_pil() -> None:
+    import ast
+
+    for pf in _all_repo_py_files():
+        src = pf.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(pf))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+                names = [a.name for a in node.names]
+                if "annotations" in names:
+                    raise AssertionError(f"Forbidden 'from __future__ import annotations' in {pf}")
+
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    if alias.name == "PIL" or alias.name.startswith("PIL."):
+                        raise AssertionError(f"Top-level PIL import forbidden in {pf}")
+            elif isinstance(stmt, ast.ImportFrom):
+                mod = stmt.module or ""
+                if mod == "PIL" or mod.startswith("PIL."):
+                    raise AssertionError(f"Top-level PIL import forbidden in {pf}")
+
+
+def _check_4_layer_dag() -> None:
+    import ast
+
+    l1_graph: Dict[str, Set[str]] = {m: set() for m in LAYER_1_MODULES}
+    l2_graph: Dict[str, Set[str]] = {}
+
+    for sub in ("core", "memory", "registry", "tools", "studio", "cli"):
+        sub_dir = REPO_ROOT / sub
+        if not sub_dir.is_dir():
+            continue
+        for pf in sorted(sub_dir.glob("*.py")):
+            mod_name = _path_to_module(pf)
+            layer = _layer_of(mod_name)
+            if layer < 0:
+                continue
+            tree = ast.parse(pf.read_text(encoding="utf-8"), filename=str(pf))
+            pkg = mod_name.rsplit(".", 1)[0]
+            deps = _extract_first_party_imports(tree, pkg)
+
+            for dep in deps:
+                dep_layer = _layer_of(dep)
+                if dep_layer == -1:
+                    continue
+                if dep_layer > layer:
+                    raise AssertionError(
+                        f"Upward import violation: {mod_name} (L{layer}) imports {dep} (L{dep_layer})"
+                    )
+                if layer == 0:
+                    raise AssertionError(f"Layer 0 module {mod_name} must be stdlib-only, found import {dep}")
+                if layer == 1 and dep_layer == 1:
+                    l1_graph[mod_name].add(dep)
+                if layer == 2 and dep_layer == 2:
+                    l2_graph.setdefault(mod_name, set()).add(dep)
+                    if mod_name == "tools.home_wiring" and dep == "tools.self_updater":
+                        raise AssertionError("tools.home_wiring must not import tools.self_updater")
+                    if mod_name.startswith("studio.") and dep == "tools.office_humanizer":
+                        raise AssertionError(f"{mod_name} must not import tools.office_humanizer")
+                    if mod_name.startswith("tools.") and dep.startswith("studio."):
+                        if (mod_name, dep) != ("tools.media_qa", "studio.contracts"):
+                            raise AssertionError(f"Disallowed tools->studio import: {mod_name} -> {dep}")
+
+    cyc1 = _has_cycle(l1_graph)
+    if cyc1:
+        raise AssertionError(f"Cycle detected in Layer 1 DAG: {cyc1}")
+    for m in l2_graph:
+        l2_graph.setdefault(m, set())
+    cyc2 = _has_cycle(l2_graph)
+    if cyc2:
+        raise AssertionError(f"Cycle detected in Layer 2 DAG: {cyc2}")
+
+
+def _check_typing_get_type_hints() -> None:
+    import importlib
+    import typing
+
+    for sub in ("core", "memory", "registry", "tools", "studio", "cli"):
+        sub_dir = REPO_ROOT / sub
+        if not sub_dir.is_dir():
+            continue
+        for pf in sorted(sub_dir.glob("*.py")):
+            if pf.name == "__init__.py":
+                continue
+            mod_name = _path_to_module(pf)
+            mod = importlib.import_module(mod_name)
+            for attr_name in dir(mod):
+                if attr_name.startswith("_"):
+                    continue
+                obj = getattr(mod, attr_name)
+                if getattr(obj, "__module__", None) != mod_name:
+                    continue
+                if callable(obj) and not isinstance(obj, type):
+                    typing.get_type_hints(obj)
+                elif isinstance(obj, type):
+                    typing.get_type_hints(obj)
+
+
 class TestArchitectureDAG(unittest.TestCase):
-    def _all_repo_py_files(self) -> List[Path]:
-        files: List[Path] = []
-        for sub in ("core", "memory", "registry", "tools", "studio", "cli", "tests"):
-            sub_dir = REPO_ROOT / sub
-            if sub_dir.is_dir():
-                files.extend(sorted(sub_dir.glob("**/*.py")))
-        return files
+    def _run_isolated_check(self, check_name: str) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), "--check", check_name],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Isolated architecture check {check_name!r} failed:\n{proc.stdout}\n{proc.stderr}",
+        )
 
     def test_zero_future_annotations_and_zero_top_level_pil(self):
-        for pf in self._all_repo_py_files():
-            src = pf.read_text(encoding="utf-8")
-            tree = ast.parse(src, filename=str(pf))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.module == "__future__":
-                    names = [a.name for a in node.names]
-                    self.assertNotIn(
-                        "annotations",
-                        names,
-                        f"Forbidden 'from __future__ import annotations' in {pf}",
-                    )
-
-            for stmt in tree.body:
-                if isinstance(stmt, ast.Import):
-                    for alias in stmt.names:
-                        self.assertFalse(
-                            alias.name == "PIL" or alias.name.startswith("PIL."),
-                            f"Top-level PIL import forbidden in {pf}",
-                        )
-                elif isinstance(stmt, ast.ImportFrom):
-                    mod = stmt.module or ""
-                    self.assertFalse(
-                        mod == "PIL" or mod.startswith("PIL."),
-                        f"Top-level PIL import forbidden in {pf}",
-                    )
+        self._run_isolated_check("future_pil")
 
     def test_4_layer_dag_and_sub_dag_rules(self):
-        l1_graph: Dict[str, Set[str]] = {m: set() for m in LAYER_1_MODULES}
-        l2_graph: Dict[str, Set[str]] = {}
-
-        for sub in ("core", "memory", "registry", "tools", "studio", "cli"):
-            sub_dir = REPO_ROOT / sub
-            if not sub_dir.is_dir():
-                continue
-            for pf in sorted(sub_dir.glob("*.py")):
-                mod_name = _path_to_module(pf)
-                layer = _layer_of(mod_name)
-                if layer < 0:
-                    continue
-                tree = ast.parse(pf.read_text(encoding="utf-8"), filename=str(pf))
-                pkg = mod_name.rsplit(".", 1)[0]
-                deps = _extract_first_party_imports(tree, pkg)
-
-                for dep in deps:
-                    dep_layer = _layer_of(dep)
-                    if dep_layer == -1:
-                        continue
-                    self.assertLessEqual(
-                        dep_layer,
-                        layer,
-                        f"Upward import violation: {mod_name} (L{layer}) imports {dep} (L{dep_layer})",
-                    )
-                    if layer == 0:
-                        self.fail(f"Layer 0 module {mod_name} must be stdlib-only, found import {dep}")
-                    if layer == 1 and dep_layer == 1:
-                        l1_graph[mod_name].add(dep)
-                    if layer == 2 and dep_layer == 2:
-                        l2_graph.setdefault(mod_name, set()).add(dep)
-                        if mod_name == "tools.home_wiring":
-                            self.assertNotEqual(dep, "tools.self_updater")
-                        if mod_name.startswith("studio."):
-                            self.assertNotEqual(dep, "tools.office_humanizer")
-                        if mod_name.startswith("tools.") and dep.startswith("studio."):
-                            self.assertEqual((mod_name, dep), ("tools.media_qa", "studio.contracts"))
-
-        self.assertEqual(_has_cycle(l1_graph), [], "Cycle detected in Layer 1 DAG")
-        for m in l2_graph:
-            l2_graph.setdefault(m, set())
-        self.assertEqual(_has_cycle(l2_graph), [], "Cycle detected in Layer 2 DAG")
+        self._run_isolated_check("dag")
 
     def test_typing_get_type_hints_on_public_modules(self):
-        for sub in ("core", "memory", "registry", "tools", "studio", "cli"):
-            sub_dir = REPO_ROOT / sub
-            if not sub_dir.is_dir():
-                continue
-            for pf in sorted(sub_dir.glob("*.py")):
-                if pf.name == "__init__.py":
-                    continue
-                mod_name = _path_to_module(pf)
-                mod = importlib.import_module(mod_name)
-                for attr_name in dir(mod):
-                    if attr_name.startswith("_"):
-                        continue
-                    obj = getattr(mod, attr_name)
-                    if getattr(obj, "__module__", None) != mod_name:
-                        continue
-                    if callable(obj) and not isinstance(obj, type):
-                        typing.get_type_hints(obj)
-                    elif isinstance(obj, type):
-                        typing.get_type_hints(obj)
+        self._run_isolated_check("type_hints")
 
     def test_byte_budgets(self):
         agents_b = (REPO_ROOT / "AGENTS.md").stat().st_size
@@ -236,4 +266,15 @@ class TestArchitectureDAG(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        mode = sys.argv[2]
+        if mode == "future_pil":
+            _check_zero_future_and_pil()
+        elif mode == "dag":
+            _check_4_layer_dag()
+        elif mode == "type_hints":
+            _check_typing_get_type_hints()
+        else:
+            raise SystemExit(f"Unknown check mode: {mode}")
+    else:
+        unittest.main()

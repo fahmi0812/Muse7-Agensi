@@ -1,12 +1,9 @@
 """Artifact Inspector & Diagnostic Blueprint Generator."""
-import ast
-import csv
 import hashlib
 import json
 import logging
 import math
 import os
-import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -90,6 +87,8 @@ def inspect_artifact(target: Path, max_files: int = 500) -> Dict[str, Any]:
     if path.is_file():
         suffix = path.suffix.lower()
         if suffix == ".py":
+            import ast
+
             kind = "python_source"
             try:
                 code_text = path.read_text(encoding="utf-8", errors="replace")
@@ -119,6 +118,8 @@ def inspect_artifact(target: Path, max_files: int = 500) -> Dict[str, Any]:
                 diagnostics.append(f"AST parse error: {e}")
 
         elif suffix in [".zip", ".apk", ".jar"]:
+            import zipfile
+
             kind = "archive"
             try:
                 with zipfile.ZipFile(path, "r") as zf:
@@ -143,6 +144,8 @@ def inspect_artifact(target: Path, max_files: int = 500) -> Dict[str, Any]:
                 diagnostics.append(f"Archive inspection error: {e}")
 
         elif suffix == ".csv":
+            import csv
+
             kind = "csv_dataset"
             try:
                 with path.open("r", encoding="utf-8", errors="replace") as f:

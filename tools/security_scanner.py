@@ -1,4 +1,5 @@
 """Defensive Security Scanner with Redaction & Unsafe Sink Detection."""
+import fnmatch
 import logging
 import math
 import os
@@ -6,6 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+from core.taint_guard import SECRET_PATTERNS
 
 
 def shannon_entropy(data: str) -> float:
@@ -29,6 +32,63 @@ def redact_token(token: str) -> str:
     if len(token) <= 8:
         return "****"
     return token[:4] + "*" * (len(token) - 8) + token[-4:]
+
+
+def _is_capsule_filename(path_or_name: str) -> bool:
+    """Return True if path/filename matches migration capsule archive patterns."""
+    name = Path(path_or_name).name.lower()
+    return fnmatch.fnmatch(name, "*.muse7capsule*") or fnmatch.fnmatch(name, "*muse7_capsule*.tar.gz*")
+
+
+def scan_text_for_secrets(text: str, label: str = "<memory>") -> List[Dict[str, Any]]:
+    """Scan arbitrary text for known secret patterns and high-entropy tokens."""
+    if not text:
+        return []
+    findings: List[Dict[str, Any]] = []
+    matched_tokens_by_line: Dict[int, Set[str]] = {}
+
+    for pattern, replacement in SECRET_PATTERNS:
+        for match in pattern.finditer(text):
+            raw_tok = match.group(0)
+            line_no = text[: match.start()].count("\n") + 1
+            redacted = redact_token(raw_tok)
+            label_name = replacement.strip("[]")
+            findings.append(
+                {
+                    "file": label,
+                    "line": line_no,
+                    "category": "known_secret_pattern",
+                    "severity": "HIGH",
+                    "description": f"Known secret pattern detected ({label_name}): {redacted}",
+                    "redacted_token": redacted,
+                }
+            )
+            matched_tokens_by_line.setdefault(line_no, set()).add(raw_tok)
+            for part in raw_tok.split():
+                matched_tokens_by_line[line_no].add(part.strip("\"'`,;{}[]()"))
+
+    for line_idx, line in enumerate(text.splitlines(), 1):
+        line_known = matched_tokens_by_line.get(line_idx, set())
+        for word in line.split():
+            clean_w = word.strip("\"'`,;{}[]()")
+            if clean_w in line_known:
+                continue
+            if len(clean_w) >= 20 and not clean_w.startswith("http://") and not clean_w.startswith("https://"):
+                ent = shannon_entropy(clean_w)
+                if ent >= 4.5:
+                    redacted = redact_token(clean_w)
+                    findings.append(
+                        {
+                            "file": label,
+                            "line": line_idx,
+                            "category": "high_entropy_secret",
+                            "severity": "MEDIUM",
+                            "description": f"High entropy token detected (entropy={ent}): {redacted}",
+                            "redacted_token": redacted,
+                        }
+                    )
+
+    return findings
 
 
 def scan_path(target: Path, max_files: int = 500) -> Dict[str, Any]:
@@ -89,6 +149,19 @@ def scan_path(target: Path, max_files: int = 500) -> Dict[str, Any]:
             continue
 
         fname = fp.name
+        if _is_capsule_filename(fname):
+            critical_count += 1
+            findings.append(
+                {
+                    "file": str(fp),
+                    "category": "capsule_exposure",
+                    "severity": "CRITICAL",
+                    "description": f"Migration capsule archive detected: {fname}. Content was NOT read.",
+                    "line": 0,
+                }
+            )
+            continue
+
         if cred_filenames.match(fname):
             try:
                 st = fp.stat()
@@ -166,24 +239,18 @@ def scan_path(target: Path, max_files: int = 500) -> Dict[str, Any]:
                             }
                         )
 
-            words = line.split()
-            for word in words:
-                clean_w = word.strip("\"'`,;{}[]()")
-                if len(clean_w) >= 20 and not clean_w.startswith("http://") and not clean_w.startswith("https://"):
-                    ent = shannon_entropy(clean_w)
-                    if ent >= 4.5:
-                        medium_count += 1
-                        redacted = redact_token(clean_w)
-                        findings.append(
-                            {
-                                "file": str(fp),
-                                "line": line_idx,
-                                "category": "high_entropy_secret",
-                                "severity": "MEDIUM",
-                                "description": f"High entropy token detected (entropy={ent}): {redacted}",
-                                "redacted_token": redacted,
-                            }
-                        )
+        secret_findings = scan_text_for_secrets(content, label=str(fp))
+        for sf in secret_findings:
+            findings.append(sf)
+            sev = sf.get("severity")
+            if sev == "CRITICAL":
+                critical_count += 1
+            elif sev == "HIGH":
+                high_count += 1
+            elif sev == "MEDIUM":
+                medium_count += 1
+            else:
+                low_count += 1
 
     risk_score = min(100.0, critical_count * 25.0 + high_count * 10.0 + medium_count * 3.0 + low_count * 1.0)
 
@@ -397,6 +464,16 @@ def analyze_diff_text(diff_text: str) -> Dict[str, Any]:
         if line.startswith("+++ b/"):
             current_file = line[6:]
             files_seen.add(current_file)
+            if _is_capsule_filename(current_file):
+                findings.append(
+                    {
+                        "file": current_file,
+                        "line": 0,
+                        "category": "capsule_exposure",
+                        "severity": "CRITICAL",
+                        "description": f"Migration capsule filename detected in diff: {current_file}",
+                    }
+                )
             continue
         if line.startswith("+++ /dev/null"):
             if last_minus_file:
@@ -406,6 +483,33 @@ def analyze_diff_text(diff_text: str) -> Dict[str, Any]:
         if line.startswith("+++ "):
             current_file = line[4:]
             files_seen.add(current_file)
+            if _is_capsule_filename(current_file):
+                findings.append(
+                    {
+                        "file": current_file,
+                        "line": 0,
+                        "category": "capsule_exposure",
+                        "severity": "CRITICAL",
+                        "description": f"Migration capsule filename detected in diff: {current_file}",
+                    }
+                )
+            continue
+        if line.startswith("Binary files ") and " and b/" in line and line.endswith(" differ"):
+            b_part = line.split(" and b/", 1)[1]
+            b_path = b_part[: -len(" differ")]
+            if b_path:
+                current_file = b_path
+                files_seen.add(current_file)
+                if _is_capsule_filename(current_file):
+                    findings.append(
+                        {
+                            "file": current_file,
+                            "line": 0,
+                            "category": "capsule_exposure",
+                            "severity": "CRITICAL",
+                            "description": f"Migration capsule archive detected in binary diff: {current_file}",
+                        }
+                    )
             continue
 
         m = _HUNK_HEADER_RE.match(line)
@@ -503,6 +607,19 @@ def scan_git_diff(
                 continue
             fp = repo_path / rel_path
             if not fp.is_file():
+                continue
+            if _is_capsule_filename(rel_path):
+                res["files_changed"] += 1
+                untracked_scanned += 1
+                res["findings"].append(
+                    {
+                        "file": rel_path,
+                        "line": 0,
+                        "category": "capsule_exposure",
+                        "severity": "CRITICAL",
+                        "description": f"Untracked migration capsule archive detected: {rel_path}",
+                    }
+                )
                 continue
             try:
                 if fp.stat().st_size > 5 * 1024 * 1024:

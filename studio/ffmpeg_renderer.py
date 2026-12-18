@@ -1171,7 +1171,7 @@ def step_episode(
         }
 
     if state == EpisodeState.INIT:
-        rep = lint_episode(episode, assets_dir=eff_assets_dir)
+        rep = lint_episode(episode, assets_dir=eff_assets_dir, data_dir=resolved_cfg.data_dir)
         episode["qa_summary"] = rep
         if not rep["passed"]:
             episode["agency_state"] = EpisodeState.FAILED_QA
@@ -1191,7 +1191,12 @@ def step_episode(
 
     if state == EpisodeState.BRIEF_LINTED:
         if episode.get("asset_mode") == AssetMode.HYBRID_AI:
-            batch = compile_host_syscall_batch(episode, ep_dir, assets_dir=eff_assets_dir)
+            batch = compile_host_syscall_batch(
+                episode,
+                ep_dir,
+                assets_dir=eff_assets_dir,
+                data_dir=resolved_cfg.data_dir,
+            )
             episode["host_batch"] = batch.to_dict()
             episode["agency_state"] = EpisodeState.AWAITING_HOST_ASSETS
             episode["updated_at"] = now_iso()

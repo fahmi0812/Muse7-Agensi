@@ -2,6 +2,7 @@
 """Muse7-Agency Unified Control CLI (`cli/muse7_ctl.py`)."""
 import argparse
 import json
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -647,9 +648,11 @@ def cmd_offload_plan(args: argparse.Namespace) -> None:
 
 
 def _studio_presets(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
     from studio.presets import list_presets
 
-    items = list_presets(kind=args.kind)
+    cfg = load_config()
+    items = list_presets(kind=args.kind, assets_dir=cfg.assets_dir, data_dir=cfg.data_dir)
     env = CLIEnvelope(
         ok=True,
         status="OK",
@@ -659,6 +662,89 @@ def _studio_presets(args: argparse.Namespace, trace_id: str) -> int:
         details={"presets": items, "count": len(items)},
     )
     _emit_envelope(env, bool(args.json), label="Studio Presets")
+    return int(ExitCode.OK)
+
+
+def _studio_catalog(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.presets import (
+        load_locations_catalog,
+        load_wardrobe_catalog,
+        load_weather_catalog,
+        save_custom_catalog_item,
+        suggest_creative_remix,
+    )
+
+    cfg = load_config()
+    details: Dict[str, Any] = {}
+    messages: List[str] = []
+
+    if args.save_custom_json:
+        raw_item = json.loads(args.save_custom_json)
+        if not isinstance(raw_item, dict):
+            raise ValueError("--save-custom-json must be a JSON object")
+        item_id = str(raw_item.get("id") or raw_item.get("item_id") or "").strip()
+        saved = save_custom_catalog_item(
+            kind=str(raw_item.get("kind") or ""),
+            item_id=item_id,
+            label=str(raw_item.get("label") or item_id),
+            prompt_tokens=str(raw_item.get("prompt_tokens") or ""),
+            negative_tokens=str(raw_item.get("negative_tokens") or ""),
+            extra=raw_item.get("extra") if isinstance(raw_item.get("extra"), dict) else None,
+            data_dir=cfg.data_dir,
+        )
+        details["saved_custom"] = saved
+        messages.append(f"Saved custom {saved.get('id')}")
+
+    if args.surprise or args.wild:
+        remix = suggest_creative_remix(
+            seed=args.seed,
+            wild=bool(args.wild),
+            data_dir=cfg.data_dir,
+            assets_dir=cfg.assets_dir,
+        )
+        details["remix"] = remix
+        messages.append(
+            f"Generated {'wild ' if args.wild else ''}creative remix (seed={remix['seed']})"
+        )
+
+    explicit_axis = any([args.wardrobe, args.locations, args.weather])
+    show_all = not explicit_axis and not args.surprise and not args.wild and not args.save_custom_json
+
+    if args.wardrobe or show_all:
+        w_items = load_wardrobe_catalog(
+            region=args.region,
+            tag=args.tag,
+            data_dir=cfg.data_dir,
+            assets_dir=cfg.assets_dir,
+        )
+        details["wardrobe"] = w_items
+        messages.append(f"wardrobe={len(w_items)}")
+    if args.locations or show_all:
+        l_items = load_locations_catalog(
+            category=args.category,
+            data_dir=cfg.data_dir,
+            assets_dir=cfg.assets_dir,
+        )
+        details["locations"] = l_items
+        messages.append(f"locations={len(l_items)}")
+    if args.weather or show_all:
+        wt_items = load_weather_catalog(
+            data_dir=cfg.data_dir,
+            assets_dir=cfg.assets_dir,
+        )
+        details["weather"] = wt_items
+        messages.append(f"weather={len(wt_items)}")
+
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=", ".join(messages) or "Catalog loaded",
+        details=details,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Catalog")
     return int(ExitCode.OK)
 
 
@@ -687,10 +773,11 @@ def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
 
 
 def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
     from studio.brief_compiler import compile_from_prompt, compile_from_spec_file
     from studio.contracts import EpisodeState
     from studio.episodes import get_episode_dir
-    from studio.presets import DEFAULT_STYLE_PRESET
+    from studio.presets import DEFAULT_STYLE_PRESET, get_active_character_id
     from studio.prompt_compiler import export_external_prompts
 
     has_prompt = bool(args.prompt and str(args.prompt).strip())
@@ -707,6 +794,14 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
         _emit_envelope(env, bool(args.json), label="Studio Brief")
         return int(ExitCode.CLI_OR_THROTTLE)
 
+    cfg = load_config()
+    save_custom_payload: Optional[Dict[str, Any]] = None
+    if getattr(args, "save_custom_json", None):
+        parsed_sc = json.loads(args.save_custom_json)
+        if not isinstance(parsed_sc, dict):
+            raise ValueError("--save-custom-json must be a JSON object")
+        save_custom_payload = parsed_sc
+
     audio_p = Path(args.audio) if args.audio else None
     if has_spec:
         episode = compile_from_spec_file(
@@ -717,24 +812,51 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             style_preset=args.style,
             character_preset=args.character,
             audio_path=audio_p,
+            studio_dir=cfg.studio_dir,
+            assets_dir=cfg.assets_dir,
+            wardrobe=getattr(args, "wardrobe", None),
+            location=getattr(args, "location", None),
+            weather=getattr(args, "weather", None),
+            twist=getattr(args, "twist", None),
+            surprise=bool(getattr(args, "surprise", False)),
+            wild=bool(getattr(args, "wild", False)),
+            seed=getattr(args, "seed", None),
+            save_custom=save_custom_payload,
+            data_dir=cfg.data_dir,
         )
     else:
+        eff_char = (
+            args.character
+            if args.character is not None
+            else (get_active_character_id(data_dir=cfg.data_dir) or "char-host-analyst")
+        )
         episode = compile_from_prompt(
             str(args.prompt),
             episode_id=args.id,
             style_preset=args.style or DEFAULT_STYLE_PRESET,
-            character_preset=args.character if args.character is not None else "char-host-analyst",
+            character_preset=eff_char,
             aspect_ratio=args.aspect or "9:16",
             target_duration_sec=args.duration,
             asset_mode=args.mode,
             lang=args.lang,
             audio_path=audio_p,
+            studio_dir=cfg.studio_dir,
+            assets_dir=cfg.assets_dir,
+            wardrobe=getattr(args, "wardrobe", None),
+            location=getattr(args, "location", None),
+            weather=getattr(args, "weather", None),
+            twist=getattr(args, "twist", None),
+            surprise=bool(getattr(args, "surprise", False)),
+            wild=bool(getattr(args, "wild", False)),
+            seed=getattr(args, "seed", None),
+            save_custom=save_custom_payload,
+            data_dir=cfg.data_dir,
         )
 
     prompts_path: Optional[str] = None
     if args.export_prompts:
-        ep_dir = get_episode_dir(episode["episode_id"])
-        prompts_path = str(export_external_prompts(episode, ep_dir))
+        ep_dir = get_episode_dir(episode["episode_id"], studio_dir=cfg.studio_dir)
+        prompts_path = str(export_external_prompts(episode, ep_dir, data_dir=cfg.data_dir))
 
     passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
     qa_sum = episode.get("qa_summary") or {}
@@ -770,11 +892,13 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
 
 
 def _studio_lint(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
     from studio.episodes import load_episode
     from studio.linter import lint_episode
 
-    episode = load_episode(args.episode_id)
-    report = lint_episode(episode)
+    cfg = load_config()
+    episode = load_episode(args.episode_id, studio_dir=cfg.studio_dir)
+    report = lint_episode(episode, assets_dir=cfg.assets_dir, data_dir=cfg.data_dir)
     passed = bool(report.get("passed"))
     env = CLIEnvelope(
         ok=passed,
@@ -1002,6 +1126,7 @@ def cmd_studio(args: argparse.Namespace) -> None:
 
     handlers = {
         "presets": _studio_presets,
+        "catalog": _studio_catalog,
         "hooks": _studio_hooks,
         "brief": _studio_brief,
         "lint": _studio_lint,
@@ -1072,6 +1197,19 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_presets.add_argument("--kind", choices=["style", "character"], default=None, help="Filter by preset kind")
     p_presets.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
+    p_cat = st_sub.add_parser("catalog", help="Browse open-reference wardrobe, locations, weather, or remix")
+    p_cat.add_argument("--wardrobe", action="store_true", help="Show wardrobe catalog")
+    p_cat.add_argument("--locations", action="store_true", help="Show locations catalog")
+    p_cat.add_argument("--weather", action="store_true", help="Show weather & atmosphere catalog")
+    p_cat.add_argument("--region", type=str, default=None, help="Filter wardrobe by region")
+    p_cat.add_argument("--category", type=str, default=None, help="Filter locations by category")
+    p_cat.add_argument("--tag", type=str, default=None, help="Filter wardrobe by use-case tag")
+    p_cat.add_argument("--surprise", action="store_true", help="Suggest a cross-region creative remix")
+    p_cat.add_argument("--wild", action="store_true", help="Bias remix toward hidden-gem or surreal locations")
+    p_cat.add_argument("--seed", type=int, default=None, help="Deterministic seed for remix")
+    p_cat.add_argument("--save-custom-json", type=str, default=None, help="Save custom item JSON into custom_catalog.json")
+    p_cat.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
     p_hooks = st_sub.add_parser("hooks", help="Select bilingual hook formulas")
     p_hooks.add_argument("--category", type=str, default=None, help="Hook category filter")
     p_hooks.add_argument("--funnel", type=str, default=None, help="Funnel filter")
@@ -1092,6 +1230,14 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_brief.add_argument("--mode", choices=["hybrid_ai", "programmatic"], default="hybrid_ai", help="Asset mode")
     p_brief.add_argument("--lang", choices=["auto", "id", "en"], default="auto", help="Language selection")
     p_brief.add_argument("--audio", type=str, default=None, help="Optional pre-staged speech audio path")
+    p_brief.add_argument("--wardrobe", type=str, default=None, help="Wardrobe catalog ID or freeform styling text")
+    p_brief.add_argument("--location", type=str, default=None, help="Location catalog ID or freeform setting text")
+    p_brief.add_argument("--weather", type=str, default=None, help="Weather catalog ID or freeform lighting/atmosphere")
+    p_brief.add_argument("--twist", type=str, default=None, help="Custom surreal/creative twist text or ID")
+    p_brief.add_argument("--surprise", action="store_true", help="Auto-mix open-reference wardrobe, location, and weather")
+    p_brief.add_argument("--wild", action="store_true", help="Prefer surreal or hidden-gem locations when remixing")
+    p_brief.add_argument("--seed", type=int, default=None, help="Optional deterministic seed for --surprise/--wild")
+    p_brief.add_argument("--save-custom-json", type=str, default=None, help="JSON item to persist in custom_catalog.json")
     p_brief.add_argument("--export-prompts", action="store_true", help="Write prompts_external.json")
     p_brief.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
@@ -1142,6 +1288,145 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_show = st_sub.add_parser("show", help="Show full episode.json payload")
     p_show.add_argument("episode_id", type=str, help="Episode ID")
     p_show.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+
+def cmd_onboard(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from studio.onboarding import (
+        apply_onboarding_step,
+        check_onboarding_state,
+        ingest_self_photo,
+        quick_roll_character,
+        skip_onboarding,
+    )
+
+    cfg = load_config()
+    eff_home = Path(args.home_dir).resolve() if getattr(args, "home_dir", None) else Path.home().resolve()
+    as_json = bool(getattr(args, "json", False))
+
+    try:
+        if getattr(args, "skip", False):
+            res = skip_onboarding(cfg)
+        elif getattr(args, "quick_roll", None):
+            if not getattr(args, "name", None):
+                raise ValueError("--quick-roll requires --name")
+            res = quick_roll_character(
+                cfg,
+                archetype=args.quick_roll,
+                name=args.name,
+                visual_mode=args.mode or "photorealistic_fictional",
+                slug=args.slug,
+                wardrobe=args.wardrobe,
+                location=args.location,
+                weather=args.weather,
+            )
+        elif getattr(args, "ingest_photo", None):
+            if not getattr(args, "slug", None):
+                raise ValueError("--ingest-photo requires --slug")
+            res = ingest_self_photo(cfg, slug=args.slug, source_path=Path(args.ingest_photo))
+        elif getattr(args, "step", None) is not None:
+            payload: Dict[str, Any] = {}
+            if getattr(args, "input_json", None):
+                parsed = json.loads(args.input_json)
+                if not isinstance(parsed, dict):
+                    raise ValueError("--input-json must decode to a JSON object")
+                payload = parsed
+            if getattr(args, "name", None) and "name" not in payload:
+                payload["name"] = args.name
+            if getattr(args, "slug", None) and "slug" not in payload:
+                payload["slug"] = args.slug
+            if getattr(args, "wardrobe", None) and "wardrobe" not in payload:
+                payload["wardrobe"] = args.wardrobe
+            if getattr(args, "location", None) and "location" not in payload:
+                payload["location"] = args.location
+            if getattr(args, "weather", None) and "weather" not in payload:
+                payload["weather"] = args.weather
+            if args.mode is not None and "visual_mode" not in payload:
+                payload["visual_mode"] = args.mode
+            res = apply_onboarding_step(cfg, home_dir=eff_home, step=int(args.step), payload=payload)
+        else:
+            res = check_onboarding_state(cfg, home_dir=eff_home)
+
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"=== Muse7-Agency Onboarding ({res.get('state', 'OK')}) ===")
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(0)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        err_payload = {"ok": False, "error": str(exc)}
+        if as_json:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _resolve_capsule_passphrase(passphrase_env: Optional[str], required: bool = False) -> Optional[str]:
+    if passphrase_env:
+        val = os.environ.get(passphrase_env)
+        if not val:
+            raise ValueError(f"Environment variable {passphrase_env!r} is empty or unset")
+        return val
+    val = os.environ.get("MUSE7_CAPSULE_PASSPHRASE")
+    if required and not val:
+        raise ValueError(
+            "Passphrase required: provide --passphrase-env <ENV_VAR> or set MUSE7_CAPSULE_PASSPHRASE"
+        )
+    return val or None
+
+
+def cmd_capsule(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from tools.capsule import export_capsule, import_capsule, inspect_capsule
+
+    cfg = load_config()
+    as_json = bool(getattr(args, "json", False))
+    sub = getattr(args, "capsule_cmd", None)
+    try:
+        if sub == "export":
+            eff_home = Path(args.home_dir).resolve() if getattr(args, "home_dir", None) else Path.home().resolve()
+            passphrase = _resolve_capsule_passphrase(
+                getattr(args, "passphrase_env", None),
+                required=bool(getattr(args, "encrypt", False)),
+            )
+            res = export_capsule(
+                cfg,
+                home_dir=eff_home,
+                output_path=Path(args.output) if args.output else None,
+                encrypt=bool(args.encrypt),
+                passphrase=passphrase,
+                redact_secrets=bool(args.redact_secrets),
+            )
+        elif sub == "inspect":
+            passphrase = _resolve_capsule_passphrase(getattr(args, "passphrase_env", None), required=False)
+            res = inspect_capsule(Path(args.path), config=cfg, passphrase=passphrase)
+        elif sub == "import":
+            eff_home = Path(args.home_dir).resolve() if getattr(args, "home_dir", None) else Path.home().resolve()
+            passphrase = _resolve_capsule_passphrase(getattr(args, "passphrase_env", None), required=False)
+            res = import_capsule(
+                cfg,
+                home_dir=eff_home,
+                capsule_path=Path(args.path),
+                mode=args.mode,
+                passphrase=passphrase,
+            )
+        else:
+            raise ValueError(f"Unknown capsule subcommand: {sub}")
+
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"=== Muse7-Agency Capsule ({sub}) ===")
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(0)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        err_payload = {"ok": False, "error": str(exc)}
+        if as_json:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 def main() -> None:
@@ -1310,6 +1595,50 @@ def main() -> None:
     wf_parser.add_argument("--timeout-min", type=int, default=30, help="Timeout in minutes")
     wf_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    onb_parser = subparsers.add_parser("onboard", help="Interactive creator onboarding and character setup")
+    onb_parser.add_argument("--check", action="store_true", help="Check onboarding state without mutating disk")
+    onb_parser.add_argument("--step", type=int, default=None, help="Advance onboarding step (1..5)")
+    onb_parser.add_argument("--input-json", type=str, default=None, help="JSON payload for onboarding step")
+    onb_parser.add_argument("--quick-roll", type=str, default=None, help="Quick-create character from starter archetype")
+    onb_parser.add_argument("--name", type=str, default=None, help="Character display name")
+    onb_parser.add_argument(
+        "--mode",
+        choices=["anime", "photorealistic_fictional", "self_photo"],
+        default=None,
+        help="Character visual mode",
+    )
+    onb_parser.add_argument("--ingest-photo", type=str, default=None, help="Path to user self-photo for EXIF-stripped S00 lock")
+    onb_parser.add_argument("--slug", type=str, default=None, help="Character slug")
+    onb_parser.add_argument("--wardrobe", type=str, default=None, help="Default wardrobe ID or freeform text")
+    onb_parser.add_argument("--location", type=str, default=None, help="Default location ID or freeform text")
+    onb_parser.add_argument("--weather", type=str, default=None, help="Default weather ID or freeform text")
+    onb_parser.add_argument("--skip", action="store_true", help="Defer onboarding quietly")
+    onb_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory for Soul inspection")
+    onb_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    cap_root = subparsers.add_parser("capsule", help="Export, inspect, and import portable account migration capsules")
+    cap_sub = cap_root.add_subparsers(dest="capsule_cmd", required=True)
+
+    cap_exp = cap_sub.add_parser("export", help="Export portable .tar.gz or encrypted migration capsule")
+    cap_exp.add_argument("--output", type=str, default=None, help="Destination file or directory path")
+    cap_exp.add_argument("--encrypt", action="store_true", help="Encrypt capsule with openssl PBKDF2 + HMAC")
+    cap_exp.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
+    cap_exp.add_argument("--redact-secrets", action="store_true", help="Redact detected secret tokens in staged export copy")
+    cap_exp.add_argument("--home-dir", type=str, default=None, help="Override home directory")
+    cap_exp.add_argument("--json", action="store_true", help="Output JSON")
+
+    cap_imp = cap_sub.add_parser("import", help="Verify and import a migration capsule")
+    cap_imp.add_argument("path", type=str, help="Path to .tar.gz or .muse7capsule.enc file")
+    cap_imp.add_argument("--mode", choices=["dry-run", "merge", "replace"], default="dry-run", help="Import conflict mode")
+    cap_imp.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
+    cap_imp.add_argument("--home-dir", type=str, default=None, help="Override home directory")
+    cap_imp.add_argument("--json", action="store_true", help="Output JSON")
+
+    cap_ins = cap_sub.add_parser("inspect", help="Inspect capsule integrity and manifest without applying")
+    cap_ins.add_argument("path", type=str, help="Path to .tar.gz or .muse7capsule.enc file")
+    cap_ins.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
+    cap_ins.add_argument("--json", action="store_true", help="Output JSON")
+
     _build_studio_parser(subparsers)
 
     args = parser.parse_args()
@@ -1451,6 +1780,10 @@ def main() -> None:
             else:
                 print(f"Error: {e}", file=sys.stderr)
             sys.exit(5)
+    elif args.subcommand == "onboard":
+        cmd_onboard(args)
+    elif args.subcommand == "capsule":
+        cmd_capsule(args)
     elif args.subcommand == "studio":
         cmd_studio(args)
 

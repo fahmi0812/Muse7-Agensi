@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools.security_scanner import analyze_diff_text, scan_git_diff
+from tools.security_scanner import analyze_diff_text, scan_git_diff, scan_path, scan_text_for_secrets
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -294,6 +294,54 @@ class TestDiffHygieneScanner(unittest.TestCase):
         ]:
             res_bad = self._run_verify_diff(repo, bad_args)
             self.assertEqual(res_bad.returncode, 2, f"Expected exit 2 for {bad_args}")
+
+    def test_scan_text_for_secrets_and_capsule_critical_rules(self) -> None:
+        fake_key = "sk-" + "testkey9876543210abcdef"
+        findings = scan_text_for_secrets(f"token = '{fake_key}'\n", label="SOUL.md")
+        self.assertGreaterEqual(len(findings), 1)
+        self.assertEqual(findings[0]["file"], "SOUL.md")
+        self.assertIn("*", findings[0]["redacted_token"])
+
+        cap_dir = self.root / "cap_scan"
+        cap_dir.mkdir()
+        (cap_dir / "backup.muse7capsule.enc").write_bytes(b"M7CAP1\n")
+        (cap_dir / "muse7_capsule_20261218_000000.tar.gz").write_bytes(b"\x1f\x8b\x08\x00")
+        scan_res = scan_path(cap_dir)
+        cap_findings = [f for f in scan_res["findings"] if f.get("category") == "capsule_exposure"]
+        self.assertEqual(len(cap_findings), 2)
+        self.assertTrue(all(f["severity"] == "CRITICAL" for f in cap_findings))
+        self.assertEqual(scan_res["summary"]["critical"], 2)
+
+        diff_res = analyze_diff_text(
+            "\n".join(
+                [
+                    "diff --git a/my.muse7capsule.enc b/my.muse7capsule.enc",
+                    "new file mode 100644",
+                    "--- /dev/null",
+                    "+++ b/my.muse7capsule.enc",
+                    "@@ -0,0 +1 @@",
+                    "+M7CAP1",
+                    "diff --git a/muse7_capsule_20261218.tar.gz b/muse7_capsule_20261218.tar.gz",
+                    "new file mode 100644",
+                    "Binary files /dev/null and b/muse7_capsule_20261218.tar.gz differ",
+                ]
+            )
+        )
+        diff_cap = [f for f in diff_res["findings"] if f.get("category") == "capsule_exposure"]
+        self.assertEqual(len(diff_cap), 2)
+        self.assertTrue(all(f["severity"] == "CRITICAL" for f in diff_cap))
+
+        repo = self.root / "cap_repo"
+        _init_git_repo(repo)
+        (repo / "README.md").write_text("hi\n", encoding="utf-8")
+        _git(repo, "add", "README.md")
+        _git(repo, "commit", "-m", "init")
+        (repo / "muse7_capsule_20261218_120000.tar.gz").write_bytes(b"\x00\x01\x02\x03")
+        git_res = scan_git_diff(repo)
+        self.assertEqual(git_res["status"], "WARN")
+        self.assertTrue(
+            any(f.get("category") == "capsule_exposure" and f.get("severity") == "CRITICAL" for f in git_res["findings"])
+        )
 
 
 if __name__ == "__main__":

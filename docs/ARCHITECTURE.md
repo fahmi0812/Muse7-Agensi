@@ -8,9 +8,10 @@
 Layer 3: cli/muse7_ctl.py, scripts/{muse7agency, muse7update}
    |  (imports downward only)
    v
-Layer 2: tools/*, studio/{presets, hooks, episodes, brief_compiler,
-                          prompt_compiler, linter, edl_clipper,
-                          ffmpeg_renderer, delivery}.py
+Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
+         studio/{presets, hooks, episodes, brief_compiler,
+                 prompt_compiler, linter, edl_clipper,
+                 ffmpeg_renderer, delivery, onboarding}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v
@@ -24,7 +25,7 @@ Layer 0: core/config.py, core/db.py, studio/contracts.py  (stdlib only)
 
 ### Storage Separation
 - **`$MUSE7_HOME` (`~/Muse7-Agency`)**: Immutable code, `assets/` JSON cartridges (`< 450 KB` total), `custom-skills/` (`24` skills, each `< 6,144` B, aggregate YAML frontmatter `< 4,800` B).
-- **`$MUSE7_DATA_DIR` (`~/.muse7`)**: `muse7.db` (SQLite WAL), `tmp/` (`TMPDIR` for all workers, `0` B written to `/tmp`), `render.lock`, `active_workers.json`, `dead_ends.jsonl`, `backups/`, and `studio/episodes/{id}/`.
+- **`$MUSE7_DATA_DIR` (`~/.muse7`)**: `muse7.db` (SQLite WAL), `tmp/` (`TMPDIR` for all workers, `0` B written to `/tmp`), `render.lock`, `active_workers.json`, `dead_ends.jsonl`, `backups/`, `onboarding.json`, `custom_catalog.json`, `characters/<slug>/{profile.json,s00.<ext>}`, `skills/<slug>/SKILL.md`, and `studio/episodes/{id}/`.
 - **`~/workspace/your_files/`**: Final `FactGate`-attested deliverables staged atomically via `.tmp` + `fsync` + `os.replace`.
 
 ---
@@ -141,3 +142,22 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 0 */6 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory >/dev/null 2>&1
 0 3 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory --compact-sessions >/dev/null 2>&1
 ```
+
+---
+
+## 8. Creator Onboarding, Open-Reference Catalogs & Account Migration Capsule
+
+### 8.1 State-Aware Onboarding (`studio/onboarding.py`)
+- `muse7agency onboard --check --json` inspects `$MUSE7_DATA_DIR/onboarding.json` and legacy `Muse 7` breadcrumbs (`~/Muse_7`, `cutover_*.json`, `muse7.v1.pre-upgrade.db`, `cutover_home_*`, and outside-marker user prose via `tools.home_wiring.extract_outside_marker_sections()`).
+- States: `NEW` (Step 1 card + Quick-Roll archetypes + capsule restore hint), `LEGACY_DETECTED` (read-only Soul/Memory preview with `[1] Convert & Keep Soul`, `[2] Start Fresh`, `[3] Restore from Capsule`, `[4] Skip`), `IN_PROGRESS` (resumes at `current_step`), and `COMPLETED`/`DEFERRED` (compact 1-line status summary without reopening the wizard).
+- Visual modes: `anime`, `photorealistic_fictional`, `self_photo` (EXIF/GPS stripped via FFmpeg `-map_metadata -1` with pure-Python JPEG/PNG/WebP fallback, `<= 5 MiB`, stored at `characters/<slug>/s00.<ext>` mode `0o600` inside `0o700` dir; or `PENDING_ANCHOR` when deferred).
+
+### 8.2 User Overlays & Open-Reference Catalogs (`studio/presets.py`)
+- Character overlays in `~/.muse7/characters/<slug>/profile.json` extend `assets/presets/char-*.json` and take precedence over built-in presets (emitting `collision_warning` if shadowing a built-in ID).
+- Lazy on-demand catalogs: `assets/wardrobe_catalog.json` (4 regions: `china`, `korea`, `japan`, `america`) and `assets/locations_catalog.json` (two orthogonal axes: `locations` across `home_interior`, `iconic_scenic`, `hidden_gem_nature`, `surreal_impossible` × `weather_atmosphere`).
+- Zero enum lock-in: `compose_scene_context()` resolves `~/.muse7/custom_catalog.json` -> built-in catalogs -> freeform text (screened by `TaintGuard`, `LIKENESS_RE`, and `TRADEMARK_IP_RE`), plus `--surprise`/`--wild` cross-mixing. `episode.json` remains strictly `schema_version: "3.1"`.
+
+### 8.3 Portable Account-Migration Capsule (`tools/capsule.py`)
+- Strictly Layer 2 `tools/` (zero `studio/*` imports) using `$MUSE7_DATA_DIR/tmp` for all staging (`0` B on `/tmp`).
+- **Export (`muse7agency capsule export`)**: Scans outside-marker markdowns, `memory_entries`, and user skills via `tools.security_scanner.scan_text_for_secrets()` (fail closed on `HIGH`/`CRITICAL` unless `--redact-secrets` scrubs staged copies only), snapshots `muse7.db` via `sqlite3.backup()`, strips `<!-- MUSE7:BEGIN/END -->` blocks, allowlist-packs `db/`, `home/`, `data/{onboarding.json,custom_catalog.json,characters/,skills/}` (excluding `*.mp4`, `*.m4a`, `tmp/`, `backups/`, `.git`), builds `manifest.json` (`capsule_schema_version=1`, `db_user_version<=2`, per-file SHA-256), writes `.tar.gz` + `.sha256` sidecar (`0o600`) to `~/workspace/your_files/`. Optional `--encrypt` wraps the archive in a `M7CAP1` JSON header + FD-piped `openssl enc -aes-256-cbc -pbkdf2 -iter 100000` + stdlib `pbkdf2_hmac`/`hmac` Encrypt-then-MAC envelope.
+- **Inspect & Import (`muse7agency capsule inspect|import`)**: Verifies `.sha256` sidecar, authenticates HMAC before `openssl -d`, pre-validates every `TarInfo` member (rejecting absolute paths, `..`, symlinks, hardlinks, devices/FIFOs, unlisted paths, `> 500` members, `> 100 MiB`), extracts with `filter="data"`, and verifies per-file SHA-256 against `manifest.json`. Supports `dry-run`, `merge`, and `replace` after creating `~/.muse7/backups/pre_capsule_import_<ts>/`, runs `wire_home_files()` + `ensure_schema()` + `SkillRouter.build_index()` + `CapabilityRegistry.probe_all()`, and rolls back atomically on any failure.

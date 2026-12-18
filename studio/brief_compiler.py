@@ -16,7 +16,14 @@ from studio.episodes import (
 )
 from studio.hooks import get_hook_formula, select_hooks
 from studio.linter import ID_STOPWORDS, EN_STOPWORDS, lint_episode
-from studio.presets import DEFAULT_STYLE_PRESET, load_camera_grammar, load_preset
+from studio.presets import (
+    DEFAULT_STYLE_PRESET,
+    compose_scene_context,
+    get_active_character_id,
+    load_camera_grammar,
+    load_preset,
+    save_custom_catalog_item,
+)
 
 _ID_FUNCTION_WORDS = frozenset(
     {
@@ -199,12 +206,46 @@ def _trim_narration_to_wpm(scenes: List[SceneSpec], max_wpm: int) -> None:
             sc.narration = " ".join(words[:target_n]).rstrip(",;:-") + "."
 
 
-def _select_disclosure(style_data: Dict[str, Any], corpus: str, requested: Optional[str] = None) -> str:
-    if style_data.get("ai_disclosure_default") == "realistic_synthetic" or _REALISTIC_TOPIC_RE.search(corpus):
+def _select_disclosure(
+    style_data: Dict[str, Any],
+    corpus: str,
+    requested: Optional[str] = None,
+    char_data: Optional[Dict[str, Any]] = None,
+    asset_mode: str = AssetMode.HYBRID_AI,
+) -> str:
+    visual_mode = str(char_data.get("visual_mode") or "").strip().lower() if isinstance(char_data, dict) else ""
+    char_needs_realistic = (
+        visual_mode in ("photorealistic_fictional", "self_photo")
+        and str(asset_mode).strip().lower() != AssetMode.PROGRAMMATIC
+    )
+    if (
+        style_data.get("ai_disclosure_default") == "realistic_synthetic"
+        or char_needs_realistic
+        or _REALISTIC_TOPIC_RE.search(corpus)
+    ):
         return "realistic_synthetic"
     if requested in ("stylized_exempt", "realistic_synthetic"):
         return requested
     return "stylized_exempt"
+
+
+def _maybe_save_custom(save_custom: Any, data_dir: Optional[Path] = None) -> None:
+    if save_custom is None:
+        return
+    entries = save_custom if isinstance(save_custom, list) else [save_custom]
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        item_id = str(entry.get("id") or entry.get("item_id") or "").strip()
+        save_custom_catalog_item(
+            kind=str(entry.get("kind") or ""),
+            item_id=item_id,
+            label=str(entry.get("label") or item_id),
+            prompt_tokens=str(entry.get("prompt_tokens") or ""),
+            negative_tokens=str(entry.get("negative_tokens") or ""),
+            extra=entry.get("extra") if isinstance(entry.get("extra"), dict) else None,
+            data_dir=data_dir,
+        )
 
 
 def _compute_pacing_wpm(scenes: Sequence[SceneSpec]) -> int:
@@ -226,12 +267,24 @@ def compile_from_spec(
     studio_dir: Optional[Path] = None,
     assets_dir: Optional[Path] = None,
     save: bool = True,
+    wardrobe: Optional[str] = None,
+    location: Optional[str] = None,
+    weather: Optional[str] = None,
+    twist: Optional[str] = None,
+    surprise: bool = False,
+    wild: bool = False,
+    seed: Optional[int] = None,
+    save_custom: Optional[Dict[str, Any]] = None,
+    data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Ingest host-LLM structured JSON spec, enforce studio invariants, lint, and persist episode.json."""
     if not isinstance(spec_data, dict):
         raise ValueError("Spec payload must be a JSON object")
     if asset_mode not in AssetMode.ALL:
         raise ValueError(f"Invalid asset_mode {asset_mode!r}")
+
+    eff_save_custom = save_custom if save_custom is not None else spec_data.get("save_custom")
+    _maybe_save_custom(eff_save_custom, data_dir=data_dir)
 
     guard = TaintGuard()
     raw_title = _scrub(guard, spec_data.get("title") or "")
@@ -253,8 +306,45 @@ def compile_from_spec(
     resolved_char = character_preset if character_preset is not None else (
         spec_data.get("character_preset") or brief_in.get("character_preset")
     )
+    if resolved_char is None and data_dir is not None and "character_preset" not in spec_data and "character_preset" not in brief_in:
+        resolved_char = get_active_character_id(data_dir=data_dir)
+
+    char_data: Optional[Dict[str, Any]] = None
     if resolved_char is not None:
-        load_preset(str(resolved_char), assets_dir=assets_dir, expected_kind="character")
+        char_data = load_preset(
+            str(resolved_char),
+            assets_dir=assets_dir,
+            expected_kind="character",
+            data_dir=data_dir,
+        )
+
+    eff_wardrobe = wardrobe if wardrobe is not None else spec_data.get("wardrobe")
+    eff_location = location if location is not None else spec_data.get("location")
+    eff_weather = weather if weather is not None else spec_data.get("weather")
+    eff_twist = twist if twist is not None else spec_data.get("twist")
+    eff_surprise = bool(surprise or spec_data.get("surprise", False))
+    eff_wild = bool(wild or spec_data.get("wild", False))
+    eff_seed = seed if seed is not None else spec_data.get("seed")
+    has_char_defaults = bool(
+        char_data
+        and isinstance(char_data.get("defaults"), dict)
+        and any(str(v or "").strip() for v in char_data["defaults"].values())
+    )
+    context_fragment = ""
+    if any([eff_wardrobe, eff_location, eff_weather, eff_twist, eff_surprise, eff_wild, has_char_defaults]):
+        ctx = compose_scene_context(
+            character=str(resolved_char) if resolved_char else None,
+            wardrobe=str(eff_wardrobe) if eff_wardrobe else None,
+            location=str(eff_location) if eff_location else None,
+            weather=str(eff_weather) if eff_weather else None,
+            twist=str(eff_twist) if eff_twist else None,
+            surprise=eff_surprise,
+            wild=eff_wild,
+            seed=int(eff_seed) if eff_seed is not None else None,
+            data_dir=data_dir,
+            assets_dir=assets_dir,
+        )
+        context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
 
     ep_id = normalize_episode_id(episode_id or spec_data.get("episode_id"), seed_text=f"{title}:{topic}")
     audio_mode = _resolve_audio_mode(audio_path, spec_data.get("audio_mode"))
@@ -280,6 +370,8 @@ def compile_from_spec(
             dur = max(1.5, dur)
         narration = _scrub(guard, rs.get("narration") or "")
         visual_prompt = _CLEAN_QUOTE_RE.sub("", _scrub(guard, rs.get("visual_prompt") or f"{style_data['prompt_modifier']}, {topic}"))
+        if context_fragment and context_fragment not in visual_prompt:
+            visual_prompt = f"{visual_prompt}, {context_fragment}"
         card_headline = _scrub(guard, rs.get("card_headline") or sid)
         card_subtext = _scrub(guard, rs.get("card_subtext") or narration[:64])
         v_src = str(rs.get("visual_source") or ("local_card" if asset_mode == AssetMode.PROGRAMMATIC else "host_image"))
@@ -323,7 +415,13 @@ def compile_from_spec(
     payoff_loop = _scrub(guard, brief_in.get("payoff_loop") or f"Actionable takeaway on {topic}")
 
     corpus_for_disc = f"{title} {topic} {' '.join(s.visual_prompt for s in compiled_scenes)}"
-    ai_disclosure = _select_disclosure(style_data, corpus_for_disc, brief_in.get("ai_disclosure"))
+    ai_disclosure = _select_disclosure(
+        style_data,
+        corpus_for_disc,
+        brief_in.get("ai_disclosure"),
+        char_data=char_data,
+        asset_mode=asset_mode,
+    )
     pacing_wpm = _compute_pacing_wpm(compiled_scenes)
 
     brief = Brief6Slot(
@@ -364,7 +462,7 @@ def compile_from_spec(
         "updated_at": now_iso(),
     }
 
-    lint_report = lint_episode(episode, assets_dir=assets_dir)
+    lint_report = lint_episode(episode, assets_dir=assets_dir, data_dir=data_dir)
     episode["qa_summary"] = lint_report
     episode["agency_state"] = EpisodeState.BRIEF_LINTED if lint_report["passed"] else EpisodeState.FAILED_QA
 
@@ -387,6 +485,15 @@ def compile_from_spec_file(
     studio_dir: Optional[Path] = None,
     assets_dir: Optional[Path] = None,
     save: bool = True,
+    wardrobe: Optional[str] = None,
+    location: Optional[str] = None,
+    weather: Optional[str] = None,
+    twist: Optional[str] = None,
+    surprise: bool = False,
+    wild: bool = False,
+    seed: Optional[int] = None,
+    save_custom: Optional[Dict[str, Any]] = None,
+    data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Load a host-LLM JSON spec file and compile it into a validated episode."""
     raw = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -401,6 +508,15 @@ def compile_from_spec_file(
         studio_dir=studio_dir,
         assets_dir=assets_dir,
         save=save,
+        wardrobe=wardrobe,
+        location=location,
+        weather=weather,
+        twist=twist,
+        surprise=surprise,
+        wild=wild,
+        seed=seed,
+        save_custom=save_custom,
+        data_dir=data_dir,
     )
 
 
@@ -432,12 +548,23 @@ def compile_from_prompt(
     studio_dir: Optional[Path] = None,
     assets_dir: Optional[Path] = None,
     save: bool = True,
+    wardrobe: Optional[str] = None,
+    location: Optional[str] = None,
+    weather: Optional[str] = None,
+    twist: Optional[str] = None,
+    surprise: bool = False,
+    wild: bool = False,
+    seed: Optional[int] = None,
+    save_custom: Optional[Dict[str, Any]] = None,
+    data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Offline deterministic bilingual brief compiler from a plain prompt string."""
     if asset_mode not in AssetMode.ALL:
         raise ValueError(f"Invalid asset_mode {asset_mode!r}")
     if aspect_ratio not in ("9:16", "16:9"):
         raise ValueError(f"Invalid aspect_ratio {aspect_ratio!r}")
+
+    _maybe_save_custom(save_custom, data_dir=data_dir)
 
     guard = TaintGuard()
     clean_prompt = _scrub(guard, prompt)
@@ -449,7 +576,33 @@ def compile_from_prompt(
     style_data = load_preset(style_preset, assets_dir=assets_dir, expected_kind="style")
     char_data: Optional[Dict[str, Any]] = None
     if character_preset:
-        char_data = load_preset(character_preset, assets_dir=assets_dir, expected_kind="character")
+        char_data = load_preset(
+            character_preset,
+            assets_dir=assets_dir,
+            expected_kind="character",
+            data_dir=data_dir,
+        )
+
+    has_char_defaults = bool(
+        char_data
+        and isinstance(char_data.get("defaults"), dict)
+        and any(str(v or "").strip() for v in char_data["defaults"].values())
+    )
+    context_fragment = ""
+    if any([wardrobe, location, weather, twist, surprise, wild, has_char_defaults]):
+        ctx = compose_scene_context(
+            character=character_preset,
+            wardrobe=wardrobe,
+            location=location,
+            weather=weather,
+            twist=twist,
+            surprise=surprise,
+            wild=wild,
+            seed=seed,
+            data_dir=data_dir,
+            assets_dir=assets_dir,
+        )
+        context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
 
     if hook_id:
         hook_entry = get_hook_formula(hook_id, assets_dir=assets_dir)
@@ -530,9 +683,10 @@ def compile_from_prompt(
         narr = _fit_beat_text(raw_narr, word_budget)
         if idx == 0:
             v_directive = str(hook_entry.get("visual_directive") or "high-contrast opening focal detail")
-            v_prompt = f"{char_prefix}{style_data['prompt_modifier']}, {v_directive}, subject {short_topic}, {aspect_ratio} framing"
+            base_v = f"{char_prefix}{style_data['prompt_modifier']}, {v_directive}, subject {short_topic}"
         else:
-            v_prompt = f"{char_prefix}{style_data['prompt_modifier']}, {headline.lower()} visual for {short_topic}, clean composition, {aspect_ratio} framing"
+            base_v = f"{char_prefix}{style_data['prompt_modifier']}, {headline.lower()} visual for {short_topic}, clean composition"
+        v_prompt = f"{base_v}, {context_fragment}, {aspect_ratio} framing" if context_fragment else f"{base_v}, {aspect_ratio} framing"
         v_prompt = _CLEAN_QUOTE_RE.sub("", v_prompt)
         v_src = "local_card" if asset_mode == AssetMode.PROGRAMMATIC else "host_image"
         scenes.append(
@@ -555,7 +709,12 @@ def compile_from_prompt(
         sc.captions = split_captions(sc.narration, sc.duration_sec)
 
     corpus_for_disc = f"{title} {clean_prompt} {' '.join(s.visual_prompt for s in scenes)}"
-    ai_disclosure = _select_disclosure(style_data, corpus_for_disc)
+    ai_disclosure = _select_disclosure(
+        style_data,
+        corpus_for_disc,
+        char_data=char_data,
+        asset_mode=asset_mode,
+    )
     brief = Brief6Slot(
         hook_tension=scenes[0].narration,
         audience_stakes=stakes_text,
@@ -593,7 +752,7 @@ def compile_from_prompt(
         "updated_at": now_iso(),
     }
 
-    lint_report = lint_episode(episode, assets_dir=assets_dir)
+    lint_report = lint_episode(episode, assets_dir=assets_dir, data_dir=data_dir)
     episode["qa_summary"] = lint_report
     episode["agency_state"] = EpisodeState.BRIEF_LINTED if lint_report["passed"] else EpisodeState.FAILED_QA
 

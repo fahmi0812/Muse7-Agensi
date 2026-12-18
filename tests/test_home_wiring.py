@@ -8,6 +8,7 @@ import typing
 import unittest
 from pathlib import Path
 
+from core.config import Muse7Config
 from tools.home_wiring import (
     BEGIN_MARKER,
     DEFAULT_IDENTITY_ROLE,
@@ -18,7 +19,9 @@ from tools.home_wiring import (
     MAX_MEMORY_BYTES,
     MAX_TOTAL_BYTES,
     build_wiring_blocks,
+    extract_outside_marker_sections,
     install_command_shim,
+    strip_managed_blocks,
     sync_workspace_skills,
     wire_home_files,
 )
@@ -586,6 +589,53 @@ class TestHomeWiring(unittest.TestCase):
             blocks = build_wiring_blocks(deep_muse, deep_data)
             self.assertLessEqual(len(blocks["MEMORY.md"].encode("utf-8")), MAX_MEMORY_BLOCK_BYTES)
             self.assertIn("muse7.db", blocks["MEMORY.md"])
+
+    def test_strip_managed_blocks_and_extract_outside_marker_sections(self):
+        prose_before = "# My Soul\n\n\nCustom paragraph with internal spacing."
+        prose_after = "Closing note\n"
+        text = (
+            f"{prose_before}\n\n"
+            f"<!-- MUSE7_LEGACY:BEGIN -->\nold legacy block\n<!-- MUSE7_LEGACY:END -->\n\n"
+            f"{BEGIN_MARKER}\nmanaged content\n{END_MARKER}\n\n"
+            f"{prose_after}"
+        )
+        stripped = strip_managed_blocks(text)
+        self.assertEqual(stripped, f"{prose_before}\n\n{prose_after}")
+        self.assertEqual(strip_managed_blocks(f"{BEGIN_MARKER}\nonly managed\n{END_MARKER}\n"), "")
+        self.assertEqual(strip_managed_blocks("Plain user notes\n\n\nKeep spacing\n"), "Plain user notes\n\n\nKeep spacing\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            (home / "SOUL.md").write_text(
+                f"Creator soul line\n\n{BEGIN_MARKER}\nmanaged\n{END_MARKER}\n",
+                encoding="utf-8",
+            )
+            (home / "MEMORY.md").write_text(
+                f"{BEGIN_MARKER}\nonly managed\n{END_MARKER}\n",
+                encoding="utf-8",
+            )
+            sections = extract_outside_marker_sections(home)
+            self.assertEqual(set(sections.keys()), {"SOUL.md", "MEMORY.md"})
+            self.assertEqual(sections["SOUL.md"], "Creator soul line\n")
+            self.assertEqual(sections["MEMORY.md"], "")
+
+    def test_config_derived_creator_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            old_val = os.environ.get("MUSE7_DATA_DIR")
+            os.environ["MUSE7_DATA_DIR"] = str(data_dir)
+            try:
+                cfg = Muse7Config()
+                self.assertEqual(cfg.characters_dir, data_dir / "characters")
+                self.assertEqual(cfg.onboarding_state_path, data_dir / "onboarding.json")
+                self.assertEqual(cfg.custom_catalog_path, data_dir / "custom_catalog.json")
+                self.assertEqual(cfg.user_skills_dir, data_dir / "skills")
+            finally:
+                if old_val is None:
+                    os.environ.pop("MUSE7_DATA_DIR", None)
+                else:
+                    os.environ["MUSE7_DATA_DIR"] = old_val
 
 
 if __name__ == "__main__":

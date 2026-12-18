@@ -25,6 +25,10 @@ studio_runtime/
 *.key
 *.secret
 
+# Migration capsules
+*.muse7capsule*
+*muse7_capsule*.tar.gz*
+
 # OS/Editor
 .DS_Store
 Thumbs.db

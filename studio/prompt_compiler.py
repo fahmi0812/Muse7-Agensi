@@ -3,26 +3,14 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from core.config import load_config
 from core.taint_guard import TaintGuard
 from studio.contracts import HostSyscallBatch, HostSyscallItem
 from studio.episodes import atomic_write_json, resolve_safe_path
-from studio.presets import load_preset
+from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, _safe_child, load_preset
 
 _DOUBLE_QUOTE_RE = re.compile(r'"[^"\n]*"')
 _SINGLE_QUOTE_RE = re.compile(r"(?:^|[\s(\[{])'[^'\n]*'(?=$|[\s.,!?;:)\]}])")
-_TRADEMARK_RE = re.compile(
-    r"\b(?:pixar|disney|dreamworks|ghibli|marvel|dc comics|"
-    r"superman|batman|bat-man|spiderman|spider-man|ironman|iron man|hulk)\b",
-    re.IGNORECASE,
-)
-_LIKENESS_RE = re.compile(
-    r"\b(?:"
-    r"deepfake of|celebrity face of|exact face of|real face of|photorealistic celebrity|"
-    r"mirip wajah artis|wajah asli presiden|wajah asli artis|"
-    r"suara asli presiden|suara asli artis|clone voice of"
-    r")\b",
-    re.IGNORECASE,
-)
 
 
 def sanitize_visual_prompt(text: str) -> str:
@@ -31,8 +19,8 @@ def sanitize_visual_prompt(text: str) -> str:
     cleaned, _ = guard.scrub_untrusted_text(str(text or ""))
     cleaned = _DOUBLE_QUOTE_RE.sub("", cleaned)
     cleaned = _SINGLE_QUOTE_RE.sub(" ", cleaned)
-    cleaned = _LIKENESS_RE.sub("stylized fictional character", cleaned)
-    cleaned = _TRADEMARK_RE.sub("stylized animated visual", cleaned)
+    cleaned = LIKENESS_RE.sub("stylized fictional character", cleaned)
+    cleaned = TRADEMARK_IP_RE.sub("stylized animated visual", cleaned)
     return " ".join(cleaned.split()).strip()
 
 
@@ -50,17 +38,76 @@ def select_hero_spoke_indices(num_scenes: int) -> List[int]:
     return out
 
 
+def _summarize_anatomy_for_s00(anatomy_traits: Any) -> str:
+    if not isinstance(anatomy_traits, dict):
+        return ""
+    bits: List[str] = []
+    if anatomy_traits.get("visual_age"):
+        bits.append(str(anatomy_traits["visual_age"]))
+    if anatomy_traits.get("height_cm"):
+        bits.append(f"{anatomy_traits['height_cm']}cm tall")
+    if anatomy_traits.get("body_build"):
+        bits.append(str(anatomy_traits["body_build"]))
+    if anatomy_traits.get("face_shape"):
+        bits.append(f"{anatomy_traits['face_shape']} face")
+    if anatomy_traits.get("eye_shape"):
+        bits.append(f"{anatomy_traits['eye_shape']} eyes")
+    hair_bits = [
+        str(anatomy_traits[k])
+        for k in ("hair_overall", "hair_front", "hair_side", "hair_back")
+        if anatomy_traits.get(k)
+    ]
+    if hair_bits:
+        bits.append(" ".join(hair_bits))
+    if anatomy_traits.get("distinctive_features"):
+        bits.append(str(anatomy_traits["distinctive_features"]))
+    return ", ".join(b for b in bits if b)
+
+
+def _resolve_locked_anchor(
+    char_data: Optional[Dict[str, Any]],
+    char_id: Optional[str],
+    data_dir: Optional[Path] = None,
+) -> tuple:
+    if not isinstance(char_data, dict):
+        return None, None
+    if str(char_data.get("anchor_status") or "").strip().upper() != "LOCKED":
+        return None, None
+    rel = str(char_data.get("anchor_image_relpath") or "").strip()
+    slug = str(char_data.get("id") or char_id or "").strip()
+    if not rel or not slug:
+        return None, None
+    eff_data_dir = Path(data_dir).resolve() if data_dir is not None else load_config().data_dir.resolve()
+    try:
+        char_dir = _safe_child(eff_data_dir / "characters", slug)
+        anchor_file = _safe_child(char_dir, rel)
+    except ValueError:
+        return None, None
+    if not anchor_file.is_file():
+        return None, None
+    hint = (
+        "Locked S00 portrait available at anchor_image_path; reuse directly if host media.generate_image "
+        "supports local file reference, otherwise generate S00 from anchor_tokens text and pass snapshot_id to phase-2 spokes."
+    )
+    return str(anchor_file), hint
+
+
 def _build_s00_prompt(episode: Dict[str, Any], style_data: Dict[str, Any], char_data: Optional[Dict[str, Any]]) -> str:
     parts = [
-        "Master character and palette reference sheet (no text, no speech bubbles)",
+        "Master character and palette reference sheet (no text, no speech bubbles), neutral studio lighting",
         str(style_data.get("prompt_modifier") or ""),
     ]
     if char_data:
         parts.append(str(char_data.get("anchor_tokens") or char_data.get("base_appearance") or ""))
-        wardrobe = char_data.get("wardrobe_tokens")
-        if isinstance(wardrobe, list) and wardrobe:
-            parts.append(str(wardrobe[0]))
-    parts.append(f"Topic context: {episode.get('topic') or episode.get('title') or ''}")
+        anatomy_summary = _summarize_anatomy_for_s00(char_data.get("anatomy_traits"))
+        if anatomy_summary:
+            parts.append(anatomy_summary)
+        if char_data.get("source") != "user_overlay":
+            wardrobe = char_data.get("wardrobe_tokens")
+            if isinstance(wardrobe, list) and wardrobe:
+                parts.append(str(wardrobe[0]))
+        if char_data.get("absence_lock"):
+            parts.append(str(char_data.get("absence_lock")))
     parts.append(f"{episode.get('aspect_ratio') or '9:16'} composition")
     return sanitize_visual_prompt(", ".join(p for p in parts if p))
 
@@ -69,6 +116,7 @@ def compile_host_syscall_batch(
     episode: Dict[str, Any],
     episode_dir: Path,
     assets_dir: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
 ) -> HostSyscallBatch:
     """Build a <=4-call 2-phase HostSyscallBatch anchored to S00 and persist host_syscall_batch.json."""
     ep_id = str(episode["episode_id"])
@@ -80,9 +128,19 @@ def compile_host_syscall_batch(
     style_data = load_preset(str(episode["style_preset"]), assets_dir=assets_dir, expected_kind="style")
     char_id = episode.get("character_preset")
     char_data = (
-        load_preset(str(char_id), assets_dir=assets_dir, expected_kind="character")
+        load_preset(
+            str(char_id),
+            assets_dir=assets_dir,
+            expected_kind="character",
+            data_dir=data_dir,
+        )
         if char_id
         else None
+    )
+    anchor_image_path, anchor_reuse_hint = _resolve_locked_anchor(
+        char_data,
+        str(char_id) if char_id else None,
+        data_dir=data_dir,
     )
     aspect_ratio = str(episode.get("aspect_ratio") or "9:16")
     neg_prompt = sanitize_visual_prompt(
@@ -152,6 +210,12 @@ def compile_host_syscall_batch(
         "Never call media.generate_video (403 locked). If any spoke is refused, do not retry; resume_command "
         "automatically falls back to a styled local_card."
     )
+    if anchor_image_path:
+        instructions = (
+            f"Locked S00 portrait available at {anchor_image_path}. If host media.generate_image supports local "
+            "file reference, pass anchor_image_path directly for phase-2 spokes; otherwise follow Phase 1 S00 "
+            "generation using items[0].prompt (anchor_tokens fallback). " + instructions
+        )
 
     batch = HostSyscallBatch(
         schema_version="1.0",
@@ -163,6 +227,8 @@ def compile_host_syscall_batch(
         card_fallback_scenes=fallback_scenes,
         resume_command=resume_cmd,
         instructions=instructions,
+        anchor_image_path=anchor_image_path,
+        anchor_reuse_hint=anchor_reuse_hint,
     )
     atomic_write_json(batch_file, batch.to_dict())
     return batch
@@ -172,6 +238,7 @@ def export_external_prompts(
     episode: Dict[str, Any],
     episode_dir: Path,
     assets_dir: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
 ) -> Path:
     """Export sanitized prompts for S00 and all scenes to prompts_external.json."""
     ep_dir = Path(episode_dir).resolve()
@@ -179,21 +246,36 @@ def export_external_prompts(
     style_data = load_preset(str(episode["style_preset"]), assets_dir=assets_dir, expected_kind="style")
     char_id = episode.get("character_preset")
     char_data = (
-        load_preset(str(char_id), assets_dir=assets_dir, expected_kind="character")
+        load_preset(
+            str(char_id),
+            assets_dir=assets_dir,
+            expected_kind="character",
+            data_dir=data_dir,
+        )
         if char_id
         else None
     )
+    anchor_image_path, anchor_reuse_hint = _resolve_locked_anchor(
+        char_data,
+        str(char_id) if char_id else None,
+        data_dir=data_dir,
+    )
     neg = sanitize_visual_prompt(str(style_data.get("negative_prompt") or ""))
+
+    s00_entry: Dict[str, Any] = {
+        "target_id": "S00",
+        "prompt": _build_s00_prompt(episode, style_data, char_data),
+        "negative_prompt": neg,
+    }
+    if anchor_image_path:
+        s00_entry["anchor_image_path"] = anchor_image_path
+        s00_entry["anchor_reuse_hint"] = anchor_reuse_hint
 
     payload: Dict[str, Any] = {
         "episode_id": str(episode["episode_id"]),
         "aspect_ratio": str(episode["aspect_ratio"]),
         "style_preset": str(episode["style_preset"]),
-        "s00_anchor": {
-            "target_id": "S00",
-            "prompt": _build_s00_prompt(episode, style_data, char_data),
-            "negative_prompt": neg,
-        },
+        "s00_anchor": s00_entry,
         "scenes": [
             {
                 "scene_id": str(sc["scene_id"]),

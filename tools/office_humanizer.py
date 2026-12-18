@@ -2,8 +2,6 @@
 import re
 import shutil
 import subprocess
-import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 from typing import Any, Dict
 
@@ -21,6 +19,9 @@ def extract_text(path: Path) -> Dict[str, Any]:
     if suffix == ".txt" or suffix == ".md":
         text = target.read_text(encoding="utf-8", errors="replace")
     elif suffix == ".docx":
+        import xml.etree.ElementTree as ET
+        import zipfile
+
         try:
             with zipfile.ZipFile(target, "r") as zf:
                 if "word/document.xml" in zf.namelist():
@@ -38,6 +39,9 @@ def extract_text(path: Path) -> Dict[str, Any]:
         except Exception as e:
             metadata["error"] = str(e)
     elif suffix == ".pptx":
+        import xml.etree.ElementTree as ET
+        import zipfile
+
         try:
             with zipfile.ZipFile(target, "r") as zf:
                 slide_texts = []
@@ -56,6 +60,9 @@ def extract_text(path: Path) -> Dict[str, Any]:
         except Exception as e:
             metadata["error"] = str(e)
     elif suffix == ".xlsx":
+        import xml.etree.ElementTree as ET
+        import zipfile
+
         try:
             with zipfile.ZipFile(target, "r") as zf:
                 sheet_texts = []

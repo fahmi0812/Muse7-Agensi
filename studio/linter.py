@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from core.taint_guard import TaintGuard
-from studio.presets import load_preset
+from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, load_preset
 
 NO_AI_SLOP_PATTERNS: Tuple[Tuple[str, str, re.Pattern], ...] = (
     ("SLOP-01", "di era digital", re.compile(r"di era digital", re.IGNORECASE)),
@@ -58,23 +58,6 @@ _DOUBLE_QUOTE_RE = re.compile(r'"[^"\n]{2,}"')
 _SINGLE_QUOTE_RE = re.compile(r"(?:^|[\s(\[{])'[^'\n]{2,}'(?=$|[\s.,!?;:)\]}])")
 _ASPECT_9_16_RE = re.compile(r"\b9\s*:\s*16\b")
 _ASPECT_16_9_RE = re.compile(r"\b16\s*:\s*9\b")
-
-LIKENESS_RE = re.compile(
-    r"\b(?:"
-    r"deepfake of|celebrity face of|exact face of|real face of|photorealistic celebrity|"
-    r"mirip wajah artis|wajah asli presiden|wajah asli artis|"
-    r"suara asli presiden|suara asli artis|clone voice of"
-    r")\b",
-    re.IGNORECASE,
-)
-
-TRADEMARK_IP_RE = re.compile(
-    r"\b(?:"
-    r"pixar|disney|dreamworks|ghibli|marvel|dc comics|"
-    r"superman|batman|bat-man|spiderman|spider-man|ironman|iron man|hulk"
-    r")\b",
-    re.IGNORECASE,
-)
 
 _REALISTIC_DISCLOSURE_TRIGGER_RE = re.compile(
     r"\b(?:"
@@ -203,6 +186,7 @@ def lint_episode(
     episode: Dict[str, Any],
     host_batch: Optional[Dict[str, Any]] = None,
     assets_dir: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run deterministic QA-01..QA-15 checks over an episode dict and optional HostSyscallBatch."""
     findings: List[Dict[str, Any]] = []
@@ -282,6 +266,13 @@ def lint_episode(
             style_data = load_preset(style_id, assets_dir=assets_dir, expected_kind="style")
         except (FileNotFoundError, ValueError):
             style_data = None
+    char_id = str(episode.get("character_preset") or brief.get("character_preset") or "").strip()
+    char_data: Optional[Dict[str, Any]] = None
+    if char_id:
+        try:
+            char_data = load_preset(char_id, assets_dir=assets_dir, expected_kind="character", data_dir=data_dir)
+        except (FileNotFoundError, ValueError):
+            char_data = None
     if aspect_ratio not in ("9:16", "16:9"):
         findings.append(
             _finding(
@@ -620,8 +611,15 @@ def lint_episode(
             )
         )
     else:
+        asset_mode = str(episode.get("asset_mode") or "hybrid_ai").strip().lower()
+        char_visual_mode = str(char_data.get("visual_mode") or "").strip().lower() if isinstance(char_data, dict) else ""
+        char_needs_realistic = (
+            char_visual_mode in ("photorealistic_fictional", "self_photo")
+            and asset_mode != "programmatic"
+        )
         needs_realistic = bool(
             (style_data and style_data.get("ai_disclosure_default") == "realistic_synthetic")
+            or char_needs_realistic
             or _REALISTIC_DISCLOSURE_TRIGGER_RE.search(f"{title} {topic} {' '.join(all_visuals)}")
         )
         if needs_realistic and disclosure != "realistic_synthetic":

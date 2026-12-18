@@ -1,0 +1,165 @@
+{
+  "version": "1.0",
+  "items": [
+    {
+      "id": "wardrobe-cn-modern-hanfu",
+      "label": "Modern Neo-Hanfu Blazer",
+      "region": "china",
+      "tags": ["professional", "affiliate"],
+      "prompt_tokens": "tailored ivory cross-collar neo-hanfu wrap blazer with subtle woven cloud jacquard, wide-leg ink-black pleated trousers, minimalist jade lapel pin",
+      "negative_tokens": "brand logo, luxury monogram, messy wrinkles, neon costume"
+    },
+    {
+      "id": "wardrobe-cn-guochao-street",
+      "label": "Guochao Urban Streetwear",
+      "region": "china",
+      "tags": ["casual", "affiliate"],
+      "prompt_tokens": "structured charcoal mandarin-collar overshirt layered over crisp white crewneck tee, relaxed tapered cargo trousers, subtle crimson-ochre geometric trim",
+      "negative_tokens": "brand logo, loud text print, torn denim, sloppy fit"
+    },
+    {
+      "id": "wardrobe-cn-shanghai-studio",
+      "label": "Shanghai Minimalist Studio Coat",
+      "region": "china",
+      "tags": ["professional"],
+      "prompt_tokens": "warm camel double-breasted cropped trench blazer over fine ivory mock-neck knit, tailored slate wool trousers, clean matte leather belt",
+      "negative_tokens": "brand logo, oversized shoulder pads, gaudy hardware"
+    },
+    {
+      "id": "wardrobe-cn-suzhou-linen",
+      "label": "Suzhou Linen Affiliate Shirt",
+      "region": "china",
+      "tags": ["affiliate", "casual"],
+      "prompt_tokens": "breathable sage-green frog-button linen tunic shirt with neatly rolled sleeves, relaxed cream cotton chinos, natural woven watch strap",
+      "negative_tokens": "brand logo, synthetic sheen, stiff collar, stained fabric"
+    },
+    {
+      "id": "wardrobe-cn-standcollar-knit",
+      "label": "Modern Stand-Collar Ribbed Knit",
+      "region": "china",
+      "tags": ["professional", "casual"],
+      "prompt_tokens": "fitted deep-burgundy stand-collar ribbed knit top with fine satin piping, high-waisted charcoal tailored trousers, minimalist silver ear studs",
+      "negative_tokens": "brand logo, sequins, loud pattern, heavy costume jewelry"
+    },
+    {
+      "id": "wardrobe-kr-seoul-blazer",
+      "label": "Seoul Clean Office Blazer",
+      "region": "korea",
+      "tags": ["professional", "affiliate"],
+      "prompt_tokens": "slightly relaxed oatmeal wool-blend single-breasted blazer over crisp white poplin shirt, matching high-rise pleated trousers, slim silver wristwatch",
+      "negative_tokens": "brand logo, rumpled fabric, bright neon tie, heavy embroidery"
+    },
+    {
+      "id": "wardrobe-kr-soft-knit",
+      "label": "Soft Cream Affiliate Cardigan",
+      "region": "korea",
+      "tags": ["affiliate", "casual"],
+      "prompt_tokens": "plush cream cable-knit cropped cardigan over soft ivory ribbed top, clean light-wash straight denim, delicate pearl stud earrings",
+      "negative_tokens": "brand logo, pilling wool, distressed rips, loud graphic print"
+    },
+    {
+      "id": "wardrobe-kr-hongdae-layered",
+      "label": "Hongdae Layered Casual",
+      "region": "korea",
+      "tags": ["casual"],
+      "prompt_tokens": "relaxed navy wool-body varsity jacket without patches layered over heather-grey hoodie and crisp white collar, wide charcoal cotton trousers",
+      "negative_tokens": "brand logo, sports team crest, numbered jersey, baggy sagging"
+    },
+    {
+      "id": "wardrobe-kr-gangnam-monochrome",
+      "label": "Gangnam Monochrome Tailoring",
+      "region": "korea",
+      "tags": ["professional"],
+      "prompt_tokens": "sharp matte-black collarless tailored blazer over fine dark-charcoal turtleneck, slim ankle-length wool trousers, clean matte leather loafers",
+      "negative_tokens": "brand logo, shiny polyester, bulky belt buckle, flashy patterns"
+    },
+    {
+      "id": "wardrobe-kr-seongsu-poplin",
+      "label": "Seongsu Studio Poplin Shirt",
+      "region": "korea",
+      "tags": ["affiliate", "casual"],
+      "prompt_tokens": "crisp sky-blue relaxed cotton poplin button-down shirt with softly rolled cuffs, sand-beige wide-cut pleated trousers, minimal canvas tote accent",
+      "negative_tokens": "brand logo, wrinkled linen, loud stripes, messy untucked hem"
+    },
+    {
+      "id": "wardrobe-jp-tokyo-techwear",
+      "label": "Tokyo Technical Utility Jacket",
+      "region": "japan",
+      "tags": ["casual", "affiliate"],
+      "prompt_tokens": "matte slate-olive weatherproof technical shell jacket with clean concealed placket, matte black articulated tapered pants, minimal webbing belt",
+      "negative_tokens": "brand logo, tactical armor, combat vest, neon reflective strips"
+    },
+    {
+      "id": "wardrobe-jp-amekaji-denim",
+      "label": "Amekaji Selvedge Workwear",
+      "region": "japan",
+      "tags": ["casual"],
+      "prompt_tokens": "structured indigo raw-denim chore jacket with brass buttons over heavyweight off-white cotton crewneck tee, olive herringbone fatigue trousers",
+      "negative_tokens": "brand logo, torn knees, bleached acid wash, graphic back print"
+    },
+    {
+      "id": "wardrobe-jp-ginza-smart",
+      "label": "Ginza Smart-Casual Ensemble",
+      "region": "japan",
+      "tags": ["professional", "affiliate"],
+      "prompt_tokens": "unconstructed deep-navy wool-hopsack jacket over fine-gauge charcoal knit polo, crisp medium-grey pleated trousers, minimalist leather watch",
+      "negative_tokens": "brand logo, stiff formal tuxedo, loud paisley, shiny silk tie"
+    },
+    {
+      "id": "wardrobe-jp-kyoto-haori",
+      "label": "Kyoto Relaxed Linen Haori",
+      "region": "japan",
+      "tags": ["casual", "professional"],
+      "prompt_tokens": "draped charcoal-indigo modern haori outer coat layered over natural-ecru band-collar cotton shirt, wide tapered dark slate trousers",
+      "negative_tokens": "brand logo, traditional festival costume, bright floral print, cosplay armor"
+    },
+    {
+      "id": "wardrobe-jp-shibuya-creator",
+      "label": "Shibuya Creator Knit & Mac",
+      "region": "japan",
+      "tags": ["affiliate", "professional"],
+      "prompt_tokens": "warm taupe single-breasted cotton mac coat worn open over fine moss-green crewneck sweater, clean dark charcoal tailored ankle trousers",
+      "negative_tokens": "brand logo, heavy winter parka, cluttered pockets, oversized hood"
+    },
+    {
+      "id": "wardrobe-us-studio-blazer",
+      "label": "Crisp New York Studio Blazer",
+      "region": "america",
+      "tags": ["professional", "affiliate"],
+      "prompt_tokens": "structured navy single-breasted studio blazer over crisp white heavyweight crewneck tee, dark tailored cotton chinos, clean minimal leather belt",
+      "negative_tokens": "brand logo, flashy cufflinks, shiny satin lapels, wrinkled tee"
+    },
+    {
+      "id": "wardrobe-us-tech-founder",
+      "label": "Minimalist Merino Quarter-Zip",
+      "region": "america",
+      "tags": ["professional", "casual"],
+      "prompt_tokens": "fine charcoal merino-wool quarter-zip knit pullover layered over light-blue Oxford shirt collar, tailored slate-grey trousers",
+      "negative_tokens": "brand logo, corporate badge, fleece vest, messy collar"
+    },
+    {
+      "id": "wardrobe-us-la-athleisure",
+      "label": "LA Sunlit Creator Athleisure",
+      "region": "america",
+      "tags": ["affiliate", "casual"],
+      "prompt_tokens": "soft sage-grey brushed cotton zip hoodie worn open over fitted bone-white ribbed tank top, tailored relaxed-fit matching joggers",
+      "negative_tokens": "brand logo, swoosh or stripe emblem, neon gym gear, sweaty stains"
+    },
+    {
+      "id": "wardrobe-us-creator-knit",
+      "label": "Warm Autumn Creator Knit",
+      "region": "america",
+      "tags": ["affiliate", "casual"],
+      "prompt_tokens": "textured terracotta waffle-knit crewneck sweater with casually pushed-up sleeves, medium-wash vintage-cut straight jeans, subtle brass watch",
+      "negative_tokens": "brand logo, holiday ugly sweater, frayed holes, oversized sag"
+    },
+    {
+      "id": "wardrobe-us-editorial-trench",
+      "label": "Manhattan Editorial Trench",
+      "region": "america",
+      "tags": ["professional"],
+      "prompt_tokens": "clean stone-beige cotton gabardine trench coat over matte-black mock-neck top, crisp dark tailored trousers, minimal structured bag",
+      "negative_tokens": "brand logo, plaid lining emblem, rain-soaked mess, dramatic cape"
+    }
+  ]
+}

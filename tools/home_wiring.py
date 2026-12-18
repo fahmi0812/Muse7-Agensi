@@ -32,6 +32,57 @@ _LEGACY_MEMORY_LINES: Tuple[str, ...] = (
     "- Tutup tab browser tak terpakai saat bekerja agar RAM & cache tetap ringan.",
 )
 
+_MANAGED_BLOCK_RE = re.compile(
+    r"(?:"
+    r"<!--\s*MUSE7:BEGIN\s*-->.*?<!--\s*MUSE7:END\s*-->"
+    r"|<!--\s*MUSE7_LEGACY:BEGIN\s*-->.*?<!--\s*MUSE7_LEGACY:END\s*-->"
+    r"|<!--\s*" + _LEGACY_KEY + r"start\s*-->.*?<!--\s*" + _LEGACY_KEY + r"end\s*-->"
+    r")",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def strip_managed_blocks(text: str) -> str:
+    """Remove all Muse7 managed marker blocks cleanly while preserving outside-marker user text."""
+    if not text:
+        return ""
+    matches = list(_MANAGED_BLOCK_RE.finditer(text))
+    if not matches:
+        return text
+
+    result = text
+    for m in reversed(matches):
+        before_raw = result[: m.start()]
+        after_raw = result[m.end() :]
+        before_nl = len(before_raw) - len(before_raw.rstrip("\n"))
+        after_nl = len(after_raw) - len(after_raw.lstrip("\n"))
+        before_core = before_raw.rstrip("\n")
+        after_core = after_raw.lstrip("\n")
+
+        if not before_core and not after_core:
+            result = ""
+        elif not before_core:
+            result = after_core
+        elif not after_core:
+            result = before_core + ("\n" if (before_nl > 0 or after_nl > 0) else "")
+        else:
+            total_nl = before_nl + after_nl
+            sep = "" if total_nl == 0 else ("\n" if total_nl == 1 else "\n\n")
+            result = f"{before_core}{sep}{after_core}"
+    return result
+
+
+def extract_outside_marker_sections(home_dir: Path) -> Dict[str, str]:
+    """Read AGENTS.md, IDENTITY.md, SOUL.md, and MEMORY.md from home_dir and return stripped user prose."""
+    resolved_home = Path(home_dir)
+    sections: Dict[str, str] = {}
+    for filename in TARGET_FILES:
+        file_path = resolved_home / filename
+        if not file_path.is_file():
+            continue
+        sections[filename] = strip_managed_blocks(file_path.read_text(encoding="utf-8"))
+    return sections
+
 
 def _extract_identity_fields(content: str) -> Tuple[str, str]:
     """Extract Name and Role from identity file content, checking outside markers first."""

@@ -137,6 +137,9 @@ class Muse7Config:
         self.render_lock_path = self.data_dir / "render.lock"
         self.active_workers_path = self.data_dir / "active_workers.json"
         self.backups_dir = self.data_dir / "backups"
+        self.characters_dir = self.data_dir / "characters"
+        self.onboarding_state_path = self.data_dir / "onboarding.json"
+        self.custom_catalog_path = self.data_dir / "custom_catalog.json"
         self.assets_dir = self.home / "assets"
         self.studio_dir = Path(os.environ.get("MUSE7_STUDIO_DIR", self.data_dir / "studio"))
         self.your_files_dir = Path(

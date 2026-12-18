@@ -1,0 +1,261 @@
+{
+  "version": "1.0",
+  "locations": [
+    {
+      "id": "loc-home-creator-desk",
+      "label": "Creator Desk Studio",
+      "category": "home_interior",
+      "region_hint": "global",
+      "prompt_tokens": "tidy creator desk studio with warm oak tabletop, matte ceramic coffee mug, soft key light, acoustic wood slats and warm bookshelf bokeh",
+      "camera_hint": "medium close-up eye-level 35mm, shallow depth of field",
+      "negative_tokens": "cluttered cables, messy trash, harsh fluorescent tube, brand logos"
+    },
+    {
+      "id": "loc-home-sunlit-living",
+      "label": "Warm Sunlit Living Room",
+      "category": "home_interior",
+      "region_hint": "global",
+      "prompt_tokens": "airy sunlit modern living room with linen sofa, indoor fiddle-leaf plant, sheer curtains diffusing daylight across warm oak floor",
+      "camera_hint": "medium framing 35mm, natural window side-light",
+      "negative_tokens": "dark cave, clutter, crowded party, plastic furniture"
+    },
+    {
+      "id": "loc-home-coffee-kitchen",
+      "label": "Home Coffee Bar Kitchen",
+      "category": "home_interior",
+      "region_hint": "global",
+      "prompt_tokens": "clean minimalist home kitchen island with ceramic pour-over coffee dripper, pale stone countertop, warm matte cabinetry, morning window glow",
+      "camera_hint": "waist-up medium shot 40mm, soft countertop bounce",
+      "negative_tokens": "dirty dishes, grease, commercial brand labels, harsh overhead glare"
+    },
+    {
+      "id": "loc-home-scandi-bedroom",
+      "label": "Minimalist Scandinavian Bedroom",
+      "category": "home_interior",
+      "region_hint": "nordic",
+      "prompt_tokens": "calm Scandinavian bedroom corner with off-white plaster walls, crisp oatmeal linen bedding, pale birch bedside table, warm ceramic lamp",
+      "camera_hint": "medium portrait 50mm, soft diffused window light",
+      "negative_tokens": "unmade messy bed, neon LED strips, crowded posters"
+    },
+    {
+      "id": "loc-home-urban-balcony",
+      "label": "Cozy Urban Balcony",
+      "category": "home_interior",
+      "region_hint": "global",
+      "prompt_tokens": "quiet high-rise apartment wooden balcony with potted herbs, warm string bulb bokeh, soft blurred city skyline horizon in distance",
+      "camera_hint": "medium-wide 35mm, gentle rim light",
+      "negative_tokens": "crowded street below, laundry clutter, rusty railing"
+    },
+    {
+      "id": "loc-iconic-jeju-cliff",
+      "label": "Jeju Island Volcanic Coast Cliff",
+      "category": "iconic_scenic",
+      "region_hint": "korea",
+      "prompt_tokens": "scenic Jeju Island dark volcanic basalt coastal cliff overlooking deep turquoise sea foam, coastal wild grass swaying in clean ocean breeze",
+      "camera_hint": "medium-wide 28mm environmental portrait, crisp horizon",
+      "negative_tokens": "crowded tour bus, trash, heavy smog, artificial filters"
+    },
+    {
+      "id": "loc-iconic-jeju-cafe",
+      "label": "Jeju Seaside Glass Cafe",
+      "category": "iconic_scenic",
+      "region_hint": "korea",
+      "prompt_tokens": "minimalist Jeju coastal stone-and-glass cafe terrace facing calm emerald ocean waves, warm timber deck, artisanal iced latte on table",
+      "camera_hint": "medium shot 35mm, open sea window backdrop",
+      "negative_tokens": "crowded queue, brand signage, cluttered menu boards"
+    },
+    {
+      "id": "loc-iconic-seoul-river",
+      "label": "Seoul Calm Riverside Walkway",
+      "category": "iconic_scenic",
+      "region_hint": "korea",
+      "prompt_tokens": "wide clean Seoul riverside promenade lined with silver-green reeds and calm river water reflecting modern distant city bridges",
+      "camera_hint": "medium tracking shot 35mm, smooth foreground motion",
+      "negative_tokens": "traffic jam, dense crowd, harsh billboards"
+    },
+    {
+      "id": "loc-iconic-tokyo-lantern",
+      "label": "Tokyo Warm Lantern Side-Street",
+      "category": "iconic_scenic",
+      "region_hint": "japan",
+      "prompt_tokens": "quiet narrow Tokyo side-street after dusk with cedar shopfronts, warm glowing paper lanterns without readable brand logos, damp stone paving",
+      "camera_hint": "medium portrait 50mm, rich warm-cool light contrast",
+      "negative_tokens": "dense commuter crowd, neon brand billboards, garbage bags"
+    },
+    {
+      "id": "loc-iconic-shanghai-terrace",
+      "label": "Shanghai Modern Skyline Terrace",
+      "category": "iconic_scenic",
+      "region_hint": "china",
+      "prompt_tokens": "sleek architectural stone terrace overlooking calm riverbend and futuristic Shanghai skyline towers softly glowing through atmospheric haze",
+      "camera_hint": "medium-wide 35mm, architectural symmetry",
+      "negative_tokens": "crowded observation deck, lens flare washout, smudged glass"
+    },
+    {
+      "id": "loc-iconic-california-overlook",
+      "label": "California Golden Highway Overlook",
+      "category": "iconic_scenic",
+      "region_hint": "america",
+      "prompt_tokens": "windswept California Pacific coast bluff overlook above winding coastal road and sunlit rolling ocean mist",
+      "camera_hint": "medium-wide 28mm, open sky composition",
+      "negative_tokens": "bumper-to-bumper traffic, powerline clutter, harsh midday shadows"
+    },
+    {
+      "id": "loc-iconic-bali-cliff",
+      "label": "Bali Tropical Cliffside Deck",
+      "category": "iconic_scenic",
+      "region_hint": "southeast_asia",
+      "prompt_tokens": "warm teakwood cliffside deck framed by tropical frangipani palms overlooking deep blue Indian Ocean horizon and limestone cliffs",
+      "camera_hint": "medium shot 35mm, warm sun-dappled foliage",
+      "negative_tokens": "crowded beach club, plastic chairs, harsh flash"
+    },
+    {
+      "id": "loc-hidden-finland-lake",
+      "label": "Finland Quiet Pine Forest and Mirror Lake",
+      "category": "hidden_gem_nature",
+      "region_hint": "finland",
+      "prompt_tokens": "quiet Finland Nordic pine forest edge beside a glassy mirror-still lake and weathered wooden pier, empty serene landscape, untouched nature, no tourist crowd",
+      "camera_hint": "medium-wide 35mm, calm horizontal reflection",
+      "negative_tokens": "crowds, tourists, busy street, motorboats, modern billboards"
+    },
+    {
+      "id": "loc-hidden-lapland-birch",
+      "label": "Lapland Misty Birch Lakeside",
+      "category": "hidden_gem_nature",
+      "region_hint": "finland",
+      "prompt_tokens": "secluded silver-birch grove in northern Lapland with moss-covered boulders and low mist drifting over still dark water, empty serene landscape, untouched nature, no tourist crowd",
+      "camera_hint": "medium portrait 50mm, atmospheric depth",
+      "negative_tokens": "crowds, tourists, busy street, tour buses, powerlines"
+    },
+    {
+      "id": "loc-hidden-green-meadow",
+      "label": "Lush Green Mountain Meadow Highland",
+      "category": "hidden_gem_nature",
+      "region_hint": "highland",
+      "prompt_tokens": "sweeping lush green mountain meadow highland with soft wildflowers, winding footpaths, and distant layered ridges, empty serene landscape, untouched nature, no tourist crowd",
+      "camera_hint": "wide-medium 28mm, gentle breeze motion",
+      "negative_tokens": "crowds, tourists, busy street, parking lot, fences"
+    },
+    {
+      "id": "loc-hidden-jeju-cove",
+      "label": "Secluded Jeju Black-Basalt Cove",
+      "category": "hidden_gem_nature",
+      "region_hint": "korea",
+      "prompt_tokens": "hidden Jeju tidal cove framed by sculpted black basalt rock arches and crystal-clear shallow pools, empty serene landscape, untouched nature, no tourist crowd",
+      "camera_hint": "medium 35mm low angle, clear water refraction",
+      "negative_tokens": "crowds, tourists, busy street, umbrellas, plastic litter"
+    },
+    {
+      "id": "loc-hidden-alpine-valley",
+      "label": "Quiet Alpine Emerald Valley",
+      "category": "hidden_gem_nature",
+      "region_hint": "europe",
+      "prompt_tokens": "peaceful glacial emerald stream winding through pine-dotted alpine valley beneath crisp distant snow-dusted peaks, empty serene landscape, untouched nature, no tourist crowd",
+      "camera_hint": "medium-wide 35mm, balanced foreground-background depth",
+      "negative_tokens": "crowds, tourists, busy street, ski lift towers, commercial signs"
+    },
+    {
+      "id": "loc-surreal-floating-teahouse",
+      "label": "Floating Glass Tea Terrace Above Aurora Clouds",
+      "category": "surreal_impossible",
+      "region_hint": "surreal",
+      "prompt_tokens": "minimalist glass-and-cedar floating tea terrace suspended gently above billowing clouds and glowing emerald-violet aurora ribbons, calm dreamlike stillness",
+      "camera_hint": "medium-wide 28mm, impossible horizon depth",
+      "negative_tokens": "chaotic sci-fi clutter, messy explosions, low-poly artifacts"
+    },
+    {
+      "id": "loc-surreal-biolum-library",
+      "label": "Bioluminescent Rain Library in Soft Gravity",
+      "category": "surreal_impossible",
+      "region_hint": "surreal",
+      "prompt_tokens": "tall curved timber archive library where luminous turquoise raindrops hover mid-air around floating open pages and warm brass reading lamps",
+      "camera_hint": "medium 35mm, crisp floating particle parallax",
+      "negative_tokens": "muddy dark contrast, horror dungeon, illegible text smears"
+    },
+    {
+      "id": "loc-surreal-inverted-waterfall",
+      "label": "Inverted Waterfall Crystal Atrium",
+      "category": "surreal_impossible",
+      "region_hint": "surreal",
+      "prompt_tokens": "sunlit crystalline stone atrium where calm silver ribbons of water flow upward into a mirror sky ceiling surrounded by pale moss ledges",
+      "camera_hint": "medium-wide 28mm vertical framing, upward water motion",
+      "negative_tokens": "muddy water, murky fog, distorted anatomy"
+    },
+    {
+      "id": "loc-surreal-zerog-conservatory",
+      "label": "Zero-Gravity Sunlit Botanical Conservatory",
+      "category": "surreal_impossible",
+      "region_hint": "surreal",
+      "prompt_tokens": "arched glass botanical conservatory drifting through warm sunlit stratosphere clouds with weightless floating ferns and suspended water droplets",
+      "camera_hint": "medium 35mm, luminous backlight through glass",
+      "negative_tokens": "wilted brown plants, crowded cages, harsh CGI plastic glare"
+    },
+    {
+      "id": "loc-surreal-starlight-mirror",
+      "label": "Infinite Starlight Mirror Horizon",
+      "category": "surreal_impossible",
+      "region_hint": "surreal",
+      "prompt_tokens": "ankle-deep obsidian mirror salt-flat extending into infinity reflecting a crisp Milky Way starfield and pale floating geometric lanterns",
+      "camera_hint": "medium-wide 24mm, symmetrical horizon reflection",
+      "negative_tokens": "crowds, muddy footprints, harsh camera flash, banding"
+    }
+  ],
+  "weather_atmosphere": [
+    {
+      "id": "clear_morning",
+      "label": "Clear Crisp Morning",
+      "lighting_tokens": "clean cool-warm morning sunlight, crisp soft shadows, fresh specular highlights",
+      "atmosphere_tokens": "clear high-clarity air, gentle morning freshness",
+      "color_grade_hint": "neutral clean daylight with airy highlight roll-off"
+    },
+    {
+      "id": "golden_hour",
+      "label": "Golden Hour Glow",
+      "lighting_tokens": "low warm amber sun rim-light, soft elongated shadows, gentle golden skin glow",
+      "atmosphere_tokens": "warm sunbeams, subtle golden atmospheric haze",
+      "color_grade_hint": "warm amber highlights and soft teal-neutral shadows"
+    },
+    {
+      "id": "misty_dawn",
+      "label": "Misty Blue-Silver Dawn",
+      "lighting_tokens": "soft diffused pre-sunrise twilight, gentle cool-silver fill light",
+      "atmosphere_tokens": "low drifting morning mist, calm quiet stillness",
+      "color_grade_hint": "muted cool slate-blue shadows with gentle pastel dawn warmth"
+    },
+    {
+      "id": "overcast_soft",
+      "label": "Soft Overcast Diffused",
+      "lighting_tokens": "even giant-softbox overcast daylight, zero harsh facial shadows, accurate natural skin tones",
+      "atmosphere_tokens": "calm even cloud canopy, clean editorial clarity",
+      "color_grade_hint": "balanced neutral contrast with rich midtone fidelity"
+    },
+    {
+      "id": "gentle_rain",
+      "label": "Gentle Rain & Wet Reflections",
+      "lighting_tokens": "cool ambient sky light paired with warm nearby practical reflections on wet surfaces",
+      "atmosphere_tokens": "fine steady rain droplets, glistening damp stone and glass reflections",
+      "color_grade_hint": "cool slate ambience balanced by warm tungsten highlights"
+    },
+    {
+      "id": "light_snow",
+      "label": "Quiet Light Snowfall",
+      "lighting_tokens": "bright snow-bounced soft fill light, gentle crisp winter rim glow",
+      "atmosphere_tokens": "slow drifting snowflakes in foreground and background, crisp quiet air",
+      "color_grade_hint": "clean cool ivory whites with soft desaturated slate shadows"
+    },
+    {
+      "id": "warm_night",
+      "label": "Warm Cinematic Night",
+      "lighting_tokens": "warm practical tungsten key light balanced against deep cobalt twilight ambience",
+      "atmosphere_tokens": "soft evening bokeh lights, calm intimate nocturnal air",
+      "color_grade_hint": "rich deep shadow contrast with warm amber practical skin tones"
+    },
+    {
+      "id": "aurora_surreal",
+      "label": "Aurora Dreamlight",
+      "lighting_tokens": "soft emerald and violet sky luminescence wrapping subject edges with gentle warm fill",
+      "atmosphere_tokens": "rippling celestial aurora curtains, luminous micro-mote shimmer",
+      "color_grade_hint": "emerald-violet atmospheric glow with clean balanced skin tones"
+    }
+  ]
+}
