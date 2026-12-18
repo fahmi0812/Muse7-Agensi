@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo/logorawmuse7agency.png" alt="Muse7-Agency" width="260" />
+  <img src="logo/logorawmuse7agency.png" alt="Muse7-Agency" width="460" />
 </p>
 
 <h1 align="center">Muse7-Agency</h1>
