@@ -104,3 +104,40 @@ All 15 rules in `studio/linter.py` default to `ERROR` severity:
 - `evidence_ledger`: adds `command_kind`, `command_summary`, `exit_code`, `duration_ms`, `peak_rss_mib`, `trace_id` (enforcing `COMMAND_KIND_RANK`: `other=1 < media_verify=2 < test=3` and fail-closed SHA-256 verification).
 - `capabilities`: adds `locked INTEGER NOT NULL DEFAULT 0` (making `media.generate_video = BLOCKED_REGION` immutable across resets).
 - `memory_entries` + `memory_fts` (`unicode61`) & `skills_index` + `skills_fts` (`unicode61`): unchanged `v1` FTS5 tables and triggers, reused for `research:trend:*` ingestion and bilingual skill routing.
+
+---
+
+## 7. Self-Update (`muse7update`), Cutover Rollback & Maintenance Cron
+
+### 7.1 Self-Update Flow (`muse7update`)
+- **Check**: `muse7update --check --json` inspects `origin` fast-forward status without mutating `$MUSE7_HOME`.
+- **Dry-run**: `muse7update --dry-run --json` simulates the fast-forward update, skill sync, and post-update verification checks.
+- **Apply**: `muse7update --json` performs a fast-forward update, runs `wire_home_files` / `sync_workspace_skills`, and verifies `doctor` and unit tests (`FactGate`-ready).
+- **Rollback**: `muse7update --rollback --json` restores the pre-update commit and re-runs home wiring.
+
+### 7.2 Handling `exit code 4` (`NEEDS_ADAPTATION`)
+When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` (`NEEDS_ADAPTATION`) and writes `~/.muse7/last_adaptation_packet.json` alongside `~/.muse7/dead_ends.jsonl`:
+1. Inspect `~/.muse7/last_adaptation_packet.json` and `~/.muse7/dead_ends.jsonl`.
+2. Preserve all hard invariants when adapting:
+   - `0` mandatory `pip` packages (100% Python 3.12+ stdlib + SQLite + FFmpeg + POSIX Bash), zero `from __future__ import annotations`, zero top-level `PIL` imports, and strict 4-layer DAG compliance.
+   - `cli/__init__.py` file mode must remain `0644` (non-executable).
+   - Memory/storage budgets: `rss_budget_mib: 235`, `self_rss_target_mib: 40`, and `0` B written to `/tmp` (`TMPDIR=$HOME/.muse7/tmp`).
+   - Fail-closed `FactGate`, `FFmpeg` caption cascade (`ass -> drawtext -> pil`), zero retries on `403 video_not_available` (`capabilities.locked=1`), and zero CAPTCHA bypass.
+3. If `pivot_to_rollback=true` (or adaptation repeats), immediately fall back to `muse7update --rollback --json`.
+
+### 7.3 Cutover Rollback (`~/Muse_7` -> `~/Muse7-Agency`)
+- **Code/shim rollback (preserves `muse7.db`)**:
+  ```bash
+  bash ~/Muse7-Agency/scripts/deploy_to_muse.sh --rollback-cutover
+  ```
+- **Code/shim + database rollback**:
+  ```bash
+  bash ~/Muse7-Agency/scripts/deploy_to_muse.sh --rollback-cutover --restore-v1-db
+  ```
+  Snapshots the current database to `~/.muse7/backups/muse7.v2.pre-rollback.db` before restoring `~/.muse7/backups/muse7.v1.pre-upgrade.db`.
+
+### 7.4 Maintenance `crontab` Schedule
+```cron
+0 */6 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory >/dev/null 2>&1
+0 3 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory --compact-sessions >/dev/null 2>&1
+```
