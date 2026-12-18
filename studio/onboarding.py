@@ -1024,3 +1024,103 @@ def skip_onboarding(config: Muse7Config) -> Dict[str, Any]:
         "open_wizard": False,
         "summary_line": "Onboarding skipped (DEFERRED). Run `muse7agency onboard --step 1` anytime.",
     }
+
+
+def _list_user_characters(
+    config: Muse7Config, active_character: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    chars_root = config.characters_dir
+    if not chars_root.is_dir():
+        return []
+    items: List[Dict[str, Any]] = []
+    for entry in sorted(chars_root.iterdir()):
+        if not entry.is_dir() or not SAFE_CHARACTER_SLUG_RE.match(entry.name):
+            continue
+        prof_path = _safe_child(entry, "profile.json")
+        if not prof_path.is_file():
+            continue
+        try:
+            raw = json.loads(prof_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            _LOGGER.debug("Skipping unreadable character profile %s: %s", prof_path, exc)
+            continue
+        if not isinstance(raw, dict):
+            continue
+        slug = str(raw.get("id") or entry.name)
+        items.append(
+            {
+                "slug": slug,
+                "name": str(raw.get("name") or slug),
+                "visual_mode": str(raw.get("visual_mode") or "photorealistic_fictional"),
+                "anchor_status": str(raw.get("anchor_status") or "PENDING_ANCHOR"),
+                "active": bool(active_character and slug == active_character),
+            }
+        )
+    return items
+
+
+def build_ugc_hub(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Return /ugc Creator Hub payload: launch onboarding if incomplete, else return menu."""
+    state_payload = check_onboarding_state(config, home_dir=home_dir)
+    status = str(state_payload.get("state") or "").upper()
+    if status in ("NEW", "LEGACY_DETECTED", "IN_PROGRESS"):
+        return {
+            "trigger": "/ugc",
+            "action": "onboarding",
+            "state": status,
+            "onboarding": state_payload,
+        }
+
+    active_char = state_payload.get("active_character")
+    characters = _list_user_characters(config, active_character=active_char)
+    menu_options = [
+        {
+            "id": "1",
+            "label": "[1] Buat video UGC baru",
+            "command": 'muse7agency studio brief --prompt "..." --json',
+        },
+        {
+            "id": "2",
+            "label": "[2] Setup / tambah karakter (/ugc setup)",
+            "command": "muse7agency ugc setup --json",
+        },
+        {
+            "id": "3",
+            "label": "[3] Acak ide baju/lokasi/cuaca/surealis (/ugc wild)",
+            "command": "muse7agency ugc wild --json",
+        },
+        {
+            "id": "4",
+            "label": "[4] Backup & pindah akun (/ugc backup)",
+            "command": "muse7agency ugc backup --json",
+        },
+    ]
+    return {
+        "trigger": "/ugc",
+        "action": "menu",
+        "state": status,
+        "active_character": active_char,
+        "characters_count": len(characters),
+        "characters": characters,
+        "menu_options": menu_options,
+    }
+
+
+def build_ugc_setup_entry(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Return Step 1 RPG card, Quick-Roll options, and existing characters for /ugc setup."""
+    state_payload = check_onboarding_state(config, home_dir=home_dir)
+    active_char = state_payload.get("active_character")
+    existing_chars = _list_user_characters(config, active_character=active_char)
+    return {
+        "trigger": "/ugc setup",
+        "action": "setup",
+        "onboarding_state": state_payload.get("state"),
+        "active_character": active_char,
+        "current_step": 1,
+        "card": _build_step_card(1, {}),
+        "visual_modes": list(VALID_VISUAL_MODES),
+        "quick_roll_archetypes": _archetype_summaries(),
+        "existing_characters": existing_chars,
+        "existing_characters_count": len(existing_chars),
+        "open_wizard": True,
+    }

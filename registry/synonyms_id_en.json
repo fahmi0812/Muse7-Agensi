@@ -28,8 +28,8 @@
     "id": ["gerak", "animasi", "video", "resolusi", "bingkai", "pendek", "tontonan", "kreatif", "adegan", "shorts", "reels", "tiktok", "potong", "klip", "edl", "subtitle", "takarir", "narasi", "hook", "tren", "render", "mp4", "storyboard"]
   },
   "creator_studio": {
-    "en": ["video", "shorts", "reels", "tiktok", "clip", "edl", "subtitle", "captions", "narration", "hook", "trend", "render", "mp4", "animation", "storyboard"],
-    "id": ["video", "shorts", "reels", "tiktok", "potong", "klip", "edl", "subtitle", "takarir", "narasi", "hook", "tren", "render", "mp4", "animasi", "storyboard"]
+    "en": ["video", "shorts", "reels", "tiktok", "clip", "edl", "subtitle", "captions", "narration", "hook", "trend", "render", "mp4", "animation", "storyboard", "/ugc", "ugc", "creator", "character", "affiliate"],
+    "id": ["video", "shorts", "reels", "tiktok", "potong", "klip", "edl", "subtitle", "takarir", "narasi", "hook", "tren", "render", "mp4", "animasi", "storyboard", "/ugc", "ugc", "kreator", "karakter", "afiliasi", "mode kreator", "kreator ugc", "karakter ugc"]
   },
   "ui_ux_design": {
     "en": ["ui", "ux", "design", "anti", "slop", "html", "css", "accessibility", "viewport", "semantic", "loop", "modern", "popover", "dialog", "cwv", "container", "web"],

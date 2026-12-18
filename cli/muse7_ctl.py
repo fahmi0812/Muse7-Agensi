@@ -1362,6 +1362,62 @@ def cmd_onboard(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_ugc(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from studio.onboarding import build_ugc_hub, build_ugc_setup_entry
+    from studio.presets import suggest_creative_remix
+    from tools.capsule import export_capsule
+
+    cfg = load_config()
+    eff_home = Path(args.home_dir).resolve() if getattr(args, "home_dir", None) else Path.home().resolve()
+    as_json = bool(getattr(args, "json", False))
+    action = getattr(args, "action", "menu") or "menu"
+
+    try:
+        if action == "menu":
+            res = build_ugc_hub(cfg, home_dir=eff_home)
+        elif action == "setup":
+            res = build_ugc_setup_entry(cfg, home_dir=eff_home)
+        elif action == "wild":
+            remix = suggest_creative_remix(
+                wild=True,
+                seed=getattr(args, "seed", None),
+                data_dir=cfg.data_dir,
+                assets_dir=cfg.assets_dir,
+            )
+            res = {"trigger": "/ugc wild", **remix}
+        elif action == "backup":
+            passphrase = _resolve_capsule_passphrase(
+                getattr(args, "passphrase_env", None),
+                required=bool(getattr(args, "encrypt", False)),
+            )
+            cap = export_capsule(
+                cfg,
+                home_dir=eff_home,
+                output_path=Path(args.output) if getattr(args, "output", None) else None,
+                encrypt=bool(getattr(args, "encrypt", False)),
+                passphrase=passphrase,
+                redact_secrets=bool(getattr(args, "redact_secrets", False)),
+            )
+            res = {"trigger": "/ugc backup", **cap}
+        else:
+            raise ValueError(f"Unknown ugc action: {action}")
+
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"=== Muse7-Agency UGC ({action}) ===")
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(0)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        err_payload = {"ok": False, "error": str(exc)}
+        if as_json:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _resolve_capsule_passphrase(passphrase_env: Optional[str], required: bool = False) -> Optional[str]:
     if passphrase_env:
         val = os.environ.get(passphrase_env)
@@ -1639,6 +1695,22 @@ def main() -> None:
     cap_ins.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
     cap_ins.add_argument("--json", action="store_true", help="Output JSON")
 
+    ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, and backup")
+    ugc_parser.add_argument(
+        "action",
+        nargs="?",
+        default="menu",
+        choices=["menu", "setup", "wild", "backup"],
+        help="UGC hub action (default: menu)",
+    )
+    ugc_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
+    ugc_parser.add_argument("--seed", type=int, default=None, help="Deterministic seed for wild remix")
+    ugc_parser.add_argument("--output", type=str, default=None, help="Destination path for backup capsule")
+    ugc_parser.add_argument("--encrypt", action="store_true", help="Encrypt backup capsule with openssl PBKDF2 + HMAC")
+    ugc_parser.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
+    ugc_parser.add_argument("--redact-secrets", action="store_true", help="Redact detected secret tokens in backup copy")
+    ugc_parser.add_argument("--json", action="store_true", help="Output JSON")
+
     _build_studio_parser(subparsers)
 
     args = parser.parse_args()
@@ -1784,6 +1856,8 @@ def main() -> None:
         cmd_onboard(args)
     elif args.subcommand == "capsule":
         cmd_capsule(args)
+    elif args.subcommand == "ugc":
+        cmd_ugc(args)
     elif args.subcommand == "studio":
         cmd_studio(args)
 

@@ -3,6 +3,8 @@ import json
 import os
 import stat
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +20,8 @@ from studio.onboarding import (
     STARTER_ARCHETYPES,
     VALID_VISUAL_MODES,
     apply_onboarding_step,
+    build_ugc_hub,
+    build_ugc_setup_entry,
     check_onboarding_state,
     extract_legacy_soul_summary,
     ingest_self_photo,
@@ -531,6 +535,154 @@ class TestStudioPipelineWave2Integration(unittest.TestCase):
             validate_episode_schema(spec_ep)
             self.assertEqual(spec_ep["character_preset"], "nadia-photo")
             self.assertEqual(spec_ep["brief_6slot"]["ai_disclosure"], "realistic_synthetic")
+
+
+class TestUgcHubAndCli(unittest.TestCase):
+    def _cli_env(self, tmp_path: Path) -> dict:
+        data_dir = tmp_path / "muse7_data"
+        studio_dir = data_dir / "studio"
+        your_files_dir = tmp_path / "your_files"
+        tmp_dir = data_dir / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env.update(
+            {
+                "MUSE7_HOME": str(REPO_ROOT),
+                "MUSE7_DATA_DIR": str(data_dir),
+                "MUSE7_STUDIO_DIR": str(studio_dir),
+                "MUSE7_YOUR_FILES_DIR": str(your_files_dir),
+                "TMPDIR": str(tmp_dir),
+            }
+        )
+        return env
+
+    def _run_ctl(self, env: dict, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "cli" / "muse7_ctl.py"), *args],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_ugc_hub_and_setup_unit_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            home_dir = tmp_path / "home"
+            home_dir.mkdir()
+            cfg = _make_test_config(tmp_path)
+
+            hub_new = build_ugc_hub(cfg, home_dir=home_dir)
+            self.assertEqual(hub_new["trigger"], "/ugc")
+            self.assertEqual(hub_new["action"], "onboarding")
+            self.assertEqual(hub_new["onboarding"]["state"], "NEW")
+
+            skip_onboarding(cfg)
+            hub_def = build_ugc_hub(cfg, home_dir=home_dir)
+            self.assertEqual(hub_def["action"], "menu")
+            self.assertEqual(hub_def["characters_count"], 0)
+            self.assertEqual(len(hub_def["menu_options"]), 4)
+
+            quick_roll_character(
+                cfg, "affiliate-host", "Sora Host", visual_mode="photorealistic_fictional", slug="sora-host"
+            )
+            quick_roll_character(cfg, "anime-vtuber", "Mika VTuber", visual_mode="anime", slug="mika-vtuber")
+
+            hub_done = build_ugc_hub(cfg, home_dir=home_dir)
+            self.assertEqual(hub_done["trigger"], "/ugc")
+            self.assertEqual(hub_done["action"], "menu")
+            self.assertEqual(hub_done["active_character"], "mika-vtuber")
+            self.assertEqual(hub_done["characters_count"], 2)
+            self.assertEqual([c["slug"] for c in hub_done["characters"]], ["mika-vtuber", "sora-host"])
+            self.assertEqual(hub_done["characters"][0]["visual_mode"], "anime")
+            self.assertEqual(
+                [opt["label"] for opt in hub_done["menu_options"]],
+                [
+                    "[1] Buat video UGC baru",
+                    "[2] Setup / tambah karakter (/ugc setup)",
+                    "[3] Acak ide baju/lokasi/cuaca/surealis (/ugc wild)",
+                    "[4] Backup & pindah akun (/ugc backup)",
+                ],
+            )
+
+            setup_entry = build_ugc_setup_entry(cfg, home_dir=home_dir)
+            self.assertEqual(setup_entry["trigger"], "/ugc setup")
+            self.assertEqual(setup_entry["card"]["step"], 1)
+            self.assertGreaterEqual(len(setup_entry["quick_roll_archetypes"]), 6)
+            self.assertEqual(len(setup_entry["existing_characters"]), 2)
+
+    def test_ugc_cli_subcommands_and_route(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            home_dir = tmp_path / "home"
+            home_dir.mkdir()
+            env = self._cli_env(tmp_path)
+
+            res_new = self._run_ctl(env, "ugc", "--home-dir", str(home_dir), "--json")
+            self.assertEqual(res_new.returncode, 0, msg=res_new.stderr)
+            new_data = json.loads(res_new.stdout)
+            self.assertEqual(new_data["trigger"], "/ugc")
+            self.assertEqual(new_data["action"], "onboarding")
+            self.assertEqual(new_data["onboarding"]["state"], "NEW")
+
+            res_roll = self._run_ctl(
+                env,
+                "onboard",
+                "--quick-roll",
+                "anime-vtuber",
+                "--name",
+                "Hana UGC",
+                "--mode",
+                "anime",
+                "--slug",
+                "hana-ugc",
+                "--home-dir",
+                str(home_dir),
+                "--json",
+            )
+            self.assertEqual(res_roll.returncode, 0, msg=res_roll.stderr)
+
+            res_menu = self._run_ctl(env, "ugc", "--home-dir", str(home_dir), "--json")
+            self.assertEqual(res_menu.returncode, 0, msg=res_menu.stderr)
+            menu_data = json.loads(res_menu.stdout)
+            self.assertEqual(menu_data["trigger"], "/ugc")
+            self.assertEqual(menu_data["action"], "menu")
+            self.assertEqual(menu_data["active_character"], "hana-ugc")
+            self.assertEqual(menu_data["characters_count"], 1)
+            self.assertEqual(menu_data["characters"][0]["visual_mode"], "anime")
+            self.assertEqual(len(menu_data["menu_options"]), 4)
+
+            res_setup = self._run_ctl(env, "ugc", "setup", "--home-dir", str(home_dir), "--json")
+            self.assertEqual(res_setup.returncode, 0, msg=res_setup.stderr)
+            setup_data = json.loads(res_setup.stdout)
+            self.assertEqual(setup_data["trigger"], "/ugc setup")
+            self.assertEqual(setup_data["card"]["step"], 1)
+            self.assertEqual([c["slug"] for c in setup_data["existing_characters"]], ["hana-ugc"])
+
+            res_wild = self._run_ctl(env, "ugc", "wild", "--seed", "7", "--json")
+            self.assertEqual(res_wild.returncode, 0, msg=res_wild.stderr)
+            wild_data = json.loads(res_wild.stdout)
+            self.assertEqual(wild_data["trigger"], "/ugc wild")
+            self.assertTrue(wild_data["wild"])
+            self.assertEqual(wild_data["seed"], 7)
+            self.assertIn(wild_data["location"]["category"], ("surreal_impossible", "hidden_gem_nature"))
+
+            res_backup = self._run_ctl(env, "ugc", "backup", "--home-dir", str(home_dir), "--json")
+            self.assertEqual(res_backup.returncode, 0, msg=res_backup.stderr)
+            backup_data = json.loads(res_backup.stdout)
+            self.assertEqual(backup_data["trigger"], "/ugc backup")
+            archive_path = Path(backup_data["capsule_path"])
+            sha_path = Path(backup_data["sha256_path"])
+            self.assertTrue(archive_path.is_file())
+            self.assertTrue(sha_path.is_file())
+            self.assertTrue(archive_path.name.endswith(".tar.gz"))
+            self.assertEqual(archive_path.parent.resolve(), Path(env["MUSE7_YOUR_FILES_DIR"]).resolve())
+
+            res_route = self._run_ctl(env, "route", "/ugc", "--json")
+            self.assertEqual(res_route.returncode, 0, msg=res_route.stderr)
+            route_data = json.loads(res_route.stdout)
+            self.assertGreater(len(route_data), 0)
+            self.assertIn("muse7-video-agency", [r["skill_id"] for r in route_data])
 
 
 if __name__ == "__main__":

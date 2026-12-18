@@ -88,6 +88,13 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 - "Buatkan video penjelasan 20 detik bergaya diagram garis tentang kenapa swap memperlambat server, langsung render."
 - "Potong ~/workspace/podcast.mp4 memakai ~/workspace/podcast.srt menjadi 3 klip vertikal terbaik dan kirim ke your_files."
 
+### Perintah Cepat `/ugc` di Chat
+
+- `/ugc` — buka menu kreator UGC (cek karakter aktif, buat video, ganti gaya/lokasi/cuaca, atau lanjut setup jika belum ada karakter)
+- `/ugc setup` — buat atau tambah karakter UGC baru (anime, fiktif realistis, atau foto diri sendiri)
+- `/ugc wild` — acak ide pakaian, lokasi, cuaca, dan konsep bebas di luar logika
+- `/ugc backup` — buat file backup `.tar.gz` untuk pindah ke akun Muse AI baru
+
 ## Backup & Pindah Akun
 
 Untuk mencadangkan karakter, foto rujukan, catatan memori, dan gaya buatan sendiri ke akun Muse AI yang baru:
