@@ -16,6 +16,11 @@ Gather grounded niche video trends and hook mechanics without violating anti-bot
    - Ingest raw findings via:
      `muse7agency research-ingest --url <url> --topic "trend:<niche>" --input <file> --json`
    - `TaintGuard` strips prompt injections and secrets, while `MemoryStore` stores entries with 30-day (`720h`) TTL under `research:trend:<niche>`.
-3. **Retrieve & Feed Into Brief (`mem-search` -> `studio brief`)**:
+3. **Offline Creative Research Engine (`studio research`)**:
+   - Analyze user-provided CSV/JSON ad or creative exports (`<= 2 MiB`, `<= 500` rows, fail-closed on symlinks/secrets/CAPTCHA) with deterministic `0..8` scoring, 4-beat extraction (`Hook/Lead/Body/Close`), and a `3x9` angle-hook matrix (`9` unique `H01..H21` IDs):
+     `muse7agency studio research --input <export.csv> --niche "<niche>" --product-facts "<verified facts>" --lang id --emit-spec <draft.json> --angle 1 --framing faceless_topdown --persist-memory --json`
+   - On CAPTCHA markers, `studio research` halts immediately (`exit 4`, `BLOCKED_CAPTCHA`) without bypass.
+   - Use `--persist-memory` to store a 14-day (`336h`) FTS5 summary under `research:trend:<slug>`, and review the shell-safe `forge_skill_suggestion` if the niche deserves a dedicated playbook skill.
+4. **Retrieve & Feed Into Brief (`mem-search` -> `studio brief`)**:
    - Query stored patterns anytime via `muse7agency mem-search "trend <niche>" --json` and check proven hook structures via `muse7agency studio hooks --topic "<niche>" --json`.
-   - Map verified findings into `brief_6slot` (`hook_tension`, `proof_evidence`) inside a `--spec-file` JSON for `muse7agency studio brief`, keeping numbers and claims strictly grounded in retrieved evidence.
+   - Pass `--emit-spec` output directly to `muse7agency studio brief --spec-file <draft.json> --json`, keeping numbers and claims strictly grounded in retrieved evidence.

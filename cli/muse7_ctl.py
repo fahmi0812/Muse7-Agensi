@@ -856,7 +856,9 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
     prompts_path: Optional[str] = None
     if args.export_prompts:
         ep_dir = get_episode_dir(episode["episode_id"], studio_dir=cfg.studio_dir)
-        prompts_path = str(export_external_prompts(episode, ep_dir, data_dir=cfg.data_dir))
+        prompts_path = str(
+            export_external_prompts(episode, ep_dir, assets_dir=cfg.assets_dir, data_dir=cfg.data_dir)
+        )
 
     passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
     qa_sum = episode.get("qa_summary") or {}
@@ -1119,6 +1121,194 @@ def _studio_show(args: argparse.Namespace, trace_id: str) -> int:
     return int(ExitCode.OK)
 
 
+def _studio_export_prompt(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.episodes import atomic_write_json, get_episode_dir, load_episode, resolve_safe_path
+    from studio.prompt_compiler import compile_single_clip_prompt, export_external_prompts
+
+    cfg = load_config()
+    episode = load_episode(args.episode_id, studio_dir=cfg.studio_dir)
+    ep_dir = get_episode_dir(episode["episode_id"], studio_dir=cfg.studio_dir)
+
+    if args.format == "external":
+        out_path = export_external_prompts(
+            episode,
+            ep_dir,
+            assets_dir=cfg.assets_dir,
+            data_dir=cfg.data_dir,
+        )
+        exported_payload = json.loads(out_path.read_text(encoding="utf-8"))
+        env = CLIEnvelope(
+            ok=True,
+            status="OK",
+            error_code=None,
+            trace_id=trace_id,
+            message=f"Exported external prompts for {args.episode_id}",
+            details={
+                "episode_id": episode["episode_id"],
+                "format": "external",
+                "output_path": str(out_path),
+                "prompts_external": exported_payload,
+            },
+        )
+        _emit_envelope(env, bool(args.json), label="Studio Export Prompt")
+        return int(ExitCode.OK)
+
+    refs: Dict[str, str] = {}
+    if getattr(args, "character_ref", None):
+        refs["character"] = str(args.character_ref)
+    if getattr(args, "product_ref", None):
+        refs["product"] = str(args.product_ref)
+    if getattr(args, "dimension_ref", None):
+        refs["dimension_spec"] = str(args.dimension_ref)
+
+    result = compile_single_clip_prompt(
+        episode,
+        framing=args.framing,
+        product=args.product or "",
+        dimension_spec=args.dimension_spec or "",
+        ref_assets=refs or None,
+        voice_profile=args.voice or "",
+        max_duration_sec=args.max_duration,
+        assets_dir=cfg.assets_dir,
+        data_dir=cfg.data_dir,
+    )
+    out_path = resolve_safe_path(ep_dir, "prompts_single_clip.json")
+    atomic_write_json(out_path, result)
+    details_payload = dict(result)
+    details_payload["output_path"] = str(out_path)
+
+    if bool(args.strict_cap) and bool(result.get("over_30s_cap")):
+        env = CLIEnvelope(
+            ok=False,
+            status="SINGLE_CLIP_DURATION_EXCEEDED",
+            error_code="SINGLE_CLIP_DURATION_EXCEEDED",
+            trace_id=trace_id,
+            message=(
+                f"Single-clip duration {result['total_duration_sec']:.1f}s exceeds "
+                f"{result['max_duration_sec']:.1f}s cap"
+            ),
+            details=details_payload,
+        )
+        _emit_envelope(env, bool(args.json), label="Studio Export Prompt")
+        return int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+    if bool(args.json):
+        env = CLIEnvelope(
+            ok=True,
+            status="OK",
+            error_code=None,
+            trace_id=trace_id,
+            message=f"Compiled single-clip prompt for {args.episode_id} ({result['total_duration_sec']:.1f}s)",
+            details=details_payload,
+        )
+        _emit_envelope(env, True, label="Studio Export Prompt")
+    else:
+        print(result["prompt_text"])
+    return int(ExitCode.OK)
+
+
+def _studio_research(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.episodes import atomic_write_json
+    from studio.research import (
+        analyze_research_file,
+        compile_research_spec_draft,
+        validate_research_output_path,
+    )
+
+    cfg = load_config()
+    try:
+        analysis = analyze_research_file(
+            Path(args.input),
+            target_niche=args.niche,
+            lang=args.lang,
+            top_winners=args.top_winners,
+            product_facts=args.product_facts or "",
+            assets_dir=cfg.assets_dir,
+        )
+    except ValueError as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            env = CLIEnvelope(
+                ok=False,
+                status="BLOCKED_CAPTCHA",
+                error_code="BLOCKED_CAPTCHA",
+                trace_id=trace_id,
+                message=str(exc),
+                details={"input_path": str(args.input), "target_niche": args.niche},
+            )
+            _emit_envelope(env, bool(args.json), label="Studio Research")
+            return int(ExitCode.POLICY_OR_DEAD_END)
+        raise
+
+    if args.emit_spec:
+        spec_out = validate_research_output_path(Path(args.emit_spec))
+        draft = compile_research_spec_draft(
+            analysis,
+            angle_index=int(args.angle),
+            framing=args.framing,
+            product_facts=args.product_facts or "",
+            assets_dir=cfg.assets_dir,
+        )
+        atomic_write_json(spec_out, draft)
+        analysis["emitted_spec_path"] = str(spec_out)
+        analysis["emitted_spec_angle"] = int(args.angle)
+        analysis["emitted_spec_framing"] = args.framing
+
+    if bool(args.persist_memory):
+        from memory.ledger_fts5 import MemoryStore
+
+        slug = str(analysis.get("niche_slug") or "niche-research")
+        top_hooks = ", ".join((analysis.get("matrix_3x9") or {}).get("unique_hook_ids") or [])
+        fmt_dist = analysis.get("format_distribution") or {}
+        top_fmts = ", ".join(
+            f"{k}:{v}" for k, v in sorted(fmt_dist.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+        )
+        winner_lines: List[str] = []
+        for w in (analysis.get("winners") or [])[:5]:
+            hook_snip = str((w.get("beats") or {}).get("hook") or "")[:120]
+            winner_lines.append(
+                f"{w.get('record_id')} (score={w.get('score')}/8, fmt={w.get('visual_format') or 'std'}): {hook_snip}"
+            )
+        summary_text = (
+            f"Trend research niche={analysis['target_niche']} lang={analysis['language']} "
+            f"records={analysis['total_records']} formats=[{top_fmts}] hooks=[{top_hooks}]. "
+            + " | ".join(winner_lines)
+        )[:1500]
+        meta = {
+            "target_niche": analysis["target_niche"],
+            "niche_slug": slug,
+            "language": analysis["language"],
+            "total_records": analysis["total_records"],
+            "winner_count": analysis["winner_count"],
+            "format_distribution": fmt_dist,
+            "niche_breakdown": analysis.get("niche_breakdown") or {},
+            "unique_hook_ids": (analysis.get("matrix_3x9") or {}).get("unique_hook_ids") or [],
+        }
+        entry_id = MemoryStore(cfg.db_path).add_entry(
+            category=f"research:trend:{slug}",
+            content=summary_text,
+            metadata_json=json.dumps(meta, ensure_ascii=False),
+            ttl_hours=336.0,
+        )
+        analysis["memory_entry_id"] = entry_id
+        analysis["memory_category"] = f"research:trend:{slug}"
+
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=(
+            f"Analyzed {analysis['total_records']} record(s) for niche {analysis['target_niche']!r} "
+            f"(winners={analysis['winner_count']}, lang={analysis['language']})"
+        ),
+        details=analysis,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Research")
+    return int(ExitCode.OK)
+
+
 def cmd_studio(args: argparse.Namespace) -> None:
     trace_id = _new_trace_id()
     as_json = bool(getattr(args, "json", False))
@@ -1137,6 +1327,8 @@ def cmd_studio(args: argparse.Namespace) -> None:
         "clip": _studio_clip,
         "list": _studio_list,
         "show": _studio_show,
+        "export-prompt": _studio_export_prompt,
+        "research": _studio_research,
     }
     fn = handlers.get(sub)
     if fn is None:
@@ -1288,6 +1480,53 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_show = st_sub.add_parser("show", help="Show full episode.json payload")
     p_show.add_argument("episode_id", type=str, help="Episode ID")
     p_show.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_exp = st_sub.add_parser(
+        "export-prompt",
+        help="Export external scene prompts or 7-block single-clip video-gen prompt",
+    )
+    p_exp.add_argument("episode_id", type=str, help="Episode ID")
+    p_exp.add_argument(
+        "--format",
+        choices=["external", "single-clip"],
+        default="external",
+        help="Prompt export format (default: external)",
+    )
+    p_exp.add_argument(
+        "--framing",
+        choices=["standard", "faceless_topdown"],
+        default="standard",
+        help="Framing mode for single-clip export",
+    )
+    p_exp.add_argument("--product", type=str, default="", help="Featured product description")
+    p_exp.add_argument("--dimension-spec", type=str, default="", help="Real-world product dimensions")
+    p_exp.add_argument("--voice", type=str, default="", help="Consistent presenter voice profile")
+    p_exp.add_argument("--character-ref", type=str, default=None, help="Character reference asset path or URL")
+    p_exp.add_argument("--product-ref", type=str, default=None, help="Product reference asset path or URL")
+    p_exp.add_argument("--dimension-ref", type=str, default=None, help="Dimension reference asset path or URL")
+    p_exp.add_argument("--max-duration", type=float, default=30.0, help="Single-clip duration cap in seconds")
+    p_exp.add_argument("--strict-cap", action="store_true", help="Exit 12 if total duration exceeds max-duration")
+    p_exp.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_res = st_sub.add_parser(
+        "research",
+        help="Analyze offline CSV/JSON creative research, score 0..8, build 3x9 hook matrix, and emit brief draft",
+    )
+    p_res.add_argument("--input", type=str, required=True, help="Path to local CSV or JSON research export")
+    p_res.add_argument("--niche", type=str, required=True, help="Target product or content niche")
+    p_res.add_argument("--product-facts", type=str, default="", help="Verified product facts for proof_evidence")
+    p_res.add_argument("--lang", choices=["auto", "id", "en"], default="auto", help="Target output language")
+    p_res.add_argument("--top-winners", type=int, default=12, help="Number of top-scored winners to return")
+    p_res.add_argument("--emit-spec", type=str, default=None, help="Optional output path for studio brief spec draft")
+    p_res.add_argument("--angle", type=int, choices=[1, 2, 3], default=1, help="3x9 matrix angle index (1..3)")
+    p_res.add_argument(
+        "--framing",
+        choices=["standard", "faceless_topdown"],
+        default="standard",
+        help="Framing mode for emitted spec draft",
+    )
+    p_res.add_argument("--persist-memory", action="store_true", help="Store research summary in MemoryStore (14d TTL)")
+    p_res.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
 
 def cmd_onboard(args: argparse.Namespace) -> None:

@@ -7,7 +7,10 @@
     "pan_x_end": 0.0,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "building intimacy and focusing attention on a key revelation",
+    "prompt_directive": "slow subtle push-in toward the subject at steady eye level",
+    "cycle_default": true
   },
   "pull_out_reveal": {
     "motion": "pull_out_reveal",
@@ -17,7 +20,10 @@
     "pan_x_end": 0.0,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "opening perspective to reveal broader environmental context",
+    "prompt_directive": "smooth controlled pull-out revealing the surrounding scene",
+    "cycle_default": true
   },
   "pan_left_editorial": {
     "motion": "pan_left_editorial",
@@ -27,7 +33,10 @@
     "pan_x_end": -0.04,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "measured lateral observation across subject details",
+    "prompt_directive": "steady horizontal pan left at constant horizon height",
+    "cycle_default": true
   },
   "pan_right_editorial": {
     "motion": "pan_right_editorial",
@@ -37,7 +46,10 @@
     "pan_x_end": 0.04,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "forward narrative progression scanning from left to right",
+    "prompt_directive": "steady horizontal pan right at constant horizon height",
+    "cycle_default": true
   },
   "drift_up_hero": {
     "motion": "drift_up_hero",
@@ -47,7 +59,10 @@
     "pan_x_end": 0.0,
     "pan_y_start": 0.035,
     "pan_y_end": -0.035,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "elevating scale and establishing subject presence",
+    "prompt_directive": "gentle vertical drift upward from foreground to subject",
+    "cycle_default": true
   },
   "drift_down_detail": {
     "motion": "drift_down_detail",
@@ -57,7 +72,10 @@
     "pan_x_end": 0.0,
     "pan_y_start": -0.035,
     "pan_y_end": 0.035,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "grounding attention onto tactile foreground detail",
+    "prompt_directive": "gentle vertical drift downward settling on focal detail",
+    "cycle_default": true
   },
   "dutch_micro_tension": {
     "motion": "dutch_micro_tension",
@@ -67,7 +85,10 @@
     "pan_x_end": 0.02,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 1.5
+    "roll_deg": 1.5,
+    "emotion_intent": "subtle unease highlighting tension or an unexpected shift",
+    "prompt_directive": "slight 1.5-degree dutch angle push-in with controlled lateral drift",
+    "cycle_default": true
   },
   "static_breathing": {
     "motion": "static_breathing",
@@ -77,6 +98,87 @@
     "pan_x_end": 0.0,
     "pan_y_start": 0.0,
     "pan_y_end": 0.0,
-    "roll_deg": 0.0
+    "roll_deg": 0.0,
+    "emotion_intent": "calm reflective pause with gentle visual presence",
+    "prompt_directive": "nearly static locked-off frame with minimal breathing push-in",
+    "cycle_default": true
+  },
+  "static_lock_off": {
+    "motion": "static_lock_off",
+    "zoom_start": 1.0,
+    "zoom_end": 1.04,
+    "pan_x_start": 0.0,
+    "pan_x_end": 0.0,
+    "pan_y_start": 0.0,
+    "pan_y_end": 0.0,
+    "roll_deg": 0.0,
+    "emotion_intent": "grounded stillness where subject performance carries the frame",
+    "prompt_directive": "fixed locked-off tripod shot, steady framing, zero zoom, zero camera drift",
+    "cycle_default": false
+  },
+  "topdown_lock_off": {
+    "motion": "topdown_lock_off",
+    "zoom_start": 1.0,
+    "zoom_end": 1.04,
+    "pan_x_start": 0.0,
+    "pan_x_end": 0.0,
+    "pan_y_start": 0.0,
+    "pan_y_end": 0.0,
+    "roll_deg": 0.0,
+    "emotion_intent": "tactile clarity and faceless product focus",
+    "prompt_directive": "fixed 90-degree overhead top-down lock-off, hands and desk centered, face out of frame, zero zoom",
+    "cycle_default": false
+  },
+  "slow_orbit": {
+    "motion": "slow_orbit",
+    "zoom_start": 1.04,
+    "zoom_end": 1.1,
+    "pan_x_start": -0.05,
+    "pan_x_end": 0.05,
+    "pan_y_start": 0.0,
+    "pan_y_end": 0.0,
+    "roll_deg": 0.0,
+    "emotion_intent": "subject reverence making the character or object the center of attention",
+    "prompt_directive": "slow smooth 15-degree arc orbit around subject, steady horizon",
+    "cycle_default": false
+  },
+  "lateral_dolly": {
+    "motion": "lateral_dolly",
+    "zoom_start": 1.04,
+    "zoom_end": 1.08,
+    "pan_x_start": -0.06,
+    "pan_x_end": 0.06,
+    "pan_y_start": 0.0,
+    "pan_y_end": 0.0,
+    "roll_deg": 0.0,
+    "emotion_intent": "spatial discovery revealing room depth and context",
+    "prompt_directive": "smooth lateral dolly tracking sideways at constant lens height",
+    "cycle_default": false
+  },
+  "subtle_handheld": {
+    "motion": "subtle_handheld",
+    "zoom_start": 1.08,
+    "zoom_end": 1.12,
+    "pan_x_start": -0.02,
+    "pan_x_end": 0.02,
+    "pan_y_start": 0.02,
+    "pan_y_end": -0.02,
+    "roll_deg": 0.8,
+    "emotion_intent": "authentic smartphone-recorded intimacy and immediacy",
+    "prompt_directive": "subtle organic handheld micro-motion at natural eye level, raw phone-recorded realism",
+    "cycle_default": false
+  },
+  "front_tracking": {
+    "motion": "front_tracking",
+    "zoom_start": 1.1,
+    "zoom_end": 1.03,
+    "pan_x_start": 0.0,
+    "pan_x_end": 0.0,
+    "pan_y_start": 0.0,
+    "pan_y_end": 0.0,
+    "roll_deg": 0.0,
+    "emotion_intent": "forward momentum following the subject in motion",
+    "prompt_directive": "steady front tracking shot pulling smoothly ahead of moving subject",
+    "cycle_default": false
   }
 }

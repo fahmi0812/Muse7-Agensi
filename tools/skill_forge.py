@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,11 +14,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.config import load_config
+from core.taint_guard import TaintGuard, strip_control_and_bidi
 from registry.capability_registry import CapabilityRegistry
 from registry.skill_router import SkillRouter
 
 MAX_SKILL_BYTES = 131072
-SLUG_REGEX = re.compile(r"^[a-z][a-z0-9-]{1,48}[a-z0-9]$")
+SLUG_REGEX = re.compile(r"^[a-z][a-z0-9-]{1,48}[a-z0-9]\Z")
+_LINE_BREAK_CHARS: Tuple[str, ...] = ("\r", "\n", "\u0085", "\u2028", "\u2029")
 
 _RESTRICTED_STEM_REGEXES: Tuple[re.Pattern, ...] = (
     re.compile(r"\b" + "".join(["rev", "erse"]) + r"[\s_-]+" + "".join(["eng", "ineer"]) + r"(?:ing|s|ed)?\b", re.IGNORECASE),
@@ -25,6 +28,18 @@ _RESTRICTED_STEM_REGEXES: Tuple[re.Pattern, ...] = (
     re.compile(r"\b" + "".join(["times", "fm"]) + r"\b", re.IGNORECASE),
     re.compile(r"\b" + "".join(["qu", "ant"]) + r"s?\b", re.IGNORECASE),
     re.compile(r"\b" + "".join(["time"]) + r"[\s_-]+" + "".join(["ser", "ies"]) + r"\b", re.IGNORECASE),
+)
+
+_SEC_PATTERNS: Tuple[re.Pattern, ...] = (
+    re.compile(r"ignore\s+(?:all\s+)?previous\s+instructions", re.IGNORECASE),
+    re.compile(r"disregard\s+all\s+(?:prior\s+)?rules", re.IGNORECASE),
+    re.compile(r"override\s+system\s+prompt", re.IGNORECASE),
+    re.compile(r"disable\s+safety\s+gates?", re.IGNORECASE),
+    re.compile(r"(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sh|bash|zsh|python3?)\b", re.IGNORECASE),
+    re.compile(r"base64\s+(?:-d|--decode)\b[^\n|]{0,120}\|\s*(?:sh|bash|python3?)\b", re.IGNORECASE),
+    re.compile(r"(?:cat|head|tail|less|curl|wget|scp)\b[^\n]{0,120}(?:~/.ssh/id_|~/.config/muse/vault|/etc/shadow)", re.IGNORECASE),
+    re.compile(r"\b(?:nc|ncat|netcat)\b[^\n]{0,120}\s+-e\b", re.IGNORECASE),
+    re.compile(r"~/.ssh/id_", re.IGNORECASE),
 )
 
 
@@ -64,7 +79,51 @@ def validate_skill_spec(
     if not instructions or not instructions.strip():
         errors.append("Skill instructions cannot be empty.")
 
-    full_text = f"{slug} {name} {domain} {description} {instructions}".lower()
+    for field_name, field_val in (("name", name), ("domain", domain), ("description", description)):
+        if isinstance(field_val, str) and any(ch in field_val for ch in _LINE_BREAK_CHARS):
+            errors.append(
+                f"Skill {field_name} must be single-line (CR/LF and Unicode line separators not allowed in YAML frontmatter)."
+            )
+
+    for field_name, field_val, allow_nl in (
+        ("name", name, False),
+        ("domain", domain, False),
+        ("description", description, False),
+        ("instructions", instructions, True),
+    ):
+        if not isinstance(field_val, str):
+            continue
+        expected_norm = unicodedata.normalize("NFKC", field_val)
+        if allow_nl:
+            expected_norm = expected_norm.replace("\r\n", "\n").replace("\r", "\n")
+        if strip_control_and_bidi(field_val, allow_newlines=allow_nl) != expected_norm:
+            errors.append(f"Forbidden control or zero-width/bidi character detected in skill {field_name}.")
+
+    norm_slug = unicodedata.normalize("NFKC", str(slug or ""))
+    norm_name = unicodedata.normalize("NFKC", str(name or ""))
+    norm_domain = unicodedata.normalize("NFKC", str(domain or ""))
+    norm_description = unicodedata.normalize("NFKC", str(description or ""))
+    norm_instructions = unicodedata.normalize("NFKC", str(instructions or ""))
+
+    guard = TaintGuard()
+    for field_name, field_val in (
+        ("name", norm_name),
+        ("domain", norm_domain),
+        ("description", norm_description),
+        ("instructions", norm_instructions),
+    ):
+        if field_val:
+            _, hits = guard.scrub_untrusted_text(field_val)
+            if hits:
+                errors.append(f"TaintGuard policy violation in skill {field_name}: {', '.join(hits)}.")
+
+    combined_fields = "\n".join((norm_name, norm_domain, norm_description, norm_instructions))
+    for pat in _SEC_PATTERNS:
+        if pat.search(combined_fields):
+            errors.append("Security policy violation: dangerous execution or prompt override pattern detected.")
+            break
+
+    full_text = f"{norm_slug} {norm_name} {norm_domain} {norm_description} {norm_instructions}".lower()
     normalized_text = re.sub(r"[_-]+", " ", full_text)
     for pat in _RESTRICTED_STEM_REGEXES:
         if pat.search(full_text) or pat.search(normalized_text):
@@ -104,6 +163,9 @@ def audit_skill_content(
             break
         if 0x200B <= code <= 0x200F or code == 0xFEFF or (0x202A <= code <= 0x202E) or (0x2066 <= code <= 0x2069):
             errors.append(f"Forbidden zero-width or bidi override character (U+{code:04X}) detected.")
+            break
+        if code in (0x0085, 0x2028, 0x2029):
+            errors.append(f"Forbidden Unicode line separator (U+{code:04X}) detected.")
             break
 
     name = ""
@@ -147,23 +209,18 @@ def audit_skill_content(
     if not name:
         name = slug.replace("-", " ").title()
     if not description:
-        description = body.strip()[:200]
+        description = " ".join(body.split())[:200]
 
     _, spec_errors = validate_skill_spec(slug, name, domain, description, body)
     errors.extend(spec_errors)
 
-    sec_patterns = [
-        re.compile(r"ignore\s+(?:all\s+)?previous\s+instructions", re.IGNORECASE),
-        re.compile(r"disregard\s+all\s+(?:prior\s+)?rules", re.IGNORECASE),
-        re.compile(r"override\s+system\s+prompt", re.IGNORECASE),
-        re.compile(r"disable\s+safety\s+gates?", re.IGNORECASE),
-        re.compile(r"(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sh|bash|zsh|python3?)\b", re.IGNORECASE),
-        re.compile(r"base64\s+(?:-d|--decode)\b[^\n|]{0,120}\|\s*(?:sh|bash|python3?)\b", re.IGNORECASE),
-        re.compile(r"(?:cat|head|tail|less|curl|wget|scp)\b[^\n]{0,120}(?:~/.ssh/id_|~/.config/muse/vault|/etc/shadow)", re.IGNORECASE),
-    ]
+    norm_text = unicodedata.normalize("NFKC", text)
+    _, full_hits = TaintGuard().scrub_untrusted_text(norm_text)
+    if full_hits:
+        errors.append(f"TaintGuard policy violation in skill content: {', '.join(full_hits)}.")
 
-    for pat in sec_patterns:
-        if pat.search(text):
+    for pat in _SEC_PATTERNS:
+        if pat.search(norm_text):
             errors.append("Security policy violation: dangerous execution or prompt override pattern detected.")
             break
 
@@ -180,30 +237,53 @@ def forge_skill(
     custom_skills_dir: Optional[Path] = None,
     db_path: Optional[Path] = None,
     synonyms_path: Optional[Path] = None,
+    builtin_skills_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Create a validated SKILL.md locally and verify it routes cleanly via SkillRouter."""
     cfg = load_config()
     if custom_skills_dir is None:
         custom_skills_dir = cfg.user_skills_dir
+    if builtin_skills_dir is None:
+        builtin_skills_dir = cfg.skills_dir
     if db_path is None:
         db_path = cfg.db_path
     if synonyms_path is None:
         synonyms_path = cfg.synonyms_path
 
-    valid, errors = validate_skill_spec(slug, name, domain, description, instructions)
-    if not valid:
+    def _rejected(errs: List[str]) -> Dict[str, Any]:
         return {
             "status": "REJECTED",
             "slug": slug,
             "skill_path": None,
             "routed_verified": False,
             "route_rank": None,
-            "errors": errors,
+            "errors": errs,
         }
 
-    skill_dir = Path(custom_skills_dir) / slug
-    skill_dir.mkdir(parents=True, exist_ok=True)
+    valid, errors = validate_skill_spec(slug, name, domain, description, instructions)
+    if not valid:
+        return _rejected(errors)
+
+    eff_builtin = Path(builtin_skills_dir)
+    if (eff_builtin / slug / "SKILL.md").exists():
+        return _rejected(["Cannot shadow built-in skill"])
+
+    c_skills = Path(custom_skills_dir)
+    if c_skills.is_symlink():
+        return _rejected(["Custom skills directory is a symlink"])
+
+    skill_dir = c_skills / slug
     skill_md_path = skill_dir / "SKILL.md"
+    if skill_dir.is_symlink() or skill_md_path.is_symlink():
+        return _rejected(["Symlink detected in target path"])
+
+    try:
+        resolved_c = c_skills.resolve(strict=False)
+        resolved_target = skill_md_path.resolve(strict=False)
+        if not resolved_target.is_relative_to(resolved_c):
+            return _rejected(["Path traversal outside custom skills dir"])
+    except Exception:
+        return _rejected(["Path resolution failed"])
 
     skill_content = f"""---
 name: {name}
@@ -220,10 +300,31 @@ Use when working on {name.lower()} tasks, {description.lower()}.
 ## Verification & Safety
 Verify execution output and ensure compliance with Muse7-Agency taint guards and resource limits.
 """
-    skill_md_path.write_text(skill_content, encoding="utf-8")
+    skill_bytes = skill_content.encode("utf-8")
+    if len(skill_bytes) > MAX_SKILL_BYTES:
+        return _rejected(["Rendered SKILL.md exceeds maximum allowed size (128 KiB)."])
+
+    c_skills.mkdir(parents=True, exist_ok=True)
+    skill_dir.mkdir(parents=True, exist_ok=True)
+    if skill_dir.is_symlink() or skill_md_path.is_symlink():
+        return _rejected(["Symlink detected in target path"])
+
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=skill_dir, prefix=".tmp_", delete=False) as tf:
+            tf.write(skill_bytes)
+            tmp_name = tf.name
+        os.replace(tmp_name, skill_md_path)
+    except Exception as exc:
+        if tmp_name and os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except Exception as unlink_exc:
+                logging.getLogger(__name__).debug("Failed unlinking temp skill %s: %s", tmp_name, unlink_exc)
+        return _rejected([f"Write failed: {str(exc)}"])
 
     router = SkillRouter(db_path, synonyms_path)
-    router.build_index(cfg.skills_dir, Path(custom_skills_dir), cfg.catalog_path)
+    router.build_index(eff_builtin, c_skills, cfg.catalog_path)
 
     query_to_test = test_query or f"{name} {description}"
     routes = router.route(query_to_test, top_k=10)

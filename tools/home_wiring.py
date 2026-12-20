@@ -239,7 +239,7 @@ def build_wiring_blocks(
 - **Paths**: Engine `{mh_str}` | Data `{dd_str}` | Ledger `$MUSE7_DATA_DIR/muse7.db` | Scratch `TMPDIR=$MUSE7_DATA_DIR/tmp`
 - **VM Guard**: `hooks/mem_pressure_guard.sh` / `muse7agency govern` (`RSS < 235 MiB`, `CLI < 40 MiB`, no `swapoff`).
 - **Execution & Proof**: `muse7agency` (`{ctl}`): `route`, `run-gated`, `verify [--diff --strict]` (`FactGate` `ATTESTED` FACT), `status`.
-- **Studio Pipeline**: `muse7agency studio brief` | `studio step` (`exit 10` `<=4` calls anchored to `S00`) | `studio clip` (`5D EDL`) | `studio verify-media` -> `~/workspace/your_files/`.
+- **Studio Pipeline**: `muse7agency studio research` | `studio brief` | `studio export-prompt` | `studio step` (`exit 10` `<=4` calls anchored to `S00`) | `studio clip` (`5D EDL`) | `studio verify-media` -> `~/workspace/your_files/`.
 - **Memory & Resilience**: `muse7agency mem-add`, `mem-search`, `mem-forget`, `dead-end-reset` (`dead_ends.jsonl`, `DeadEndTracker`: fail 2x pivot, 3x skip, identical 2x abort).
 - **Ops & Update**: `muse7agency doctor --fix --json`, `reap`, `scan-sec . --json`, `forge-skill`, `acquire-skill`, `muse7update --json` (`--rollback` if `NEEDS_ADAPTATION` fails). Zero retry on `403 video_not_available`; human `A5` gate before external posting.
 {END_MARKER}"""

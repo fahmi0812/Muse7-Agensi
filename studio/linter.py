@@ -58,6 +58,28 @@ _DOUBLE_QUOTE_RE = re.compile(r'"[^"\n]{2,}"')
 _SINGLE_QUOTE_RE = re.compile(r"(?:^|[\s(\[{])'[^'\n]{2,}'(?=$|[\s.,!?;:)\]}])")
 _ASPECT_9_16_RE = re.compile(r"\b9\s*:\s*16\b")
 _ASPECT_16_9_RE = re.compile(r"\b16\s*:\s*9\b")
+_VAGUE_CAMERA_RE = re.compile(
+    r"\b(?:"
+    r"(?:cinematic|epic|dynamic|dramatic)\s+camera(?:\s+(?:movement|motion|angle|shot))?|"
+    r"(?:gerakan\s+)?kamera\s+(?:sinematik|epik|dinamis)|"
+    r"gerakan\s+sinematik"
+    r")\b",
+    re.IGNORECASE,
+)
+_CONCRETE_CAMERA_RE = re.compile(
+    r"\b(?:"
+    r"push[\s-]?in|pull[\s-]?out|drift\s+(?:up|down)|dolly|"
+    r"slow\s+orbit|camera\s+orbit|orbit\s+pelan|"
+    r"pan\s+(?:left|right)|tilt\s+(?:up|down)|"
+    r"tracking\s+shot|front[\s-]?tracking|tracking\s+depan|"
+    r"hand[\s-]?held\s+(?:camera|shot|micro)|handheld\s+kecil|"
+    r"lock[\s-]?off|top[\s-]?down|top\s+view|"
+    r"overhead\s+(?:view|shot|angle|camera|flat[\s-]?lay)|"
+    r"static\s+(?:tripod|shot|lock)|dutch\s+angle|"
+    r"kamera\s+statis|geser\s+(?:kiri|kanan)|sudut\s+atas"
+    r")\b",
+    re.IGNORECASE,
+)
 
 _REALISTIC_DISCLOSURE_TRIGGER_RE = re.compile(
     r"\b(?:"
@@ -442,6 +464,16 @@ def lint_episode(
                 )
             )
         prev_motion = motion
+
+        if _VAGUE_CAMERA_RE.search(visual_prompt) and not _CONCRETE_CAMERA_RE.search(visual_prompt):
+            findings.append(
+                _finding(
+                    "QA-02",
+                    sid,
+                    "Vague camera phrasing detected in visual_prompt without a concrete camera move",
+                    "Replace vague camera words with a concrete 1-move-1-emotion directive (e.g., push-in, slow orbit, lateral dolly, static lock-off, subtle handheld, front tracking, or top-down lock-off).",
+                )
+            )
 
         if not (1.00 <= z0 <= 1.25 and 1.00 <= z1 <= 1.25):
             findings.append(

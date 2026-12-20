@@ -11,7 +11,7 @@ Layer 3: cli/muse7_ctl.py, scripts/{muse7agency, muse7update}
 Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
          studio/{presets, hooks, episodes, brief_compiler,
                  prompt_compiler, linter, edl_clipper,
-                 ffmpeg_renderer, delivery, onboarding}.py
+                 ffmpeg_renderer, delivery, onboarding, research}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v
@@ -82,7 +82,7 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
 
 All 15 rules in `studio/linter.py` default to `ERROR` severity:
 - `QA-01`: Zero matches against the 24 bilingual AI-slop regexes (`NO_AI_SLOP_PATTERNS`).
-- `QA-02`: Non-zero camera motion delta (`|zoom_end-zoom_start| >= 0.03` or `|pan_end-pan_start| >= 0.02`) and no consecutive identical `CameraSpec.motion`.
+- `QA-02`: Non-zero camera motion delta (`|zoom_end-zoom_start| >= 0.03` or `|pan_end-pan_start| >= 0.02`), no consecutive identical `CameraSpec.motion`, and no vague camera buzzwords (`"cinematic camera movement"`, `"gerakan sinematik"`) without a concrete move.
 - `QA-03`: Bounded 2D camera (`1.00 <= zoom <= 1.25`, `|pan_x|, |pan_y| <= 0.12`, `|roll_deg| <= 3.0`, `min_zoom >= 1.08` when `|roll_deg| >= 0.1`).
 - `QA-04`: Hook scene `S01` `<= 3.5s` and all `Brief6Slot` fields populated.
 - `QA-05`: Narration WPM `<= 95` in `lavfi_ambient` mode (or `<= 145` with speech audio).
@@ -161,3 +161,19 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 - Strictly Layer 2 `tools/` (zero `studio/*` imports) using `$MUSE7_DATA_DIR/tmp` for all staging (`0` B on `/tmp`).
 - **Export (`muse7agency capsule export`)**: Scans outside-marker markdowns, `memory_entries`, and user skills via `tools.security_scanner.scan_text_for_secrets()` (fail closed on `HIGH`/`CRITICAL` unless `--redact-secrets` scrubs staged copies only), snapshots `muse7.db` via `sqlite3.backup()`, strips `<!-- MUSE7:BEGIN/END -->` blocks, allowlist-packs `db/`, `home/`, `data/{onboarding.json,custom_catalog.json,characters/,skills/}` (excluding `*.mp4`, `*.m4a`, `tmp/`, `backups/`, `.git`), builds `manifest.json` (`capsule_schema_version=1`, `db_user_version<=2`, per-file SHA-256), writes `.tar.gz` + `.sha256` sidecar (`0o600`) to `~/workspace/your_files/`. Optional `--encrypt` wraps the archive in a `M7CAP1` JSON header + FD-piped `openssl enc -aes-256-cbc -pbkdf2 -iter 100000` + stdlib `pbkdf2_hmac`/`hmac` Encrypt-then-MAC envelope.
 - **Inspect & Import (`muse7agency capsule inspect|import`)**: Verifies `.sha256` sidecar, authenticates HMAC before `openssl -d`, pre-validates every `TarInfo` member (rejecting absolute paths, `..`, symlinks, hardlinks, devices/FIFOs, unlisted paths, `> 500` members, `> 100 MiB`), extracts with `filter="data"`, and verifies per-file SHA-256 against `manifest.json`. Supports `dry-run`, `merge`, and `replace` after creating `~/.muse7/backups/pre_capsule_import_<ts>/`, runs `wire_home_files()` + `ensure_schema()` + `SkillRouter.build_index()` + `CapabilityRegistry.probe_all()`, and rolls back atomically on any failure.
+
+---
+
+## 9. Creator Intelligence Upgrades (Camera-Emotion Grammar, Single-Clip Prompting & Offline Research)
+
+### 9.1 Dual-Target Camera-Emotion Grammar (`assets/camera_grammars/camera_4axis.json`)
+- Holds `14` bounded presets (`8` `cycle_default: true` editorial moves for automatic `brief_compiler` cycling + `6` `cycle_default: false` specialized video-gen moves: `static_lock_off`, `topdown_lock_off`, `slow_orbit`, `lateral_dolly`, `subtle_handheld`, `front_tracking`), each pairing bounded FFmpeg 4-axis parameters with `emotion_intent` and `prompt_directive`.
+- `compile_from_spec()` hydrates omitted camera axes from `camera_4axis.json`, `compile_host_syscall_batch()` stays strictly still-image-only, and `export_external_prompts()` attaches `camera_motion`, `emotion_intent`, `camera_directive`, and `video_prompt`.
+
+### 9.2 7-Block Single-Clip Prompt Compiler (`studio/prompt_compiler.py`, `studio export-prompt`)
+- `compile_single_clip_prompt()` compiles any validated episode into a 7-block external video-gen prompt (`Character & Voice`, `Scene & Physics`, `Lighting`, `Camera`, `Visual Timeline`, `Delivery Style`, `Negatives`) plus an integer-tenths (`0.1s`) cumulative `[Dialogue Timeline]` with `<= 30.0s` cap detection (`--strict-cap` exits `12` with `SINGLE_CLIP_DURATION_EXCEEDED`).
+- Supports `--framing faceless_topdown` (face out of frame, `topdown_lock_off`, physical scale/contact shadow lock, mandatory `ai_disclosure='realistic_synthetic'` upgrade) and strict `sanitize_dialogue_text()` / `ref_assets` path validation.
+
+### 9.3 Offline Research Engine (`studio/research.py`, `studio research`)
+- Strictly Layer 2 `studio/` (`0` network calls, `0` pip packages). Opens local CSV/JSON exports via `O_NOFOLLOW` + `fstat` (`<= 2 MiB`, `<= 500` rows, symlink/secret denylist, UTF-8 BOM & JSON depth `<= 16`), strips HTML/zero-width/bidi characters, enforces context-aware CAPTCHA halting (`exit 4`, `BLOCKED_CAPTCHA`), and runs `TaintGuard` + `LIKENESS_RE`/`TRADEMARK_IP_RE` scrubbing.
+- Extracts 4 beats (`Hook/Lead/Body/Close`), scores `0..8` deterministically across 8 binary criteria (including bilingual ID/EN cues and non-overriding `niche_relation`), generates a 3-angle × 3-hook matrix (`9` unique `H01..H21` IDs), builds a shell-safe `forge_skill_suggestion`, optionally persists a 14-day FTS5 summary (`--persist-memory`), and emits QA-01..QA-15-ready `studio brief --spec-file` drafts (`--emit-spec`).

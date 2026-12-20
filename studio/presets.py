@@ -252,7 +252,7 @@ def load_color_grade(grade_id: str, assets_dir: Optional[Path] = None) -> Dict[s
 
 
 def load_camera_grammar(assets_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
-    """Load the 8 bounded 2D camera motion presets from `assets/camera_grammars/camera_4axis.json`."""
+    """Load the 14 bounded camera motion presets (8 default editorial cycle + 6 specialized video-gen moves) from `assets/camera_grammars/camera_4axis.json`."""
     grammars_root = _resolve_assets_dir(assets_dir) / "camera_grammars"
     target = _safe_child(grammars_root, "camera_4axis.json")
     if not target.is_file():

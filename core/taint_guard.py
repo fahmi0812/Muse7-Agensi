@@ -3,8 +3,24 @@ import os
 import re
 import shlex
 import shutil
+import unicodedata
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+_BIDI_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+_ASCII_CTRL_NO_NL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CRLF_RE = re.compile(r"\r\n?|[\u0085\u2028\u2029]")
+_WS_CTRL_RE = re.compile(r"[\r\n\t\u0085\u2028\u2029]+")
+
+
+def strip_control_and_bidi(text: str, *, allow_newlines: bool = False) -> str:
+    """Normalize NFKC and strip zero-width, bidi override, and ASCII control characters."""
+    normalized = unicodedata.normalize("NFKC", str(text or ""))
+    normalized = _BIDI_ZERO_WIDTH_RE.sub("", normalized)
+    normalized = _ASCII_CTRL_NO_NL_RE.sub("", normalized)
+    if allow_newlines:
+        return _CRLF_RE.sub("\n", normalized)
+    return _WS_CTRL_RE.sub(" ", normalized)
 
 SECRET_PATTERNS: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"sk-[a-zA-Z0-9_\-]{12,}", re.IGNORECASE), "[REDACTED:OPENAI_KEY]"),

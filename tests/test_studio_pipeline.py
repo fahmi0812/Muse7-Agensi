@@ -77,7 +77,8 @@ class TestCartridgesAndLoaders(unittest.TestCase):
         self.assertEqual({h["best_funnel"] for h in hooks}, set(VALID_FUNNELS))
 
         grammar = load_camera_grammar(assets_dir=assets_dir)
-        self.assertEqual(len(grammar), 8)
+        self.assertEqual(len(grammar), 14)
+        self.assertEqual(sum(1 for c in grammar.values() if c.get("cycle_default", True)), 8)
         for name, cam in grammar.items():
             z0, z1 = cam["zoom_start"], cam["zoom_end"]
             self.assertGreaterEqual(z0, 1.00)

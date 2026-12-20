@@ -179,10 +179,11 @@ def _build_camera_cycle(grammar: Dict[str, Dict[str, Any]]) -> List[CameraSpec]:
     ]
     ordered: List[CameraSpec] = []
     for name in preferred:
-        if name in grammar:
-            ordered.append(CameraSpec.from_dict(grammar[name]))
+        entry = grammar.get(name)
+        if isinstance(entry, dict) and bool(entry.get("cycle_default", True)):
+            ordered.append(CameraSpec.from_dict(entry))
     for name, entry in grammar.items():
-        if name not in preferred:
+        if name not in preferred and isinstance(entry, dict) and bool(entry.get("cycle_default", True)):
             ordered.append(CameraSpec.from_dict(entry))
     if not ordered:
         ordered = [
@@ -380,7 +381,12 @@ def compile_from_spec(
 
         cam_in = rs.get("camera")
         if isinstance(cam_in, dict) and cam_in.get("motion") and str(cam_in["motion"]) != prev_motion:
-            cam_spec = CameraSpec.from_dict(cam_in)
+            motion_key = str(cam_in["motion"])
+            merged_cam: Dict[str, Any] = {}
+            if motion_key in grammar and isinstance(grammar[motion_key], dict):
+                merged_cam.update(grammar[motion_key])
+            merged_cam.update({k: v for k, v in cam_in.items() if v is not None})
+            cam_spec = CameraSpec.from_dict(merged_cam)
         else:
             cam_spec = cam_cycle[idx % len(cam_cycle)]
             if cam_spec.motion == prev_motion and len(cam_cycle) > 1:
