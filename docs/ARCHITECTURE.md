@@ -11,7 +11,8 @@ Layer 3: cli/muse7_ctl.py, scripts/{muse7agency, muse7update}
 Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
          studio/{presets, hooks, episodes, brief_compiler,
                  prompt_compiler, linter, edl_clipper,
-                 ffmpeg_renderer, delivery, onboarding, research}.py
+                 ffmpeg_renderer, delivery, onboarding, research,
+                 growth, testreview}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v

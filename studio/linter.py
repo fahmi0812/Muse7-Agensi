@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from core.taint_guard import TaintGuard
+from studio.growth import audit_compliance, preview_caption_fold, score_hook_bilingual
 from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, load_preset
 
 NO_AI_SLOP_PATTERNS: Tuple[Tuple[str, str, re.Pattern], ...] = (
@@ -239,8 +240,9 @@ def lint_episode(
     host_batch: Optional[Dict[str, Any]] = None,
     assets_dir: Optional[Path] = None,
     data_dir: Optional[Path] = None,
+    strict_growth: bool = False,
 ) -> Dict[str, Any]:
-    """Run deterministic QA-01..QA-15 checks over an episode dict and optional HostSyscallBatch."""
+    """Run deterministic QA-01..QA-15 and GROWTH-01..03 checks over an episode dict and optional HostSyscallBatch."""
     findings: List[Dict[str, Any]] = []
     guard = TaintGuard()
 
@@ -762,6 +764,56 @@ def lint_episode(
     parity_corpus = " ".join([hook_tension] + all_narrations + all_captions)
     _check_language_parity(parity_corpus, language, "episode", findings)
 
+    # GROWTH-01..03 advisories (WARN by default, ERROR when strict_growth=True)
+    growth_sev = "ERROR" if strict_growth else "WARN"
+    growth_lang = language if language in ("id", "en") else "id"
+    s01_narration = str(scenes[0].get("narration") or "").strip() if scenes else ""
+    hook_candidate = s01_narration or title
+    hook_scene_id = str(scenes[0].get("scene_id") or "S01") if (scenes and s01_narration) else "episode"
+    hook_res = score_hook_bilingual(hook_candidate, lang=growth_lang)
+    if int(hook_res.get("score", 0)) < 50:
+        breakers = ", ".join(hook_res.get("dealbreakers") or [])
+        detail_suffix = f" (dealbreakers: {breakers})" if breakers else ""
+        findings.append(
+            _finding(
+                "GROWTH-01",
+                hook_scene_id,
+                f"Opening hook scored {hook_res['score']}/100 ({hook_res['tier']}){detail_suffix}",
+                "Front-load concrete stakes, specificity, or direct address without generic greetings/cliches.",
+                severity=growth_sev,
+            )
+        )
+
+    brief_parts = [
+        str(brief.get(k) or "")
+        for k in ("hook_tension", "audience_stakes", "core_twist", "proof_evidence", "payoff_loop")
+    ]
+    compliance_corpus = " ".join(p for p in ([title, topic] + brief_parts + all_narrations) if p.strip())
+    if compliance_corpus:
+        comp_res = audit_compliance(compliance_corpus, category="general", assets_dir=assets_dir)
+        for cf in comp_res.get("findings") or []:
+            rule_id = str(cf.get("rule_id") or "")
+            if rule_id == "AFF-DISC-01":
+                findings.append(
+                    _finding(
+                        "GROWTH-03",
+                        "episode",
+                        "Missing affiliate/paid disclosure despite affiliate trigger cues",
+                        str(cf.get("suggestion") or "Add explicit disclosure such as #ad, #iklan, or #affiliate."),
+                        severity=growth_sev,
+                    )
+                )
+            else:
+                findings.append(
+                    _finding(
+                        "GROWTH-02",
+                        "episode",
+                        f"Compliance advisory {rule_id} ({cf.get('domain')}): matched {cf.get('matched_text')!r} [{cf.get('status')}]",
+                        str(cf.get("suggestion") or "Review and soften unverified or risky claims."),
+                        severity=growth_sev,
+                    )
+                )
+
     error_count = sum(1 for f in findings if f["severity"] == "ERROR")
     warn_count = sum(1 for f in findings if f["severity"] != "ERROR")
     return {
@@ -779,7 +831,7 @@ def lint_publish_pack(
     ai_disclosure: str,
     title: str = "",
 ) -> List[Dict[str, Any]]:
-    """Validate publish_pack.md copy against QA-01, QA-06, QA-10, QA-14, and QA-15."""
+    """Validate publish_pack.md copy against QA-01, QA-06, QA-10, QA-14, QA-15, and GROWTH-04."""
     findings: List[Dict[str, Any]] = []
     guard = TaintGuard()
 
@@ -811,4 +863,55 @@ def lint_publish_pack(
         )
 
     _check_language_parity(text, language, "publish_pack", findings)
+
+    # GROWTH-04: Caption fold & hashtag hygiene advisory (WARN)
+    raw_pp = str(text or "")
+    caption_block: Optional[str] = None
+    cap_match = re.search(
+        r"(?:^|\n)##\s+(?:caption|social\s+copy|deskripsi)[^\n]*\n(.*?)(?=\n##\s+|\Z)",
+        raw_pp,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if cap_match:
+        caption_block = cap_match.group(1).strip()
+    else:
+        ig_sec = re.search(
+            r"(?:^|\n)###\s+3\.\s+Instagram\s+Reels[^\n]*\n(.*?)(?=\n#{2,3}\s+|\Z)",
+            raw_pp,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if ig_sec:
+            ig_line = re.search(
+                r"(?:^|\n)-\s*(?:caption|keterangan)\s*:\s*(.+)",
+                ig_sec.group(1),
+                flags=re.IGNORECASE,
+            )
+            if ig_line:
+                caption_block = ig_line.group(1).strip()
+        if caption_block is None:
+            any_line = re.search(
+                r"(?:^|\n)-\s*(?:caption|keterangan)\s*:\s*(.+)",
+                raw_pp,
+                flags=re.IGNORECASE,
+            )
+            if any_line:
+                caption_block = any_line.group(1).strip()
+
+    if caption_block:
+        fold_res = preview_caption_fold(caption_block, platform="instagram")
+        if fold_res["total_chars"] > 125 or fold_res["hashtag_count"] > 5:
+            reasons: List[str] = []
+            if fold_res["total_chars"] > 125:
+                reasons.append(f"length {fold_res['total_chars']} > 125 chars above IG fold")
+            if fold_res["hashtag_count"] > 5:
+                reasons.append(f"hashtags {fold_res['hashtag_count']} > 5")
+            findings.append(
+                _finding(
+                    "GROWTH-04",
+                    "publish_pack",
+                    f"Caption fold/hashtag advisory: {'; '.join(reasons)}",
+                    "Move the primary hook inside the first 125 characters and keep hashtags <= 5.",
+                    severity="WARN",
+                )
+            )
     return findings

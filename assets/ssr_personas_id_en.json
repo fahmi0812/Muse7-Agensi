@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "source_paper": "arXiv:2510.08338",
+  "license_basis": "Apache-2.0 (pymc-labs/semantic-similarity-rating)",
+  "constructs": {
+    "purchase_intent": {
+      "validation_status": {
+        "en": "paper_replicated_en_only",
+        "id": "experimental_unvalidated"
+      },
+      "question": {
+        "en": "After viewing this pitch, how likely would you be to consider buying or trying this product?",
+        "id": "Setelah melihat konten ini, seberapa besar kemungkinan Anda mempertimbangkan membeli atau mencoba produk ini?"
+      }
+    },
+    "watch_intent": {
+      "validation_status": {
+        "en": "experimental_unvalidated",
+        "id": "experimental_unvalidated"
+      },
+      "question": {
+        "en": "Based on this opening and flow, how likely would you be to keep watching until the end?",
+        "id": "Berdasarkan pembukaan dan alur ini, seberapa besar kemungkinan Anda lanjut menonton sampai akhir?"
+      }
+    }
+  },
+  "personas": [
+    {
+      "id": "P01_budget_student_skeptic",
+      "age_band": "18-24",
+      "income_tier": "entry",
+      "skepticism": "high",
+      "context_note": "Mahasiswa/first-jobber yang sensitif harga, membandingkan ulasan nyata sebelum klik keranjang, dan cepat melewati klaim berlebihan."
+    },
+    {
+      "id": "P02_busy_worker_skimmer",
+      "age_band": "25-34",
+      "income_tier": "middle",
+      "skepticism": "medium",
+      "context_note": "Pekerja sibuk yang menonton di sela aktivitas; hanya berhenti jika masalah utama dan bukti visual langsung jelas di 3 detik pertama."
+    },
+    {
+      "id": "P03_household_value_planner",
+      "age_band": "30-44",
+      "income_tier": "middle",
+      "skepticism": "high",
+      "context_note": "Pengatur belanja rumah tangga yang menilai manfaat jangka panjang, kejelasan cara pakai, dan transparansi izin/keamanan produk."
+    },
+    {
+      "id": "P04_pragmatic_early_adopter",
+      "age_band": "22-32",
+      "income_tier": "upper_middle",
+      "skepticism": "low",
+      "context_note": "Suka mencoba solusi praktis terbaru asalkan demo mekanismenya terlihat masuk akal dan hemat waktu dibanding cara lama."
+    },
+    {
+      "id": "P05_detail_researcher",
+      "age_band": "28-40",
+      "income_tier": "upper_middle",
+      "skepticism": "very_high",
+      "context_note": "Selalu mengecek angka pembanding, sumber klaim, dan keterbatasan produk sebelum percaya pada rekomendasi kreator."
+    },
+    {
+      "id": "P06_impulse_social_browser",
+      "age_band": "18-29",
+      "income_tier": "lower_middle",
+      "skepticism": "low",
+      "context_note": "Menonton untuk hiburan dan inspirasi cepat; merespons alur cerita ringan, bahasa sehari-hari, dan bukti sebelum-sesudah yang jelas."
+    }
+  ]
+}

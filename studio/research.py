@@ -1,18 +1,24 @@
 """Offline ad/creative research ingestion, 0..8 scoring, 3x9 hook matrix, and studio brief draft compiler."""
 import csv
-import errno
-import html
 import io
 import json
 import math
 import os
 import re
 import shlex
-import stat
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
-from core.taint_guard import TaintGuard, strip_control_and_bidi
+from core.taint_guard import (
+    TaintGuard,
+    canonicalize_for_captcha,
+    check_captcha_text,
+    check_json_depth,
+    check_no_symlinks,
+    check_sensitive_path,
+    read_safe_text_file,
+    strip_control_and_bidi,
+)
 from studio.brief_compiler import _sanitize_title, detect_language
 from studio.hooks import load_hooks, select_hooks
 from studio.linter import (
@@ -29,29 +35,6 @@ MAX_CELL_CHARS = 4096
 MAX_JSON_DEPTH = 16
 CSV_FIELD_SIZE_LIMIT = 65536
 
-_SENSITIVE_EXACT_SEGMENTS: FrozenSet[str] = frozenset(
-    {
-        ".env",
-        ".ssh",
-        ".aws",
-        ".gnupg",
-        ".kube",
-        ".docker",
-        "credentials.json",
-        "kredensial",
-    }
-)
-_SENSITIVE_SUFFIXES: Tuple[str, ...] = (".token", ".log", ".pem", ".key", ".p12", ".pfx")
-_SENSITIVE_SEQUENCES: Tuple[Tuple[str, ...], ...] = (
-    (".git", "hooks"),
-    (".config", "muse", "vault"),
-)
-
-_INLINE_HTML_TAG_RE = re.compile(
-    r"</?(?:b|i|u|em|strong|span|small|mark|sub|sup|s|del|ins|a|font)\b[^>]*>",
-    re.IGNORECASE,
-)
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
 _EXTRA_INJECTION_RE = re.compile(
     r"(?:"
     r"\bdisregard\s+all\s+rules\b|"
@@ -61,36 +44,6 @@ _EXTRA_INJECTION_RE = re.compile(
     r"\[dialogue\s+timeline\]"
     r")",
     re.IGNORECASE,
-)
-
-_CAPTCHA_UNAMBIGUOUS_MARKERS: Tuple[str, ...] = (
-    "captcha",
-    "recaptcha",
-    "hcaptcha",
-    "verify you are human",
-    "are you a robot",
-    "bot detection",
-    "cf-challenge",
-    "just a moment",
-    "enable javascript and cookies",
-    "automated queries",
-)
-_CAPTCHA_AMBIGUOUS_MARKERS: Tuple[str, ...] = (
-    "cloudflare",
-    "turnstile",
-    "security check",
-    "access denied",
-)
-_CAPTCHA_CONTEXT_MARKERS: Tuple[str, ...] = (
-    "checking your browser",
-    "ray id",
-    "challenge",
-    "verify",
-    "human",
-    "robot",
-    "attention required",
-    "403 forbidden",
-    "please wait",
 )
 
 _VALID_VISUAL_PROOF_FORMATS: FrozenSet[str] = frozenset(
@@ -217,37 +170,6 @@ _ANGLE_SPECS: Tuple[Dict[str, str], ...] = (
 )
 
 
-def _check_sensitive_path(path_obj: Path, label: str = "path") -> None:
-    raw_str = str(path_obj)
-    if not raw_str or "\x00" in raw_str:
-        raise ValueError(f"Invalid {label}: empty or contains NUL byte")
-
-    parts_lower = tuple(p.lower() for p in path_obj.parts if p not in ("", "/", "\\"))
-    for part in parts_lower:
-        if part in _SENSITIVE_EXACT_SEGMENTS or part.startswith(".env."):
-            raise ValueError(f"Sensitive {label} segment rejected: {part!r}")
-        if any(part.endswith(suf) for suf in _SENSITIVE_SUFFIXES):
-            raise ValueError(f"Sensitive {label} suffix rejected: {part!r}")
-
-    for seq in _SENSITIVE_SEQUENCES:
-        seq_len = len(seq)
-        for idx in range(0, max(0, len(parts_lower) - seq_len + 1)):
-            if parts_lower[idx : idx + seq_len] == seq:
-                raise ValueError(f"Sensitive {label} subpath rejected: {'/'.join(seq)!r}")
-
-
-def _check_no_symlinks(raw_path: Path, label: str = "path") -> None:
-    # Check leaf and every ancestor directory on the un-resolved path.
-    check_targets: List[Path] = [raw_path]
-    for parent in raw_path.parents:
-        check_targets.append(parent)
-    for target in check_targets:
-        if str(target) in ("", "."):
-            continue
-        if target.is_symlink():
-            raise ValueError(f"Symlink rejected in {label}: {target}")
-
-
 def validate_research_output_path(path: Path) -> Path:
     """Validate an output path for emitted research artifacts (fail-closed on symlinks & secrets)."""
     raw_str = str(path)
@@ -264,14 +186,14 @@ def validate_research_output_path(path: Path) -> Path:
     if raw_obj.name.startswith("-") or exp_obj.name.startswith("-"):
         raise ValueError(f"Output filename must not start with '-': {raw_obj.name!r}")
 
-    _check_sensitive_path(raw_obj, label="output path")
-    _check_sensitive_path(exp_obj, label="output path")
-    _check_no_symlinks(exp_obj, label="output path")
+    check_sensitive_path(raw_obj, label="output path")
+    check_sensitive_path(exp_obj, label="output path")
+    check_no_symlinks(exp_obj, label="output path")
     if exp_obj.exists() and exp_obj.is_dir():
         raise ValueError("Output path must be a file, not a directory.")
 
     resolved = exp_obj.resolve(strict=False)
-    _check_sensitive_path(resolved, label="output path")
+    check_sensitive_path(resolved, label="output path")
     if resolved.exists() and resolved.is_dir():
         raise ValueError("Output path must be a file, not a directory.")
     if resolved.name.startswith("-"):
@@ -330,32 +252,6 @@ def _validate_json_depth(obj: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
                     stack.append((item, depth + 1))
 
 
-def _check_captcha_text(text: str) -> None:
-    low = text.lower()
-    for marker in _CAPTCHA_UNAMBIGUOUS_MARKERS:
-        if marker in low:
-            raise ValueError(
-                f"CAPTCHA_GATE_DETECTED: unambiguous anti-bot marker {marker!r} detected; halted without bypass."
-            )
-    matched_ambiguous = [m for m in _CAPTCHA_AMBIGUOUS_MARKERS if m in low]
-    if matched_ambiguous:
-        matched_ctx = [c for c in _CAPTCHA_CONTEXT_MARKERS if c in low]
-        if matched_ctx:
-            raise ValueError(
-                f"CAPTCHA_GATE_DETECTED: anti-bot marker {matched_ambiguous[0]!r} with challenge context "
-                f"{matched_ctx[0]!r} detected; halted without bypass."
-            )
-
-
-def _canonicalize_for_captcha(raw_str: str, *, max_raw_chars: int = MAX_CELL_CHARS * 4) -> str:
-    bounded = raw_str[:max_raw_chars]
-    unescaped = html.unescape(bounded)
-    no_inline = _INLINE_HTML_TAG_RE.sub("", unescaped)
-    no_tags = _HTML_TAG_RE.sub(" ", no_inline)
-    stripped = strip_control_and_bidi(no_tags, allow_newlines=False)
-    return " ".join(stripped.split()).strip()
-
-
 def _check_json_object_captcha(parsed: Any, *, max_depth: int = MAX_JSON_DEPTH, max_chars: int = 32768) -> None:
     """Iteratively collect bounded JSON strings and check for anti-bot/CAPTCHA markers."""
     raw_strings: List[str] = []
@@ -383,12 +279,12 @@ def _check_json_object_captcha(parsed: Any, *, max_depth: int = MAX_JSON_DEPTH, 
 
     canon_parts: List[str] = []
     for raw_s in raw_strings:
-        canon = _canonicalize_for_captcha(raw_s, max_raw_chars=max_chars)
+        canon = canonicalize_for_captcha(raw_s, max_raw_chars=max_chars)
         if canon:
-            _check_captcha_text(canon)
+            check_captcha_text(canon)
             canon_parts.append(canon)
     if canon_parts:
-        _check_captcha_text(" ".join(canon_parts))
+        check_captcha_text(" ".join(canon_parts))
 
 
 def _canonicalize_cell(raw_val: Any, guard: TaintGuard) -> Tuple[str, List[str]]:
@@ -400,9 +296,9 @@ def _canonicalize_cell(raw_val: Any, guard: TaintGuard) -> Tuple[str, List[str]]
         raw_str = str(raw_val)
 
     # Bound pre-unescape slice generously so markers near start are never missed while preventing huge work.
-    collapsed = _canonicalize_for_captcha(raw_str, max_raw_chars=MAX_CELL_CHARS * 4)
+    collapsed = canonicalize_for_captcha(raw_str, max_raw_chars=MAX_CELL_CHARS * 4)
 
-    _check_captcha_text(collapsed)
+    check_captcha_text(collapsed)
 
     warnings: List[str] = []
     scrubbed, guard_hits = guard.scrub_untrusted_text(collapsed)
@@ -468,7 +364,7 @@ def _normalize_record_row(
             all_warnings.extend(c_warn)
 
     if row_text_parts:
-        _check_captcha_text(" ".join(row_text_parts))
+        check_captcha_text(" ".join(row_text_parts))
 
     def _pick(canonical_field: str) -> Any:
         for alias in _KEY_ALIASES[canonical_field]:
@@ -532,53 +428,7 @@ def load_research_records(
         raise ValueError("Invalid input_path")
 
     exp_path = Path(os.path.expanduser(raw_str))
-    _check_sensitive_path(Path(raw_str), label="input path")
-    _check_sensitive_path(exp_path, label="input path")
-    _check_no_symlinks(exp_path, label="input path")
-
-    resolved = exp_path.resolve(strict=False)
-    _check_sensitive_path(resolved, label="input path")
-
-    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        fd = os.open(str(exp_path), open_flags)
-    except FileNotFoundError:
-        raise
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise ValueError(f"Symlink rejected on open: {exp_path}")
-        raise ValueError(f"Unable to open research input safely: {exc}")
-
-    raw_chunks: List[bytes] = []
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError(f"Input path must be a regular file: {exp_path}")
-        if st.st_size > max_bytes:
-            raise ValueError(
-                f"Input file size ({st.st_size} B) exceeds max_bytes limit ({max_bytes} B)"
-            )
-        remaining = max_bytes + 1
-        while remaining > 0:
-            chunk = os.read(fd, min(65536, remaining))
-            if not chunk:
-                break
-            raw_chunks.append(chunk)
-            remaining -= len(chunk)
-    finally:
-        os.close(fd)
-
-    raw_bytes = b"".join(raw_chunks)
-    del raw_chunks
-    if len(raw_bytes) > max_bytes:
-        raise ValueError(f"Input stream exceeds max_bytes limit ({max_bytes} B)")
-
-    try:
-        raw_text = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError(f"Input file must be valid UTF-8: {exc}")
-    finally:
-        del raw_bytes
+    raw_text = read_safe_text_file(input_path, max_bytes=max_bytes).lstrip("\ufeff")
 
     stripped_lead = raw_text.lstrip()
     if not stripped_lead:
@@ -595,9 +445,10 @@ def load_research_records(
     raw_rows: List[Dict[str, Any]] = []
     if is_json:
         try:
+            check_json_depth(raw_text, max_depth=MAX_JSON_DEPTH)
             parsed = json.loads(raw_text)
-        except (json.JSONDecodeError, RecursionError) as exc:
-            _check_captcha_text(_canonicalize_for_captcha(raw_text, max_raw_chars=32768))
+        except (json.JSONDecodeError, RecursionError, ValueError) as exc:
+            check_captcha_text(canonicalize_for_captcha(raw_text, max_raw_chars=32768))
             raise ValueError(f"Invalid JSON input: {exc}")
         finally:
             del raw_text
@@ -642,12 +493,12 @@ def load_research_records(
             for fname in reader.fieldnames:
                 if fname is None:
                     continue
-                canon_h = _canonicalize_for_captcha(str(fname), max_raw_chars=CSV_FIELD_SIZE_LIMIT)
+                canon_h = canonicalize_for_captcha(str(fname), max_raw_chars=CSV_FIELD_SIZE_LIMIT)
                 if canon_h:
-                    _check_captcha_text(canon_h)
+                    check_captcha_text(canon_h)
                     header_parts.append(canon_h)
             if header_parts:
-                _check_captcha_text(" ".join(header_parts))
+                check_captcha_text(" ".join(header_parts))
 
             row_count = 0
             for row in reader:
@@ -660,18 +511,18 @@ def load_research_records(
                     )
                     overflow_parts: List[str] = []
                     for ov in raw_overflow:
-                        canon_ov = _canonicalize_for_captcha(ov, max_raw_chars=CSV_FIELD_SIZE_LIMIT)
+                        canon_ov = canonicalize_for_captcha(ov, max_raw_chars=CSV_FIELD_SIZE_LIMIT)
                         if canon_ov:
-                            _check_captcha_text(canon_ov)
+                            check_captcha_text(canon_ov)
                             overflow_parts.append(canon_ov)
                     if overflow_parts:
                         row_canon_parts: List[str] = list(overflow_parts)
                         for k, v in row.items():
                             if k is not None and v is not None:
-                                canon_v = _canonicalize_for_captcha(str(v), max_raw_chars=MAX_CELL_CHARS * 4)
+                                canon_v = canonicalize_for_captcha(str(v), max_raw_chars=MAX_CELL_CHARS * 4)
                                 if canon_v:
                                     row_canon_parts.append(canon_v)
-                        _check_captcha_text(" ".join(row_canon_parts))
+                        check_captcha_text(" ".join(row_canon_parts))
 
                 clean_row = {k: v for k, v in row.items() if k is not None}
                 if not any(str(v or "").strip() for v in clean_row.values()):

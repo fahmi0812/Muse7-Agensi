@@ -24,3 +24,12 @@ Gather grounded niche video trends and hook mechanics without violating anti-bot
 4. **Retrieve & Feed Into Brief (`mem-search` -> `studio brief`)**:
    - Query stored patterns anytime via `muse7agency mem-search "trend <niche>" --json` and check proven hook structures via `muse7agency studio hooks --topic "<niche>" --json`.
    - Pass `--emit-spec` output directly to `muse7agency studio brief --spec-file <draft.json> --json`, keeping numbers and claims strictly grounded in retrieved evidence.
+5. **Growth Analytics & Trend Convergence (Offline)**:
+   - Retention drop-offs: `muse7agency studio growth retention --csv <ret.csv> [--transcript <tr.json>] --json`
+   - Breakout outliers (per-account median ratio): `muse7agency studio growth outlier --csv <views.csv> --min-ratio 2.0 --json`
+   - Offline multi-source convergence: `tools.research_synthesizer.score_trend_convergence(items, window_days=30)` boosts topics backed by `>= 2` independent local sources within 30 days.
+6. **Pre-Screen Concepts (`/ugc testreview`)**:
+   - Default mode is **Qualitative Adversarial Pre-Screen** using 6 independent personas (`purchase_intent` or `watch_intent`), wrapping concept text in `<UNTRUSTED_CONCEPT_DATA>`:
+     `muse7agency ugc testreview --prompt "<hook + offer>" --construct purchase_intent --lang id --json`
+   - Score collected persona responses via `--responses-file <resp.json>` (flags DLR leakage and `anchor_match`, requires `age_band`/`income_tier`, blocks unreliable `gender`/`region`/`ethnicity` subgrouping, no fake `expected_rating`).
+   - Optional Tier 1 exact-embedding SSR mode: pass `--embeddings-file <vec.json>` (`6x5xd`, `<= 2 MiB`, `<= 200` vectors) for PMF ranking and KS similarity. Always validate advisory findings with real human tests.

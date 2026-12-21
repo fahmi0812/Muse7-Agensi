@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "rules_version": "2026.12",
+  "last_reviewed_date": "2026-12-21",
+  "regulated_categories": [
+    "skincare",
+    "health",
+    "finance",
+    "supplement"
+  ],
+  "affiliate_disclosure_cues": [
+    "#ad",
+    "#sponsored",
+    "#affiliate",
+    "#paidpartnership",
+    "#endorse",
+    "#iklan",
+    "#kerjasamaberbayar",
+    "sponsored",
+    "paid partnership",
+    "affiliate link",
+    "commission",
+    "konten bersponsor",
+    "kerja sama berbayar",
+    "tautan afiliasi",
+    "komisi afiliasi",
+    "promo berbayar"
+  ],
+  "affiliate_trigger_cues": [
+    "keranjang kuning",
+    "cek keranjang",
+    "link di bio",
+    "link bio",
+    "cek link",
+    "checkout sekarang",
+    "kode voucher",
+    "link in bio",
+    "yellow basket",
+    "affiliate",
+    "shop now",
+    "use my code",
+    "promo code",
+    "tap the link",
+    "order via link"
+  ],
+  "rules": [
+    {
+      "id": "POL-01",
+      "category": "policy_compliance",
+      "severity": "WARN",
+      "pattern": "\\b(?:100%\\s*(?:guaranteed|pasti|berhasil)|dijamin\\s*(?:berhasil|ampuh|sukses|untung)|guaranteed\\s+results?)\\b",
+      "suggestion": "Ganti jaminan hasil absolut dengan klaim berbasis kondisi nyata atau rentang hasil terukur.",
+      "source_basis": "platform_ads_truthfulness_policy"
+    },
+    {
+      "id": "POL-02",
+      "category": "policy_compliance",
+      "severity": "WARN",
+      "pattern": "\\b(?:spam\\s+comment|like\\s+and\\s+share\\s+or\\s+bad\\s+luck|komen\\s+angka\\s+\\d+\\s+biar\\s+rezeki|tag\\s+5\\s+teman\\s+sekarang)\\b",
+      "suggestion": "Hindari engagement-bait memaksa; ajukan satu pertanyaan relevan atau CTA komentar yang wajar.",
+      "source_basis": "platform_engagement_bait_policy"
+    },
+    {
+      "id": "POL-03",
+      "category": "policy_compliance",
+      "severity": "WARN",
+      "pattern": "\\b(?:one\\s+weird\\s+trick|doctors\\s+hate\\s+this|rahasia\\s+yang\\s+disembunyikan\\s+dokter|tanpa\\s+efek\\s+samping\\s+sama\\s+sekali)\\b",
+      "suggestion": "Gunakan penjelasan mekanisme yang faktual tanpa sensasionalisme atau klaim tanpa risiko.",
+      "source_basis": "platform_misleading_claims_policy"
+    },
+    {
+      "id": "REG-01",
+      "category": "regulatory_compliance",
+      "severity": "ERROR",
+      "pattern": "\\b(?:menyembuhkan\\s+(?:kanker|diabetes|jerawat\\s+parah|penyakit)|obat\\s+mujarab|cures?\\s+(?:cancer|diabetes|disease)|miracle\\s+cure)\\b",
+      "suggestion": "Hapus klaim penyembuhan penyakit; batasi pada manfaat kosmetik/perawatan umum sesuai izin edar.",
+      "source_basis": "bpom_health_claim_guideline"
+    },
+    {
+      "id": "REG-02",
+      "category": "regulatory_compliance",
+      "severity": "WARN",
+      "pattern": "\\b(?:setara\\s+bpom|tanpa\\s+perlu\\s+bpom|lebih\\s+ampuh\\s+dari\\s+obat\\s+dokter|replaces?\\s+prescription)\\b",
+      "suggestion": "Cantumkan status registrasi resmi yang benar dan hindari menyamakan produk non-obat dengan terapi medis.",
+      "source_basis": "bpom_cosmetic_supplement_guideline"
+    },
+    {
+      "id": "REG-03",
+      "category": "regulatory_compliance",
+      "severity": "ERROR",
+      "pattern": "\\b(?:profit\\s+pasti|cuan\\s+pasti\\s+\\d+%|auto\\s+kaya\\s+tanpa\\s+risiko|risk[\\s-]?free\\s+(?:return|profit)|guaranteed\\s+roi)\\b",
+      "suggestion": "Hapus janji imbal hasil pasti dan tambahkan pengingat bahwa investasi selalu memiliki risiko.",
+      "source_basis": "ojk_financial_promotion_guideline"
+    },
+    {
+      "id": "REG-04",
+      "category": "regulatory_compliance",
+      "severity": "WARN",
+      "pattern": "\\b(?:bisa\\s+pinjam\\s+tanpa\\s+syarat|cepat\\s+cair\\s+tanpa\\s+bi\\s+checking|no\\s+credit\\s+check\\s+instant\\s+cash)\\b",
+      "suggestion": "Jelaskan syarat dan biaya secara transparan serta rujuk hanya layanan keuangan berizin resmi.",
+      "source_basis": "ojk_consumer_protection_guideline"
+    },
+    {
+      "id": "SHB-01",
+      "category": "shadowban_risk",
+      "severity": "WARN",
+      "pattern": "\\b(?:follow\\s+for\\s+follow|f4f|sub4sub|dm\\s+for\\s+price\\s+spam|komentar\\s+cepat\\s+sebelum\\s+dihapus)\\b",
+      "suggestion": "Gunakan CTA natural yang mendorong diskusi atau klik profil tanpa pola spam distribusi.",
+      "source_basis": "platform_reach_demotion_heuristic"
+    },
+    {
+      "id": "SHB-02",
+      "category": "shadowban_risk",
+      "severity": "WARN",
+      "pattern": "\\b(?:sebelum\\s+channel\\s+ini\\s+dibanned|video\\s+ini\\s+pasti\\s+diblokir|before\\s+they\\s+take\\s+this\\s+down|link\\s+wa\\s+langsung\\s+transfer)\\b",
+      "suggestion": "Hindari umpan urgensi sensor atau pengalihan transaksi langsung ke luar platform yang memicu filter otomatis.",
+      "source_basis": "platform_reach_demotion_heuristic"
+    },
+    {
+      "id": "SHB-03",
+      "category": "shadowban_risk",
+      "severity": "WARN",
+      "pattern": "\\b(?:giveaway\\s+saldo\\s+dana\\s+komen|transfer\\s+dulu\\s+baru\\s+dikirim|free\\s+crypto\\s+airdrop\\s+dm|double\\s+your\\s+money)\\b",
+      "suggestion": "Hapus pola ajakan hadiah tunai/DM transaksi yang sering diklasifikasikan sebagai penipuan oleh platform.",
+      "source_basis": "platform_scam_filter_heuristic"
+    }
+  ]
+}

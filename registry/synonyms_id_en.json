@@ -36,8 +36,12 @@
     "id": ["antarmuka", "desain", "tampilan", "html", "css", "aksesibilitas", "semantik", "tata", "letak", "web", "modern", "iterasi"]
   },
   "deep_research": {
-    "en": ["research", "synthesizer", "cloud", "browser", "captcha", "extraction", "citation", "fact", "ingest", "trend"],
+    "en": ["research", "synthesizer", "cloud", "browser", "captcha", "extraction", "citation", "fact", "ingest", "trend", "testreview", "prescreen"],
     "id": ["riset", "penelitian", "sintesis", "peramban", "pencarian", "sitasi", "fakta", "penelusuran", "pengumpulan", "tren", "iklan"]
+  },
+  "growth_analytics": {
+    "en": ["growth", "retention", "dropoff", "outlier", "breakout", "triage", "cuan", "hashtag", "caption", "disclosure", "ssr", "likert"],
+    "id": ["retensi", "dropoff", "outlier", "triage", "cuan", "tagar", "afiliasi", "pengungkapan", "pertumbuhan", "konvergensi", "ssr", "likert"]
   },
   "skill_authoring": {
     "en": ["forge", "skill", "authoring", "slug", "validator", "custom", "metadata", "schema", "instruction"],

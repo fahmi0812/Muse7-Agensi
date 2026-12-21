@@ -1099,6 +1099,11 @@ def build_ugc_hub(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[
             "label": "[5] Adjust View (Semua Sisi Karakter)",
             "command": "muse7agency ugc adjustview --json",
         },
+        {
+            "id": "6",
+            "label": "[6] Test Review (Uji Video, Ide & Affiliate)",
+            "command": "muse7agency ugc testreview --json",
+        },
     ]
     return {
         "trigger": "/ugc",

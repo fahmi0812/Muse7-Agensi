@@ -900,7 +900,12 @@ def _studio_lint(args: argparse.Namespace, trace_id: str) -> int:
 
     cfg = load_config()
     episode = load_episode(args.episode_id, studio_dir=cfg.studio_dir)
-    report = lint_episode(episode, assets_dir=cfg.assets_dir, data_dir=cfg.data_dir)
+    report = lint_episode(
+        episode,
+        assets_dir=cfg.assets_dir,
+        data_dir=cfg.data_dir,
+        strict_growth=bool(getattr(args, "strict_growth", False)),
+    )
     passed = bool(report.get("passed"))
     env = CLIEnvelope(
         ok=passed,
@@ -1309,6 +1314,82 @@ def _studio_research(args: argparse.Namespace, trace_id: str) -> int:
     return int(ExitCode.OK)
 
 
+def _studio_growth(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from core.taint_guard import read_safe_text_file
+    from studio import growth
+
+    cfg = load_config()
+    action = getattr(args, "growth_cmd", None)
+    try:
+        if action == "hook":
+            result = growth.score_hook_bilingual(args.text, lang=args.lang)
+            msg = f"Hook scored {result['score']}/100 ({result['tier']})"
+        elif action == "compliance":
+            result = growth.audit_compliance(
+                args.text,
+                category=args.category,
+                is_affiliate=bool(args.affiliate),
+                assets_dir=cfg.assets_dir,
+            )
+            msg = f"Compliance audit: {result['overall_status']} ({len(result['findings'])} finding(s))"
+        elif action == "retention":
+            transcript_rows: Optional[List[Dict[str, Any]]] = None
+            if getattr(args, "transcript", None):
+                raw_tr = read_safe_text_file(Path(args.transcript), max_bytes=2 * 1024 * 1024)
+                parsed_tr = json.loads(raw_tr.lstrip("\ufeff"))
+                if isinstance(parsed_tr, list):
+                    transcript_rows = parsed_tr
+                elif isinstance(parsed_tr, dict):
+                    for key in ("rows", "segments", "items"):
+                        if isinstance(parsed_tr.get(key), list):
+                            transcript_rows = parsed_tr[key]
+                            break
+                    if transcript_rows is None:
+                        raise ValueError("Transcript JSON object must contain a list under 'rows', 'segments', or 'items'")
+                else:
+                    raise ValueError("Transcript JSON must be a list or object containing a list")
+            result = growth.analyze_retention_csv(Path(args.csv), transcript_rows=transcript_rows)
+            msg = f"Analyzed {result['row_count']} retention row(s) (avg={result['avg_retention_pct']}%)"
+        elif action == "outlier":
+            result = growth.compute_outliers(Path(args.csv), min_breakout_ratio=float(args.min_ratio))
+            msg = f"Computed {len(result['outliers'])} outlier(s) across {result['account_count']} account(s)"
+        elif action == "triage":
+            raw_spec = read_safe_text_file(Path(args.spec_file), max_bytes=1 * 1024 * 1024)
+            parsed_spec = json.loads(raw_spec.lstrip("\ufeff"))
+            if not isinstance(parsed_spec, dict):
+                raise ValueError("Triage spec file must be a JSON object")
+            scores_dict = parsed_spec["scores"] if isinstance(parsed_spec.get("scores"), dict) else parsed_spec
+            result = growth.calculate_cuan_rubric(scores_dict, goal=args.goal)
+            msg = f"Triage verdict: {result['verdict']} (score={result['final_score']})"
+        else:
+            raise ValueError(f"Unknown studio growth subcommand: {action}")
+    except ValueError as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            env = CLIEnvelope(
+                ok=False,
+                status="BLOCKED_CAPTCHA",
+                error_code="BLOCKED_CAPTCHA",
+                trace_id=trace_id,
+                message=str(exc),
+                details={"growth_cmd": action},
+            )
+            _emit_envelope(env, bool(args.json), label="Studio Growth")
+            return int(ExitCode.POLICY_OR_DEAD_END)
+        raise
+
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=msg,
+        details=result,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Growth")
+    return int(ExitCode.OK)
+
+
 def cmd_studio(args: argparse.Namespace) -> None:
     trace_id = _new_trace_id()
     as_json = bool(getattr(args, "json", False))
@@ -1329,6 +1410,7 @@ def cmd_studio(args: argparse.Namespace) -> None:
         "show": _studio_show,
         "export-prompt": _studio_export_prompt,
         "research": _studio_research,
+        "growth": _studio_growth,
     }
     fn = handlers.get(sub)
     if fn is None:
@@ -1435,6 +1517,7 @@ def _build_studio_parser(subparsers: Any) -> None:
 
     p_lint = st_sub.add_parser("lint", help="Run QA-01..QA-15 lint on an existing episode")
     p_lint.add_argument("episode_id", type=str, help="Episode ID")
+    p_lint.add_argument("--strict-growth", action="store_true", help="Promote GROWTH-01..03 advisories to ERROR")
     p_lint.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_step = st_sub.add_parser("step", help="Advance episode state machine through assets, render, QA, and delivery")
@@ -1528,6 +1611,35 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_res.add_argument("--persist-memory", action="store_true", help="Store research summary in MemoryStore (14d TTL)")
     p_res.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
+    p_growth = st_sub.add_parser("growth", help="Creator growth diagnostics (hook, compliance, retention, outlier, triage)")
+    g_sub = p_growth.add_subparsers(dest="growth_cmd", required=True)
+
+    g_hook = g_sub.add_parser("hook", help="Score bilingual short-form hook anti-patterns")
+    g_hook.add_argument("--text", type=str, required=True, help="Hook text to evaluate")
+    g_hook.add_argument("--lang", choices=["id", "en"], default="id", help="Hook language")
+    g_hook.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_comp = g_sub.add_parser("compliance", help="Audit copy for policy, regulatory, shadowban, and affiliate disclosure")
+    g_comp.add_argument("--text", type=str, required=True, help="Copy text to audit")
+    g_comp.add_argument("--category", type=str, default="general", help="Category (general, skincare, health, finance, supplement, affiliate)")
+    g_comp.add_argument("--affiliate", action="store_true", help="Force affiliate disclosure check")
+    g_comp.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_ret = g_sub.add_parser("retention", help="Analyze audience retention CSV for steepest drop-offs")
+    g_ret.add_argument("--csv", type=str, required=True, help="Path to local retention CSV")
+    g_ret.add_argument("--transcript", type=str, default=None, help="Optional JSON transcript path")
+    g_ret.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_out = g_sub.add_parser("outlier", help="Compute per-account median-normalized breakout outliers")
+    g_out.add_argument("--csv", type=str, required=True, help="Path to local views CSV")
+    g_out.add_argument("--min-ratio", type=float, default=2.0, help="Minimum breakout ratio threshold")
+    g_out.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_tri = g_sub.add_parser("triage", help="Calculate deterministic weighted idea triage rubric")
+    g_tri.add_argument("--spec-file", type=str, required=True, help="JSON file containing scores dict")
+    g_tri.add_argument("--goal", choices=["make_money", "open_source", "fun"], default="make_money", help="Rubric weighting goal")
+    g_tri.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
 
 def cmd_onboard(args: argparse.Namespace) -> None:
     from core.config import load_config
@@ -1593,6 +1705,18 @@ def cmd_onboard(args: argparse.Namespace) -> None:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(0)
     except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            err_payload = {
+                "ok": False,
+                "status": "BLOCKED_CAPTCHA",
+                "error_code": "BLOCKED_CAPTCHA",
+                "error": str(exc),
+            }
+            if as_json:
+                print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+            else:
+                print(f"[BLOCKED_CAPTCHA] {exc}", file=sys.stderr)
+            sys.exit(int(ExitCode.POLICY_OR_DEAD_END))
         err_payload = {"ok": False, "error": str(exc)}
         if as_json:
             print(json.dumps(err_payload, indent=2, ensure_ascii=False))
@@ -1641,6 +1765,23 @@ def cmd_ugc(args: argparse.Namespace) -> None:
                 export_gallery=bool(getattr(args, "export_gallery", False)),
                 home_dir=eff_home,
             )
+        elif action == "testreview":
+            from studio.testreview import build_testreview_response
+
+            res = build_testreview_response(
+                cfg,
+                prompt=getattr(args, "prompt", None) or "",
+                input_path=Path(args.input) if getattr(args, "input", None) else None,
+                responses_file=Path(args.responses_file) if getattr(args, "responses_file", None) else None,
+                embeddings_file=Path(args.embeddings_file) if getattr(args, "embeddings_file", None) else None,
+                construct=str(getattr(args, "construct", "purchase_intent") or "purchase_intent"),
+                lang=str(getattr(args, "lang", "id") or "id"),
+                group_by=getattr(args, "group_by", None),
+                temperature=float(getattr(args, "temperature", 1.0)),
+                epsilon=float(getattr(args, "epsilon", 0.0)),
+                export_report=bool(getattr(args, "export_report", False)),
+                home_dir=eff_home,
+            )
         elif action == "backup":
             passphrase = _resolve_capsule_passphrase(
                 getattr(args, "passphrase_env", None),
@@ -1665,6 +1806,18 @@ def cmd_ugc(args: argparse.Namespace) -> None:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(0)
     except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            err_payload = {
+                "ok": False,
+                "status": "BLOCKED_CAPTCHA",
+                "error_code": "BLOCKED_CAPTCHA",
+                "error": str(exc),
+            }
+            if as_json:
+                print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+            else:
+                print(f"[BLOCKED_CAPTCHA] {exc}", file=sys.stderr)
+            sys.exit(int(ExitCode.POLICY_OR_DEAD_END))
         err_payload = {"ok": False, "error": str(exc)}
         if as_json:
             print(json.dumps(err_payload, indent=2, ensure_ascii=False))
@@ -1732,6 +1885,18 @@ def cmd_capsule(args: argparse.Namespace) -> None:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         sys.exit(0)
     except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            err_payload = {
+                "ok": False,
+                "status": "BLOCKED_CAPTCHA",
+                "error_code": "BLOCKED_CAPTCHA",
+                "error": str(exc),
+            }
+            if as_json:
+                print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+            else:
+                print(f"[BLOCKED_CAPTCHA] {exc}", file=sys.stderr)
+            sys.exit(int(ExitCode.POLICY_OR_DEAD_END))
         err_payload = {"ok": False, "error": str(exc)}
         if as_json:
             print(json.dumps(err_payload, indent=2, ensure_ascii=False))
@@ -1950,12 +2115,12 @@ def main() -> None:
     cap_ins.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
     cap_ins.add_argument("--json", action="store_true", help="Output JSON")
 
-    ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, adjustview, and backup")
+    ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, adjustview, testreview, and backup")
     ugc_parser.add_argument(
         "action",
         nargs="?",
         default="menu",
-        choices=["menu", "setup", "wild", "adjustview", "backup"],
+        choices=["menu", "setup", "wild", "adjustview", "testreview", "backup"],
         help="UGC hub action (default: menu)",
     )
     ugc_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
@@ -1967,6 +2132,16 @@ def main() -> None:
     ugc_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9", "1:1"], default="9:16", help="Aspect ratio for adjustview prompts")
     ugc_parser.add_argument("--views", type=str, default=None, help="Comma-separated AdjustView card IDs (e.g. AV003,AV049,AV108)")
     ugc_parser.add_argument("--export-gallery", action="store_true", help="Copy existing generated view images to ~/workspace/your_files/character_views/<slug>/")
+    ugc_parser.add_argument("--prompt", type=str, default=None, help="Concept text prompt for testreview")
+    ugc_parser.add_argument("--input", type=str, default=None, help="Concept text file path for testreview")
+    ugc_parser.add_argument("--responses-file", type=str, default=None, help="Persona responses JSON path for testreview")
+    ugc_parser.add_argument("--embeddings-file", type=str, default=None, help="SSR exact-embedding JSON path for testreview")
+    ugc_parser.add_argument("--construct", type=str, choices=["purchase_intent", "watch_intent"], default="purchase_intent", help="Testreview construct")
+    ugc_parser.add_argument("--lang", type=str, choices=["id", "en"], default="id", help="Testreview language")
+    ugc_parser.add_argument("--group-by", type=str, default=None, help="Demographic grouping key (age_band or income_tier)")
+    ugc_parser.add_argument("--temperature", type=float, default=1.0, help="SSR softmax temperature [0.05, 5.0]")
+    ugc_parser.add_argument("--epsilon", type=float, default=0.0, help="SSR tie-safe Kronecker-delta epsilon")
+    ugc_parser.add_argument("--export-report", action="store_true", help="Export testreview report JSON to ~/workspace/your_files/testreview/")
     ugc_parser.add_argument("--output", type=str, default=None, help="Destination path for backup capsule")
     ugc_parser.add_argument("--encrypt", action="store_true", help="Encrypt backup capsule with openssl PBKDF2 + HMAC")
     ugc_parser.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")

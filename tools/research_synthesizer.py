@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -126,4 +127,89 @@ def ingest_research(
         "topic": topic,
         "citation": citation_data,
         "warnings": warnings,
+    }
+
+
+def score_trend_convergence(
+    items: List[Dict[str, Any]],
+    *,
+    window_days: int = 30,
+    now_epoch: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Offline pure-Python trend convergence scorer across independent sources within window_days."""
+    if isinstance(window_days, bool) or not isinstance(window_days, int) or window_days < 0:
+        raise ValueError("window_days must be a non-negative integer")
+    if now_epoch is None:
+        now_ep = int(time.time())
+    elif isinstance(now_epoch, bool) or not isinstance(now_epoch, int):
+        raise ValueError("now_epoch must be an integer Unix timestamp")
+    else:
+        now_ep = now_epoch
+
+    accepted_count = 0
+    dropped_stale_count = 0
+    buckets: Dict[str, Dict[str, Any]] = {}
+
+    for item in items:
+        if not isinstance(item, dict):
+            dropped_stale_count += 1
+            continue
+        raw_ts = item.get("timestamp_epoch", item.get("published_epoch", item.get("timestamp")))
+        if isinstance(raw_ts, bool) or not isinstance(raw_ts, (int, float)):
+            dropped_stale_count += 1
+            continue
+        item_ep = int(raw_ts)
+        age_days = (now_ep - item_ep) // 86400
+        if age_days < 0 or age_days > window_days:
+            dropped_stale_count += 1
+            continue
+
+        accepted_count += 1
+        raw_topic = str(item.get("topic") or "").strip().lower()
+        if not raw_topic:
+            raw_title = str(item.get("title") or "").strip().lower()
+            tokens = re.findall(r"[a-z0-9]+", raw_title)
+            raw_topic = " ".join(tokens[:4]) if tokens else "untitled"
+        norm_topic = " ".join(raw_topic.split())
+
+        raw_source = str(item.get("source") or item.get("domain") or "unknown").strip().lower()
+        if not raw_source:
+            raw_source = "unknown"
+
+        bucket = buckets.setdefault(
+            norm_topic,
+            {"topic": norm_topic, "sources": set(), "item_count": 0, "newest_age_days": age_days},
+        )
+        bucket["sources"].add(raw_source)
+        bucket["item_count"] += 1
+        if age_days < bucket["newest_age_days"]:
+            bucket["newest_age_days"] = age_days
+
+    topics: List[Dict[str, Any]] = []
+    for bucket in buckets.values():
+        unique_sources = len(bucket["sources"])
+        convergence_multiplier = 1.0 + 0.5 * (unique_sources - 1) if unique_sources >= 2 else 1.0
+        base_score = float(bucket["item_count"])
+        topics.append(
+            {
+                "topic": bucket["topic"],
+                "item_count": bucket["item_count"],
+                "unique_sources": unique_sources,
+                "sources": sorted(bucket["sources"]),
+                "newest_age_days": bucket["newest_age_days"],
+                "converged": unique_sources >= 2,
+                "convergence_multiplier": round(convergence_multiplier, 2),
+                "convergence_score": round(base_score * convergence_multiplier, 2),
+            }
+        )
+
+    topics.sort(key=lambda t: (t["convergence_score"], t["unique_sources"], -t["newest_age_days"]), reverse=True)
+
+    return {
+        "window_days": window_days,
+        "now_epoch": now_ep,
+        "accepted_count": accepted_count,
+        "dropped_stale_count": dropped_stale_count,
+        "topics": topics,
+        "source_mode": "offline_local",
     }
