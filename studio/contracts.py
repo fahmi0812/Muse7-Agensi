@@ -416,3 +416,45 @@ class CLIEnvelope:
             message=str(data.get("message", "")),
             details=dict(data.get("details") or {}),
         )
+
+
+OVERLAY_STYLE_PROFILES: Dict[str, Dict[str, Any]] = {
+    "frameless": {
+        "mode": "frameless",
+        "border_px": 0,
+        "outline_px": 1,
+        "outline_hex": "#000000",
+        "outline_alpha": 0.60,
+        "shadow_px": 2,
+        "blur_px": 1.5,
+        "bg_alpha_max": 0.38,
+        "show_grid": False,
+        "fade_ms": 250,
+        "pill_for_micro_badge": True,
+    },
+    "hud_panel": {
+        "mode": "hud_panel",
+        "border_px": 2,
+        "outline_px": 2,
+        "outline_hex": "#000000",
+        "outline_alpha": 0.85,
+        "shadow_px": 1,
+        "blur_px": 0.0,
+        "bg_alpha_max": 0.85,
+        "show_grid": True,
+        "fade_ms": 150,
+        "pill_for_micro_badge": False,
+    },
+}
+
+_HUD_PRESETS: Tuple[str, ...] = ("cyber-forensics", "retro-console", "paper-comic")
+_HUD_MOOD_KEYWORDS: Tuple[str, ...] = ("hud", "cyber", "forensic", "retro", "comic")
+
+
+def resolve_overlay_profile(preset_id: str = "", mood: str = "") -> Dict[str, Any]:
+    """Resolve a shallow copy of the overlay style profile for a preset ID and/or mood."""
+    pid = str(preset_id or "").strip().lower()
+    mood_low = str(mood or "").strip().lower()
+    if pid in _HUD_PRESETS or any(kw in mood_low for kw in _HUD_MOOD_KEYWORDS):
+        return dict(OVERLAY_STYLE_PROFILES["hud_panel"])
+    return dict(OVERLAY_STYLE_PROFILES["frameless"])

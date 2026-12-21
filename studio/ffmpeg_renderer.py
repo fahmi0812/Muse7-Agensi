@@ -10,6 +10,7 @@ import re
 import subprocess
 import time
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -19,7 +20,14 @@ from core.resource_reaper import ResourceReaper
 from core.taint_guard import TaintGuard
 from core.wave_coordinator import WaveCoordinator
 from registry.capability_registry import CapabilityRegistry, probe_ffmpeg_capabilities
-from studio.contracts import AssetMode, CameraSpec, EpisodeState, ExitCode, MediaQAReport
+from studio.contracts import (
+    AssetMode,
+    CameraSpec,
+    EpisodeState,
+    ExitCode,
+    MediaQAReport,
+    resolve_overlay_profile,
+)
 from studio.delivery import deliver_episode
 from studio.episodes import (
     clear_scene_renders,
@@ -30,12 +38,133 @@ from studio.episodes import (
     resolve_safe_path,
     save_episode,
 )
-from studio.linter import lint_episode
+from studio.linter import EN_STOPWORDS, ID_STOPWORDS, lint_episode
 from studio.presets import load_camera_grammar, load_color_grade, load_preset
 from studio.prompt_compiler import compile_host_syscall_batch
 from tools.media_qa import assert_safe_media_path, verify_rendered_video
 
 _CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_DEFAULT_EDITORIAL_FONTS: Tuple[str, ...] = (
+    "Plus Jakarta Sans",
+    "Inter",
+    "Montserrat",
+    "Noto Sans",
+    "Liberation Sans",
+    "DejaVu Sans",
+)
+_CONTENT_WORD_RE = re.compile(r"[a-z0-9]+", re.IGNORECASE)
+_DISCLOSURE_SAFETY_RE = re.compile(
+    r"(?:simulasi\s+ai|demo\s+ai|konten\s+ai|ai-generated|dibuat\s+dengan\s+ai|"
+    r"hasil\s+dapat\s+berbeda|tergantung|ilustrasi|\bbpom\b)",
+    re.IGNORECASE,
+)
+_STOPWORDS_ALL = ID_STOPWORDS | EN_STOPWORDS
+
+
+@lru_cache(maxsize=8)
+def resolve_editorial_font(
+    preferred: Optional[Tuple[str, ...]] = None,
+    fallback_path: str = "",
+) -> Tuple[str, str]:
+    """Pure-Python font discovery scanning .ttf/.otf files without subprocess calls."""
+    families = preferred if preferred else _DEFAULT_EDITORIAL_FONTS
+    roots = [Path("/usr/share/fonts"), Path(os.path.expanduser("~/.local/share/fonts"))]
+    font_files: List[Tuple[str, Path]] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for fn in filenames:
+                low = fn.lower()
+                if not (low.endswith(".ttf") or low.endswith(".otf")):
+                    continue
+                p = Path(dirpath) / fn
+                norm_stem = re.sub(r"[^a-z0-9]+", "", p.stem.lower())
+                font_files.append((norm_stem, p))
+
+    def _weight_rank(stem: str) -> Tuple[int, int]:
+        is_italic = 1 if ("italic" in stem or "oblique" in stem) else 0
+        if "regular" in stem:
+            return (is_italic, 0)
+        if "medium" in stem:
+            return (is_italic, 1)
+        if "bold" in stem and "semibold" not in stem and "extrabold" not in stem:
+            return (is_italic, 2)
+        if "mono" in stem or "condensed" in stem or "narrow" in stem:
+            return (is_italic, 4)
+        return (is_italic, 3)
+
+    for family in families:
+        norm_fam = re.sub(r"[^a-z0-9]+", "", family.lower())
+        if not norm_fam:
+            continue
+        matches = [(stem, p) for stem, p in font_files if norm_fam in stem]
+        if matches:
+            matches.sort(key=lambda item: (_weight_rank(item[0]), len(item[0]), str(item[1])))
+            return (family, str(matches[0][1]))
+
+    return ("DejaVu Sans", fallback_path)
+
+
+def _hex_to_ass_color(hex_str: str, opacity: float = 1.0, fallback: str = "#FFFFFF") -> str:
+    """Convert #RRGGBB (or #RGB) + opacity [0..1] into ASS &HAABBGGRR with inverted alpha."""
+    raw = str(hex_str or "").strip().lstrip("#")
+    if len(raw) == 3 and all(c in "0123456789abcdefABCDEF" for c in raw):
+        raw = "".join(c * 2 for c in raw)
+    if len(raw) != 6 or not all(c in "0123456789abcdefABCDEF" for c in raw):
+        fb = str(fallback or "#FFFFFF").strip().lstrip("#")
+        if len(fb) == 3 and all(c in "0123456789abcdefABCDEF" for c in fb):
+            fb = "".join(c * 2 for c in fb)
+        raw = fb if len(fb) == 6 else "FFFFFF"
+    op = max(0.0, min(1.0, float(opacity)))
+    aa = int(round((1.0 - op) * 255.0))
+    rr = int(raw[0:2], 16)
+    gg = int(raw[2:4], 16)
+    bb = int(raw[4:6], 16)
+    return f"&H{aa:02X}{bb:02X}{gg:02X}{rr:02X}"
+
+
+def _content_tokens(text: str) -> set:
+    return {
+        tok
+        for tok in _CONTENT_WORD_RE.findall(str(text or "").lower())
+        if len(tok) >= 2 and tok not in _STOPWORDS_ALL
+    }
+
+
+def _filter_scene_captions(
+    scene: Dict[str, Any],
+    chunks: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Suppress duplicate or card-role captions transiently without ever dropping safety disclosures."""
+    if not chunks:
+        return []
+    card_role = str(scene.get("card_role") or "").strip().lower()
+    explicit_suppress = scene.get("suppress_captions") is True or card_role in (
+        "product_card",
+        "end_card",
+        "info_panel",
+    )
+    card_text = f"{scene.get('card_headline') or ''} {scene.get('card_subtext') or ''}".strip()
+    card_toks = _content_tokens(card_text)
+
+    kept: List[Dict[str, Any]] = []
+    for ch in chunks:
+        raw_txt = str(ch.get("text") or "").strip()
+        if not raw_txt:
+            continue
+        if _DISCLOSURE_SAFETY_RE.search(raw_txt):
+            kept.append(ch)
+            continue
+        if explicit_suppress:
+            continue
+        sub_toks = _content_tokens(raw_txt)
+        if len(sub_toks) >= 2 and card_toks:
+            overlap = len(sub_toks & card_toks) / float(len(sub_toks))
+            if overlap >= 0.70:
+                continue
+        kept.append(ch)
+    return kept
 
 
 class RenderLockBusyError(RuntimeError):
@@ -468,6 +597,7 @@ def build_scene_ass(
     height: int,
     caption_style: Dict[str, Any],
     out_path: Path,
+    overlay_profile: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """Write a safe-zone ASS subtitle file for one scene with escaped override braces."""
     is_portrait = height > width
@@ -475,7 +605,36 @@ def build_scene_ass(
     margin_l = int(width * (0.08 if is_portrait else 0.10))
     margin_r = int(width * (0.15 if is_portrait else 0.10))
     font_size = max(24, int(height * float(caption_style.get("font_scale", 0.038))))
-    outline_px = int(caption_style.get("outline_px", 4))
+
+    if overlay_profile is None:
+        font_name = "DejaVu Sans"
+        primary_col = "&H00FFFFFF"
+        secondary_col = "&H00FFFFFF"
+        outline_col = "&H00000000"
+        back_col = "&H64000000"
+        outline_px = int(caption_style.get("outline_px", 4))
+        shadow_px = 0
+        blur_px = 0.0
+        prof_fade_ms = 0
+    else:
+        font_name, _font_path = resolve_editorial_font()
+        primary_hex = str(caption_style.get("primary_hex") or "#FFF9F5")
+        highlight_hex = str(caption_style.get("highlight_hex") or "#EFE4DC")
+        outline_hex = str(overlay_profile.get("outline_hex") or caption_style.get("outline_hex") or "#000000")
+        outline_alpha = float(
+            overlay_profile.get("outline_alpha", 0.60 if overlay_profile.get("mode") == "frameless" else 0.85)
+        )
+        bg_alpha = float(
+            overlay_profile.get("bg_alpha_max", 0.38 if overlay_profile.get("mode") == "frameless" else 0.85)
+        )
+        primary_col = _hex_to_ass_color(primary_hex, 1.0, "#FFF9F5")
+        secondary_col = _hex_to_ass_color(highlight_hex, 1.0, "#EFE4DC")
+        outline_col = _hex_to_ass_color(outline_hex, outline_alpha, "#000000")
+        back_col = _hex_to_ass_color("#000000", bg_alpha, "#000000")
+        outline_px = int(overlay_profile.get("outline_px", caption_style.get("outline_px", 1)))
+        shadow_px = int(overlay_profile.get("shadow_px", 2 if overlay_profile.get("mode") == "frameless" else 1))
+        blur_px = float(overlay_profile.get("blur_px", 0.0))
+        prof_fade_ms = int(overlay_profile.get("fade_ms", 250))
 
     lines: List[str] = [
         "[Script Info]",
@@ -489,8 +648,8 @@ def build_scene_ass(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
-        f"1,0,0,0,100,100,0,0,1,{outline_px},0,2,{margin_l},{margin_r},{margin_v},1",
+        f"Style: Default,{font_name},{font_size},{primary_col},{secondary_col},{outline_col},{back_col},"
+        f"1,0,0,0,100,100,0,0,1,{outline_px},{shadow_px},2,{margin_l},{margin_r},{margin_v},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -502,9 +661,23 @@ def build_scene_ass(
         raw_txt = str(chunk.get("text") or "").strip()
         if not raw_txt:
             continue
-        st = _format_ass_time(float(chunk.get("start_sec", 0.0)))
-        en = _format_ass_time(float(chunk.get("end_sec", 0.5)))
-        lines.append(f"Dialogue: 0,{st},{en},Default,,0,0,0,,{escape_ass_text(raw_txt)}")
+        t0 = float(chunk.get("start_sec", 0.0))
+        t1 = float(chunk.get("end_sec", 0.5))
+        dur = max(0.0, t1 - t0)
+        st = _format_ass_time(t0)
+        en = _format_ass_time(t1)
+        prefix = ""
+        if overlay_profile is not None:
+            tags: List[str] = []
+            if blur_px > 0.0:
+                tags.append(f"\\blur{blur_px:g}")
+            if dur >= 0.05 and prof_fade_ms > 0:
+                fade_ms = min(prof_fade_ms, int(dur * 350.0))
+                if fade_ms > 0:
+                    tags.append(f"\\fad({fade_ms},{fade_ms})")
+            if tags:
+                prefix = "{" + "".join(tags) + "}"
+        lines.append(f"Dialogue: 0,{st},{en},Default,,0,0,0,,{prefix}{escape_ass_text(raw_txt)}")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -579,8 +752,9 @@ def _render_card_pil(
     card_w: int,
     card_h: int,
     out_path: Path,
+    overlay_profile: Optional[Dict[str, Any]] = None,
 ) -> Optional[Path]:
-    """Optional lazy-PIL editorial card generator with immediate memory cleanup."""
+    """Optional lazy-PIL editorial card generator with tight-fit height and immediate memory cleanup."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -591,42 +765,112 @@ def _render_card_pil(
     fg = str(pal.get("fg") or "#F8FAFC")
     accent = str(pal.get("accent") or "#38BDF8")
     muted = str(pal.get("muted") or "#94A3B8")
+    is_frameless = overlay_profile is not None and overlay_profile.get("mode") == "frameless"
+    show_grid = (
+        bool(overlay_profile.get("show_grid", False))
+        if overlay_profile is not None
+        else (str(style_data.get("card_layout") or "forensic_grid") == "forensic_grid")
+    )
+    bg_alpha = float(overlay_profile.get("bg_alpha_max", 0.38)) if is_frameless else 1.0
+
+    def _hex_rgb(col: str, fb: Tuple[int, int, int]) -> Tuple[int, int, int]:
+        c = str(col or "").strip().lstrip("#")
+        if len(c) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in c):
+            return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16))
+        return fb
 
     img = None
+    base_rgba = None
+    overlay_rgba = None
+    merged_rgba = None
+    composited = None
     try:
         img = Image.new("RGB", (card_w, card_h), bg)
         draw = ImageDraw.Draw(img)
-        step = max(48, card_w // 12)
-        for gx in range(0, card_w, step):
-            draw.line([(gx, 0), (gx, card_h)], fill=muted, width=1)
-        for gy in range(0, card_h, step):
-            draw.line([(0, gy), (card_w, gy)], fill=muted, width=1)
+        if show_grid:
+            step = max(48, card_w // 12)
+            for gx in range(0, card_w, step):
+                draw.line([(gx, 0), (gx, card_h)], fill=muted, width=1)
+            for gy in range(0, card_h, step):
+                draw.line([(0, gy), (card_w, gy)], fill=muted, width=1)
 
-        pad_x = int(card_w * 0.08)
-        pad_y = int(card_h * 0.18)
-        panel_w = int(card_w * 0.84)
-        panel_h = int(card_h * 0.44)
-        draw.rectangle([pad_x, pad_y, pad_x + panel_w, pad_y + panel_h], fill=bg, outline=accent, width=4)
-        draw.rectangle([pad_x, pad_y, pad_x + panel_w, pad_y + 14], fill=accent)
-
-        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        _, discovered_font = resolve_editorial_font(
+            fallback_path="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        )
+        font_path = discovered_font if (discovered_font and Path(discovered_font).is_file()) else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        head_fs = max(28, int(card_h * 0.045))
+        sub_fs = max(20, int(card_h * 0.028))
         if Path(font_path).is_file():
-            f_head = ImageFont.truetype(font_path, max(28, int(card_h * 0.045)))
-            f_sub = ImageFont.truetype(font_path, max(20, int(card_h * 0.028)))
+            f_head = ImageFont.truetype(font_path, head_fs)
+            f_sub = ImageFont.truetype(font_path, sub_fs)
         else:
             f_head = f_sub = ImageFont.load_default()
 
         headline = _wrap_text(str(scene.get("card_headline") or scene.get("scene_id") or ""), 22)
         subtext = _wrap_text(str(scene.get("card_subtext") or ""), 32)
-        draw.multiline_text((pad_x + 32, pad_y + 42), headline, font=f_head, fill=fg)
-        draw.multiline_text((pad_x + 32, pad_y + int(panel_h * 0.55)), subtext, font=f_sub, fill=muted)
 
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        img.save(out_path, format="PNG")
+        pad_x = int(card_w * 0.08)
+        pad_y = int(card_h * 0.18)
+        panel_w = int(card_w * 0.84)
+        top_pad = max(32, int(head_fs * 0.75))
+        bottom_pad = max(28, int(sub_fs * 0.90))
+        gap_between = max(14, int(head_fs * 0.40)) if subtext else 0
+
+        head_bbox = draw.multiline_textbbox((0, 0), headline, font=f_head) if headline else (0, 0, 0, 0)
+        head_h = max(0, head_bbox[3] - head_bbox[1])
+        sub_bbox = draw.multiline_textbbox((0, 0), subtext, font=f_sub) if subtext else (0, 0, 0, 0)
+        sub_h = max(0, sub_bbox[3] - sub_bbox[1])
+        panel_h = min(int(card_h * 0.62), top_pad + head_h + gap_between + sub_h + bottom_pad)
+
+        if is_frameless:
+            base_rgba = img.convert("RGBA")
+            overlay_rgba = Image.new("RGBA", (card_w, card_h), (0, 0, 0, 0))
+            ov_draw = ImageDraw.Draw(overlay_rgba)
+            r, g, b = _hex_rgb(bg, (11, 16, 32))
+            fill_alpha = max(20, min(255, int(round(bg_alpha * 255.0))))
+            shadow_off = int(overlay_profile.get("shadow_px", 2)) + 4
+            radius = max(12, int(card_w * 0.02))
+            if hasattr(ov_draw, "rounded_rectangle"):
+                ov_draw.rounded_rectangle(
+                    [pad_x + shadow_off, pad_y + shadow_off, pad_x + panel_w + shadow_off, pad_y + panel_h + shadow_off],
+                    radius=radius,
+                    fill=(0, 0, 0, max(16, fill_alpha // 2)),
+                )
+                ov_draw.rounded_rectangle(
+                    [pad_x, pad_y, pad_x + panel_w, pad_y + panel_h],
+                    radius=radius,
+                    fill=(r, g, b, fill_alpha),
+                )
+            else:
+                ov_draw.rectangle([pad_x, pad_y, pad_x + panel_w, pad_y + panel_h], fill=(r, g, b, fill_alpha))
+            merged_rgba = Image.alpha_composite(base_rgba, overlay_rgba)
+            composited = merged_rgba.convert("RGB")
+            draw_out = ImageDraw.Draw(composited)
+            if headline:
+                draw_out.multiline_text((pad_x + 32, pad_y + top_pad), headline, font=f_head, fill=fg)
+            if subtext:
+                draw_out.multiline_text(
+                    (pad_x + 32, pad_y + top_pad + head_h + gap_between), subtext, font=f_sub, fill=muted
+                )
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            composited.save(out_path, format="PNG")
+        else:
+            border_w = int(overlay_profile.get("border_px", 4)) if overlay_profile is not None else 4
+            draw.rectangle([pad_x, pad_y, pad_x + panel_w, pad_y + panel_h], fill=bg, outline=accent, width=border_w)
+            draw.rectangle([pad_x, pad_y, pad_x + panel_w, pad_y + 14], fill=accent)
+            if headline:
+                draw.multiline_text((pad_x + 32, pad_y + top_pad), headline, font=f_head, fill=fg)
+            if subtext:
+                draw.multiline_text(
+                    (pad_x + 32, pad_y + top_pad + head_h + gap_between), subtext, font=f_sub, fill=muted
+                )
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            img.save(out_path, format="PNG")
     finally:
-        if img is not None:
-            img.close()
-            del img
+        for obj in (composited, merged_rgba, overlay_rgba, base_rgba, img):
+            if obj is not None:
+                obj.close()
+        del composited, merged_rgba, overlay_rgba, base_rgba, img
         gc.collect()
     return out_path
 
@@ -646,8 +890,9 @@ def _render_card_ffmpeg(
     ep_dir: Path,
     out_path: Path,
     caps: Dict[str, Any],
+    overlay_profile: Optional[Dict[str, Any]] = None,
 ) -> Path:
-    """Pure-FFmpeg lavfi editorial card generator with high contrast under zoompan."""
+    """Pure-FFmpeg lavfi editorial card generator with tight-fit height and high contrast under zoompan."""
     pal = style_data.get("palette_hex") or {}
     bg_col = _hex_to_ffmpeg(pal.get("bg", "#0B1020"), "#0B1020")
     fg_col = _hex_to_ffmpeg(pal.get("fg", "#F8FAFC"), "#F8FAFC")
@@ -656,49 +901,73 @@ def _render_card_ffmpeg(
 
     sid = str(scene.get("scene_id") or "S01")
     layout = str(style_data.get("card_layout") or "forensic_grid")
+    is_frameless = overlay_profile is not None and overlay_profile.get("mode") == "frameless"
+    show_grid = (
+        bool(overlay_profile.get("show_grid", False))
+        if overlay_profile is not None
+        else (layout == "forensic_grid")
+    )
+    bg_alpha = float(overlay_profile.get("bg_alpha_max", 0.38)) if is_frameless else 0.18
+
+    head_wrapped = _wrap_text(str(scene.get("card_headline") or sid), 22)
+    sub_wrapped = _wrap_text(str(scene.get("card_subtext") or ""), 32)
+    head_lines = [ln for ln in head_wrapped.split("\n") if ln.strip()] or [sid]
+    sub_lines = [ln for ln in sub_wrapped.split("\n") if ln.strip()]
+
+    head_fs = max(28, int(card_h * 0.044))
+    sub_fs = max(20, int(card_h * 0.026))
+    top_pad = max(36, int(head_fs * 0.85))
+    bottom_pad = max(30, int(sub_fs * 1.1))
+    head_block_h = len(head_lines) * int(head_fs * 1.25)
+    sub_block_h = len(sub_lines) * int(sub_fs * 1.30)
+    gap_between = max(16, int(head_fs * 0.45)) if sub_lines else 0
 
     px = int(card_w * 0.08)
     py = int(card_h * 0.18)
     pw = int(card_w * 0.84)
-    ph = int(card_h * 0.44)
+    ph = min(int(card_h * 0.62), top_pad + head_block_h + gap_between + sub_block_h + bottom_pad)
 
     filters: List[str] = []
-    if layout == "forensic_grid":
+    if show_grid:
         for frac in (0.25, 0.50, 0.75):
             filters.append(f"drawbox=x=0:y={int(card_h * frac)}:w={card_w}:h=2:color={muted_col}@0.28:t=fill")
             filters.append(f"drawbox=x={int(card_w * frac)}:y=0:w=2:h={card_h}:color={muted_col}@0.28:t=fill")
-    elif layout == "split_stat":
+    elif not is_frameless and layout == "split_stat":
         filters.append(f"drawbox=x={px}:y={py + ph // 2}:w={pw}:h=4:color={accent_col}@0.80:t=fill")
-    else:
+    elif not is_frameless:
         filters.append(f"drawbox=x={px}:y={py - 18}:w={pw}:h=6:color={accent_col}@0.85:t=fill")
         filters.append(f"drawbox=x={px}:y={py + ph + 12}:w={pw}:h=6:color={accent_col}@0.85:t=fill")
 
-    filters.extend(
-        [
-            f"drawbox=x={px}:y={py}:w={pw}:h={ph}:color={muted_col}@0.18:t=fill",
-            f"drawbox=x={px}:y={py}:w={pw}:h={ph}:color={accent_col}@0.85:t=4",
-            f"drawbox=x={px}:y={py}:w={pw}:h=18:color={accent_col}:t=fill",
-            f"drawbox=x={px + 28}:y={py + 36}:w={max(60, int(pw * 0.18))}:h=12:color={accent_col}:t=fill",
-        ]
-    )
+    if is_frameless:
+        filters.append(f"drawbox=x={px}:y={py}:w={pw}:h={ph}:color={muted_col}@{bg_alpha:.2f}:t=fill")
+    else:
+        border_px = int(overlay_profile.get("border_px", 4)) if overlay_profile is not None else 4
+        filters.extend(
+            [
+                f"drawbox=x={px}:y={py}:w={pw}:h={ph}:color={muted_col}@0.18:t=fill",
+                f"drawbox=x={px}:y={py}:w={pw}:h={ph}:color={accent_col}@0.85:t={max(1, border_px)}",
+                f"drawbox=x={px}:y={py}:w={pw}:h=18:color={accent_col}:t=fill",
+                f"drawbox=x={px + 28}:y={py + 36}:w={max(60, int(pw * 0.18))}:h=12:color={accent_col}:t=fill",
+            ]
+        )
 
     if caps.get("drawtext"):
         font_opt = f"fontfile={caps['dejavu_sans_bold_path']}:" if caps.get("dejavu_sans_bold") else ""
-        head_txt = _CTRL_CHARS_RE.sub(" ", _wrap_text(str(scene.get("card_headline") or sid), 22)).strip() or sid
-        sub_txt = _CTRL_CHARS_RE.sub(" ", _wrap_text(str(scene.get("card_subtext") or ""), 32)).strip()
+        head_txt = _CTRL_CHARS_RE.sub(" ", head_wrapped).strip() or sid
+        sub_txt = _CTRL_CHARS_RE.sub(" ", sub_wrapped).strip()
         head_file = resolve_safe_path(ep_dir, f"assets/card_{sid}_head.txt")
         head_file.parent.mkdir(parents=True, exist_ok=True)
         head_file.write_text(head_txt, encoding="utf-8")
         filters.append(
             f"drawtext={font_opt}textfile='{_escape_ffmpeg_filter_path(head_file)}':"
-            f"x={px + 32}:y={py + 68}:fontsize={max(28, int(card_h * 0.044))}:fontcolor={fg_col}"
+            f"x={px + 32}:y={py + top_pad}:fontsize={head_fs}:fontcolor={fg_col}"
         )
         if sub_txt:
             sub_file = resolve_safe_path(ep_dir, f"assets/card_{sid}_sub.txt")
             sub_file.write_text(sub_txt, encoding="utf-8")
             filters.append(
                 f"drawtext={font_opt}textfile='{_escape_ffmpeg_filter_path(sub_file)}':"
-                f"x={px + 32}:y={py + int(ph * 0.56)}:fontsize={max(20, int(card_h * 0.026))}:fontcolor={muted_col}"
+                f"x={px + 32}:y={py + top_pad + head_block_h + gap_between}:fontsize={sub_fs}:fontcolor={muted_col}"
             )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -775,6 +1044,10 @@ def render_scene_microclip(
     style_data = load_preset(str(episode["style_preset"]), assets_dir=assets_dir, expected_kind="style")
     grade = load_color_grade(str(style_data.get("color_grade_id") or "cyber_cool"), assets_dir=assets_dir)
     caption_style = dict(style_data.get("caption_style") or {})
+    overlay_profile = resolve_overlay_profile(
+        str(episode.get("style_preset") or ""),
+        str(style_data.get("mood") or episode.get("visual_mood") or ""),
+    )
 
     super_w = (int(width * 1.28) // 2) * 2
     super_h = (int(height * 1.28) // 2) * 2
@@ -794,9 +1067,11 @@ def render_scene_microclip(
             raise FileNotFoundError(f"Staged host_image missing or invalid for {sid}: {visual_path}")
     else:
         card_png = resolve_safe_path(ep_dir, f"assets/card_{sid}.png")
-        pil_card = _render_card_pil(scene, style_data, super_w, super_h, card_png)
+        pil_card = _render_card_pil(
+            scene, style_data, super_w, super_h, card_png, overlay_profile=overlay_profile
+        )
         visual_path = pil_card if pil_card is not None else _render_card_ffmpeg(
-            scene, style_data, super_w, super_h, ep_dir, card_png, caps
+            scene, style_data, super_w, super_h, ep_dir, card_png, caps, overlay_profile=overlay_profile
         )
 
     frames = int(scene.get("target_frames") or max(fps, round(float(scene.get("duration_sec") or 3.0) * fps)))
@@ -822,14 +1097,19 @@ def render_scene_microclip(
         f"brightness={grade['brightness']}:gamma={grade['gamma']}"
     )
 
-    chunks = [c for c in (scene.get("captions") or []) if isinstance(c, dict) and str(c.get("text") or "").strip()]
+    raw_chunks = [c for c in (scene.get("captions") or []) if isinstance(c, dict) and str(c.get("text") or "").strip()]
+    chunks = _filter_scene_captions(scene, raw_chunks)
     extra_inputs: List[str] = []
     use_filter_complex = False
     vf_or_fc = ""
 
     if caption_tier == "ass" and chunks:
         ass_path = resolve_safe_path(ep_dir, f"captions/{sid}.ass")
-        build_scene_ass(scene, width, height, caption_style, ass_path)
+        scene_for_ass = dict(scene)
+        scene_for_ass["captions"] = chunks
+        build_scene_ass(
+            scene_for_ass, width, height, caption_style, ass_path, overlay_profile=overlay_profile
+        )
         vf_or_fc = (
             f"{base_vf},ass=filename='{_escape_ffmpeg_filter_path(ass_path)}',"
             f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
@@ -838,6 +1118,7 @@ def render_scene_microclip(
         font_opt = f"fontfile={caps['dejavu_sans_bold_path']}:" if caps.get("dejavu_sans_bold") else ""
         y_frac = 0.66 if height > width else 0.80
         f_size = max(24, int(height * float(caption_style.get("font_scale", 0.038))))
+        fade_s = float(overlay_profile.get("fade_ms", 250)) / 1000.0
         dt_filters: List[str] = []
         for k, ch in enumerate(chunks):
             txt_clean = _CTRL_CHARS_RE.sub(" ", str(ch.get("text") or "")).strip()
@@ -846,10 +1127,21 @@ def render_scene_microclip(
             txt_file.write_text(txt_clean, encoding="utf-8")
             t0 = float(ch.get("start_sec", 0.0))
             t1 = float(ch.get("end_sec", 0.5))
+            dur = max(0.0, t1 - t0)
+            alpha_opt = ""
+            if dur >= 0.05 and fade_s > 0.0:
+                f_val = min(fade_s, dur * 0.35)
+                if f_val > 0.0:
+                    alpha_opt = (
+                        f":alpha='if(lt(t\\,{t0:.3f})\\,0\\,"
+                        f"if(lt(t\\,{t0 + f_val:.3f})\\,(t-{t0:.3f})/{f_val:.3f}\\,"
+                        f"if(gt(t\\,{t1 - f_val:.3f})\\,({t1:.3f}-t)/{f_val:.3f}\\,1)))'"
+                    )
             dt_filters.append(
                 f"drawtext={font_opt}textfile='{_escape_ffmpeg_filter_path(txt_file)}':"
                 f"x=(w-text_w)/2:y=h*{y_frac}:fontsize={f_size}:fontcolor=white:"
-                f"borderw=4:bordercolor=black:enable='between(t,{t0:.3f},{t1:.3f})'"
+                f"borderw={int(overlay_profile.get('outline_px', 1))}:bordercolor=black"
+                f"{alpha_opt}:enable='between(t,{t0:.3f},{t1:.3f})'"
             )
         vf_or_fc = f"{base_vf},{','.join(dt_filters)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
     elif caption_tier == "pil" and chunks:

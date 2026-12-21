@@ -185,12 +185,28 @@ def deliver_episode(
     studio_dir: Optional[Path] = None,
     db_path: Optional[Path] = None,
     cfg: Optional[Muse7Config] = None,
+    qc_manifest_path: Optional[Path] = None,
+    confirm_manual_visual: bool = False,
 ) -> Dict[str, Any]:
     """Atomically stage verified deliverables to dest_dir/<id>/, attest via FactGate, and prune scene clips."""
     resolved_cfg = cfg or load_config()
     eff_studio_dir = Path(studio_dir) if studio_dir is not None else resolved_cfg.studio_dir
     eff_db_path = Path(db_path) if db_path is not None else resolved_cfg.db_path
     eff_dest_root = Path(dest_dir) if dest_dir is not None else resolved_cfg.your_files_dir
+
+    if qc_manifest_path is not None:
+        from studio.ugc_qc import evaluate_ugc_qc
+
+        qc_res = evaluate_ugc_qc(
+            Path(qc_manifest_path),
+            confirm_manual_visual=confirm_manual_visual,
+            assets_dir=resolved_cfg.assets_dir,
+        )
+        if qc_res.get("qc_status") != "READY_TO_POST":
+            reasons = "; ".join(qc_res.get("repair_actions") or [])[:300]
+            raise RuntimeError(
+                f"UGC_QC_BLOCKED:{qc_res.get('qc_status')}: {reasons or 'QC gate failed'}"
+            )
 
     episode = load_episode(episode_id, studio_dir=eff_studio_dir)
     state = episode.get("agency_state")

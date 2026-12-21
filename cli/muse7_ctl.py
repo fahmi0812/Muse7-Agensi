@@ -1051,9 +1051,12 @@ def _studio_verify_media(args: argparse.Namespace, trace_id: str) -> int:
 def _studio_deliver(args: argparse.Namespace, trace_id: str) -> int:
     from studio.delivery import deliver_episode
 
+    qc_manifest = Path(args.qc_manifest) if getattr(args, "qc_manifest", None) else None
     deliv = deliver_episode(
         args.episode_id,
         dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+        qc_manifest_path=qc_manifest,
+        confirm_manual_visual=bool(getattr(args, "confirm_manual_visual", False)),
     )
     env = CLIEnvelope(
         ok=True,
@@ -1065,6 +1068,36 @@ def _studio_deliver(args: argparse.Namespace, trace_id: str) -> int:
     )
     _emit_envelope(env, bool(args.json), label="Studio Deliver")
     return int(ExitCode.OK)
+
+
+def _studio_qc(args: argparse.Namespace, trace_id: str) -> int:
+    from studio.ugc_qc import evaluate_ugc_qc
+
+    res = evaluate_ugc_qc(
+        Path(args.manifest),
+        ass_path=Path(args.ass) if getattr(args, "ass", None) else None,
+        srt_path=Path(args.srt) if getattr(args, "srt", None) else None,
+        caption_text=getattr(args, "caption", None),
+        ocr_frames_dir=Path(args.ocr_frames_dir) if getattr(args, "ocr_frames_dir", None) else None,
+        platform_override=getattr(args, "platform", None),
+        confirm_manual_visual=bool(getattr(args, "confirm_manual_visual", False)),
+        output_path=Path(args.output) if getattr(args, "output", None) else None,
+    )
+    ready = res.get("qc_status") == "READY_TO_POST"
+    env = CLIEnvelope(
+        ok=ready,
+        status=str(res.get("qc_status") or "REPAIR_REQUIRED"),
+        error_code=None if ready else str(res.get("qc_status") or "UGC_QC_FAILED"),
+        trace_id=trace_id,
+        message=(
+            f"UGC QC status={res['qc_status']} "
+            f"(BLOCKER={res['summary_counts']['BLOCKER']}, MAJOR={res['summary_counts']['MAJOR']}, "
+            f"ocr={res['ocr_status']})"
+        ),
+        details=res,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio UGC QC")
+    return int(ExitCode.OK) if ready else int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
 
 
 def _studio_clip(args: argparse.Namespace, trace_id: str) -> int:
@@ -1404,6 +1437,7 @@ def cmd_studio(args: argparse.Namespace) -> None:
         "step": _studio_step,
         "render": _studio_render,
         "verify-media": _studio_verify_media,
+        "qc": _studio_qc,
         "deliver": _studio_deliver,
         "clip": _studio_clip,
         "list": _studio_list,
@@ -1541,9 +1575,35 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_vmedia.add_argument("--sheet-out", type=str, default=None, help="Optional 6-tile contact sheet output path")
     p_vmedia.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
+    p_qc = st_sub.add_parser("qc", help="Run fail-closed UGC/affiliate video pre-post QC gate")
+    p_qc.add_argument("--manifest", type=str, required=True, help="Path to UGC QC JSON manifest")
+    p_qc.add_argument("--ass", type=str, default=None, help="Optional ASS subtitle file path")
+    p_qc.add_argument("--srt", type=str, default=None, help="Optional SRT subtitle file path")
+    p_qc.add_argument("--caption", type=str, default=None, help="Optional post caption text")
+    p_qc.add_argument("--ocr-frames-dir", type=str, default=None, help="Optional frames directory for Tesseract OCR")
+    p_qc.add_argument(
+        "--platform",
+        choices=["tiktok", "instagram", "facebook", "youtube_shorts"],
+        default=None,
+        help="Override target platform safe zone",
+    )
+    p_qc.add_argument("--output", type=str, default=None, help="Optional output JSON report path")
+    p_qc.add_argument(
+        "--confirm-manual-visual",
+        action="store_true",
+        help="Confirm manual visual check when OCR is unavailable/skipped",
+    )
+    p_qc.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
     p_deliv = st_sub.add_parser("deliver", help="Atomically deliver verified episode artifacts and attest in FactGate")
     p_deliv.add_argument("episode_id", type=str, help="Episode ID")
     p_deliv.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    p_deliv.add_argument("--qc-manifest", type=str, default=None, help="Optional UGC QC manifest to gate delivery")
+    p_deliv.add_argument(
+        "--confirm-manual-visual",
+        action="store_true",
+        help="Confirm manual visual check for optional --qc-manifest gate",
+    )
     p_deliv.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_clip = st_sub.add_parser("clip", help="Score and optionally extract 5D EDL Shorts from long-form video")

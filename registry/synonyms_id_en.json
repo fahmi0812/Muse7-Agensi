@@ -12,7 +12,7 @@
     "id": ["keamanan", "kerentanan", "otentikasi", "pengamanan", "perlindungan", "penjagaan", "ancaman", "pembersihan"]
   },
   "media_motion": {
-    "en": ["motion", "video", "animation", "render", "graphics", "blender", "canvas", "ad", "flyer", "mp4", "storyboard"],
+    "en": ["motion", "video", "animation", "render", "graphics", "blender", "canvas", "ad", "flyer", "mp4", "storyboard", "ugcqc"],
     "id": ["animasi", "video", "grafik", "tampilan", "poster", "iklan", "brosur", "peraga", "visual", "render", "mp4", "storyboard"]
   },
   "documents_office": {

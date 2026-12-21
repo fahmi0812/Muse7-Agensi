@@ -18,12 +18,16 @@ if str(REPO_ROOT) not in sys.path:
 from core.config import Muse7Config
 from core.factgate import FactGate
 from studio.brief_compiler import compile_from_spec
-from studio.contracts import AssetMode, EpisodeState, ExitCode
+from studio.contracts import AssetMode, EpisodeState, ExitCode, resolve_overlay_profile
 from studio.episodes import create_episode_workspace, load_episode, save_episode
 from studio.ffmpeg_renderer import (
     MediaRenderError,
     RenderLockBusyError,
+    _filter_scene_captions,
+    _hex_to_ass_color,
     _render_caption_sprite_pil,
+    _render_card_ffmpeg,
+    _render_card_pil,
     _select_caption_tier,
     acquire_render_lock,
     build_master_audio,
@@ -31,6 +35,7 @@ from studio.ffmpeg_renderer import (
     concat_and_verify_episode,
     escape_ass_text,
     render_scene_microclip,
+    resolve_editorial_font,
     step_episode,
 )
 from tools.media_qa import assert_safe_media_path, inspect_media, verify_faststart_moov, verify_rendered_video
@@ -553,6 +558,232 @@ class TestFFmpegRenderAndQA(unittest.TestCase):
         self.assertEqual(res_sp, sprite_out)
         self.assertTrue(sprite_out.is_file())
         self.assertEqual(closed_flags, [True])
+
+    def test_6_overlay_profile_ass_tight_card_and_caption_suppression(self):
+        # Shallow-copy safety
+        p_warm = resolve_overlay_profile("warm-documentary")
+        self.assertEqual(p_warm["mode"], "frameless")
+        self.assertFalse(p_warm["show_grid"])
+        p_warm["border_px"] = 99
+        self.assertEqual(resolve_overlay_profile("warm-documentary")["border_px"], 0)
+        p_hud = resolve_overlay_profile("cyber-forensics")
+        self.assertEqual(p_hud["mode"], "hud_panel")
+        self.assertTrue(p_hud["show_grid"])
+        self.assertEqual(resolve_overlay_profile("", "editorial hud")["mode"], "hud_panel")
+
+        # Hex to ASS color conversion (inverted alpha)
+        self.assertEqual(_hex_to_ass_color("#000000", 0.60), "&H66000000")
+        self.assertEqual(_hex_to_ass_color("#FFF9F5", 1.0), "&H00F5F9FF")
+        self.assertEqual(_hex_to_ass_color("#F00", 1.0), "&H000000FF")
+
+        # Font discovery returns valid tuple without subprocess
+        fam, fpath = resolve_editorial_font()
+        self.assertTrue(fam)
+        self.assertIsInstance(fpath, str)
+
+        # Legacy 5-arg vs frameless overlay_profile ASS output
+        scene = {
+            "scene_id": "S01",
+            "captions": [
+                {"text": "Halo {dunia}", "start_sec": 0.0, "end_sec": 2.0, "highlight_word": "Halo"},
+                {"text": "Hi", "start_sec": 2.0, "end_sec": 2.03, "highlight_word": ""},
+            ],
+        }
+        legacy_ass = self.root / "captions" / "legacy.ass"
+        build_scene_ass(scene, 720, 1280, {"font_scale": 0.038, "outline_px": 4}, legacy_ass)
+        leg_txt = legacy_ass.read_text(encoding="utf-8")
+        self.assertIn("Style: Default,DejaVu Sans,", leg_txt)
+        self.assertNotIn("\\fad(", leg_txt)
+        self.assertNotIn("\\blur", leg_txt)
+
+        frame_ass = self.root / "captions" / "frameless.ass"
+        build_scene_ass(
+            scene,
+            720,
+            1280,
+            {"font_scale": 0.038, "primary_hex": "#FFF9F5", "highlight_hex": "#EFE4DC"},
+            frame_ass,
+            overlay_profile=resolve_overlay_profile("warm-documentary"),
+        )
+        fr_txt = frame_ass.read_text(encoding="utf-8")
+        self.assertIn("&H00F5F9FF", fr_txt)
+        self.assertIn("&H66000000", fr_txt)
+        self.assertIn(",1,2,2,", fr_txt)
+        self.assertIn("{\\blur1.5\\fad(250,250)}Halo \\{dunia\\}", fr_txt)
+        # Short <0.05s line omits \fad
+        self.assertIn("{\\blur1.5}Hi", fr_txt)
+        self.assertNotIn("\\fad(", fr_txt.splitlines()[-1])
+
+        # Tight-fit _render_card_ffmpeg & show_grid gating
+        ep_dir = create_episode_workspace("card_tight_ep", studio_dir=self.studio_dir)
+        style_data = {"palette_hex": {"bg": "#1A1614", "fg": "#FFF9F5", "accent": "#C98A7B", "muted": "#9E8D86"}}
+        card_sc = {"scene_id": "S01", "card_headline": "Judul Pendek", "card_subtext": "Sub"}
+        caps_mock = {"drawtext": False}
+        out_card = ep_dir / "assets" / "card_S01.png"
+
+        with mock.patch("studio.ffmpeg_renderer.subprocess.run") as mock_run:
+            def _fake_run(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            mock_run.side_effect = _fake_run
+            _render_card_ffmpeg(
+                card_sc,
+                style_data,
+                720,
+                1280,
+                ep_dir,
+                out_card,
+                caps_mock,
+                overlay_profile=resolve_overlay_profile("warm-documentary"),
+            )
+            vf_frameless = mock_run.call_args_list[-1][0][0][mock_run.call_args_list[-1][0][0].index("-vf") + 1]
+            # No forensic grid lines in frameless mode
+            self.assertNotIn("y=320:w=720:h=2", vf_frameless)
+            # Tight-fit height is far smaller than legacy 0.44 * 1280 = 563
+            self.assertNotIn("h=563:", vf_frameless)
+
+            _render_card_ffmpeg(
+                card_sc,
+                style_data,
+                720,
+                1280,
+                ep_dir,
+                out_card,
+                caps_mock,
+                overlay_profile=resolve_overlay_profile("cyber-forensics"),
+            )
+            vf_hud = mock_run.call_args_list[-1][0][0][mock_run.call_args_list[-1][0][0].index("-vf") + 1]
+            self.assertIn("y=320:w=720:h=2", vf_hud)
+
+        # Transient caption suppression keeps AI disclosures and narrated explainers
+        dup_scene = {
+            "scene_id": "S02",
+            "card_headline": "Lip Tint Berry",
+            "card_subtext": "Shade Rose 02",
+            "card_role": "product_card",
+        }
+        chunks = [
+            {"text": "Lip Tint Berry Shade Rose 02", "start_sec": 0.0, "end_sec": 2.0},
+            {"text": "Simulasi AI, hasil dapat berbeda.", "start_sec": 0.0, "end_sec": 2.0},
+        ]
+        kept = _filter_scene_captions(dup_scene, chunks)
+        self.assertEqual(len(kept), 1)
+        self.assertIn("Simulasi AI", kept[0]["text"])
+
+        explainer_scene = {
+            "scene_id": "S03",
+            "card_headline": "RAM Tertahan",
+            "card_subtext": "Cek driver balloon",
+        }
+        exp_chunks = [{"text": "Driver kecil ini menahan RAM VM.", "start_sec": 0.0, "end_sec": 2.0}]
+        self.assertEqual(len(_filter_scene_captions(explainer_scene, exp_chunks)), 1)
+
+        # _render_card_pil closes intermediate images on frameless path (stub PIL)
+        closed_count = [0]
+
+        class _StubPilImg:
+            def convert(self, mode):
+                return _StubPilImg()
+
+            def save(self, out_p, format=None):
+                Path(out_p).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+
+            def close(self):
+                closed_count[0] += 1
+
+        class _StubPilDraw:
+            def line(self, *a, **kw):
+                pass
+
+            def rectangle(self, *a, **kw):
+                pass
+
+            def rounded_rectangle(self, *a, **kw):
+                pass
+
+            def multiline_text(self, *a, **kw):
+                pass
+
+            def multiline_textbbox(self, xy, text, font=None):
+                n = len(text.splitlines()) if text else 0
+                return (0, 0, 200, n * 40)
+
+        stub_img_mod = types.SimpleNamespace(
+            new=lambda mode, size, color: _StubPilImg(),
+            alpha_composite=lambda a, b: _StubPilImg(),
+        )
+        stub_draw_mod = types.SimpleNamespace(Draw=lambda img: _StubPilDraw())
+        stub_font_mod = types.SimpleNamespace(truetype=lambda p, s: object(), load_default=lambda: object())
+        stub_pil = types.ModuleType("PIL")
+        stub_pil.Image = stub_img_mod
+        stub_pil.ImageDraw = stub_draw_mod
+        stub_pil.ImageFont = stub_font_mod
+
+        pil_out = self.root / "card_frameless_pil.png"
+        with mock.patch.dict(
+            sys.modules,
+            {"PIL": stub_pil, "PIL.Image": stub_img_mod, "PIL.ImageDraw": stub_draw_mod, "PIL.ImageFont": stub_font_mod},
+        ):
+            res_pil = _render_card_pil(
+                card_sc, style_data, 720, 1280, pil_out, overlay_profile=resolve_overlay_profile("warm-documentary")
+            )
+        self.assertEqual(res_pil, pil_out)
+        self.assertTrue(pil_out.is_file())
+        self.assertGreaterEqual(closed_count[0], 4)
+
+        # Tier 1B drawtext emits comma-escaped alpha fade on frameless profile and renders via real ffmpeg
+        warm_ep = compile_from_spec(
+            _three_scene_spec(),
+            episode_id="tier_dt_frameless_ep",
+            asset_mode=AssetMode.PROGRAMMATIC,
+            studio_dir=self.studio_dir,
+            assets_dir=REPO_ROOT / "assets",
+        )
+        warm_ep["style_preset"] = "warm-documentary"
+        warm_ep["scenes"][0]["target_frames"] = 45
+        warm_ep["scenes"][0]["captions"] = [
+            {"text": "Halo lembut", "start_sec": 0.0, "end_sec": 1.2, "highlight_word": "Halo"}
+        ]
+        warm_dir = create_episode_workspace("tier_dt_frameless_ep", studio_dir=self.studio_dir)
+        captured_cmds = []
+        real_run_worker = None
+
+        from core.wave_coordinator import WaveCoordinator
+        real_run_worker = WaveCoordinator.run_worker
+
+        def _spy_run_worker(self_wc, cmd, *args, **kwargs):
+            captured_cmds.append(list(cmd))
+            return real_run_worker(self_wc, cmd, *args, **kwargs)
+
+        with mock.patch(
+            "studio.ffmpeg_renderer.probe_ffmpeg_capabilities",
+            return_value={
+                "ffmpeg": True,
+                "ffprobe": True,
+                "libx264": True,
+                "aac": True,
+                "ass": False,
+                "drawtext": True,
+                "dejavu_sans_bold": Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf").is_file(),
+                "dejavu_sans_bold_path": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "pil": False,
+                "local_tts": False,
+            },
+        ), mock.patch.object(WaveCoordinator, "run_worker", _spy_run_worker):
+            clip_fr = render_scene_microclip(
+                warm_ep,
+                warm_ep["scenes"][0],
+                warm_dir,
+                width=720,
+                height=1280,
+                cfg=self.cfg,
+                assets_dir=REPO_ROOT / "assets",
+            )
+        self.assertTrue(clip_fr.is_file() and clip_fr.stat().st_size > 1024)
+        self.assertTrue(captured_cmds)
+        vf_arg = captured_cmds[-1][captured_cmds[-1].index("-vf") + 1]
+        self.assertIn(":alpha='if(lt(t\\,0.000)\\,0\\,", vf_arg)
 
 
 if __name__ == "__main__":
