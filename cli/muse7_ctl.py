@@ -1052,11 +1052,13 @@ def _studio_deliver(args: argparse.Namespace, trace_id: str) -> int:
     from studio.delivery import deliver_episode
 
     qc_manifest = Path(args.qc_manifest) if getattr(args, "qc_manifest", None) else None
+    product_ref = Path(args.product_ref) if getattr(args, "product_ref", None) else None
     deliv = deliver_episode(
         args.episode_id,
         dest_dir=Path(args.dest_dir) if args.dest_dir else None,
         qc_manifest_path=qc_manifest,
         confirm_manual_visual=bool(getattr(args, "confirm_manual_visual", False)),
+        product_ref_path=product_ref,
     )
     env = CLIEnvelope(
         ok=True,
@@ -1082,6 +1084,8 @@ def _studio_qc(args: argparse.Namespace, trace_id: str) -> int:
         platform_override=getattr(args, "platform", None),
         confirm_manual_visual=bool(getattr(args, "confirm_manual_visual", False)),
         output_path=Path(args.output) if getattr(args, "output", None) else None,
+        product_ref_path=Path(args.product_ref) if getattr(args, "product_ref", None) else None,
+        require_product_reference=bool(getattr(args, "require_product_ref", False)),
     )
     ready = res.get("qc_status") == "READY_TO_POST"
     env = CLIEnvelope(
@@ -1593,12 +1597,19 @@ def _build_studio_parser(subparsers: Any) -> None:
         action="store_true",
         help="Confirm manual visual check when OCR is unavailable/skipped",
     )
+    p_qc.add_argument("--product-ref", type=str, default=None, help="Optional official product reference JSON path")
+    p_qc.add_argument(
+        "--require-product-ref",
+        action="store_true",
+        help="Require a valid official product reference and run product anatomy QC",
+    )
     p_qc.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_deliv = st_sub.add_parser("deliver", help="Atomically deliver verified episode artifacts and attest in FactGate")
     p_deliv.add_argument("episode_id", type=str, help="Episode ID")
     p_deliv.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
     p_deliv.add_argument("--qc-manifest", type=str, default=None, help="Optional UGC QC manifest to gate delivery")
+    p_deliv.add_argument("--product-ref", type=str, default=None, help="Optional official product reference JSON path for --qc-manifest")
     p_deliv.add_argument(
         "--confirm-manual-visual",
         action="store_true",

@@ -187,12 +187,16 @@ def deliver_episode(
     cfg: Optional[Muse7Config] = None,
     qc_manifest_path: Optional[Path] = None,
     confirm_manual_visual: bool = False,
+    product_ref_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Atomically stage verified deliverables to dest_dir/<id>/, attest via FactGate, and prune scene clips."""
     resolved_cfg = cfg or load_config()
     eff_studio_dir = Path(studio_dir) if studio_dir is not None else resolved_cfg.studio_dir
     eff_db_path = Path(db_path) if db_path is not None else resolved_cfg.db_path
     eff_dest_root = Path(dest_dir) if dest_dir is not None else resolved_cfg.your_files_dir
+
+    if product_ref_path is not None and qc_manifest_path is None:
+        raise ValueError("product_ref_path memerlukan qc_manifest_path")
 
     if qc_manifest_path is not None:
         from studio.ugc_qc import evaluate_ugc_qc
@@ -201,6 +205,7 @@ def deliver_episode(
             Path(qc_manifest_path),
             confirm_manual_visual=confirm_manual_visual,
             assets_dir=resolved_cfg.assets_dir,
+            product_ref_path=Path(product_ref_path) if product_ref_path is not None else None,
         )
         if qc_res.get("qc_status") != "READY_TO_POST":
             reasons = "; ".join(qc_res.get("repair_actions") or [])[:300]

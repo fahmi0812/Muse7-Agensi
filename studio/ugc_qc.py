@@ -1,4 +1,6 @@
 """Deterministic UGC / affiliate short-form video pre-post QC gate (Layer 2)."""
+from datetime import datetime, timezone
+import ipaddress
 import json
 import math
 import os
@@ -7,9 +9,11 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from core.config import load_config
 from core.taint_guard import (
+    check_json_depth,
     check_no_symlinks,
     check_sensitive_path,
     read_safe_text_file,
@@ -25,7 +29,36 @@ VALID_STATUSES: Tuple[str, ...] = (
     "REPAIR_REQUIRED",
     "BLOCKED_MISSING_ASSET",
     "BLOCKED_UNVERIFIED_CLAIM",
+    "NEEDS_PRODUCT_REFERENCE",
 )
+
+_PRODUCT_TIP_POSITIONS: Tuple[str, ...] = ("bottom_only", "top_only", "both_ends", "none")
+_PRODUCT_LABEL_DEFECTS: Tuple[str, ...] = ("missing", "altered", "gibberish", "truncated")
+_CORE_CONTINUITY_KEYS: Tuple[str, ...] = (
+    "shape",
+    "cap_color",
+    "tube_color",
+    "label_signature",
+    "shade",
+)
+_FINISH_CONFLICT_GROUPS: Tuple[Dict[str, frozenset], ...] = (
+    {
+        "glossy": frozenset({"glossy", "shiny", "dewy", "high-gloss", "satin"}),
+        "matte": frozenset({"matte", "velvet matte", "powder matte"}),
+        "metallic": frozenset({"metallic", "chrome", "foil", "shimmer"}),
+    },
+    {
+        "translucent": frozenset(
+            {"translucent", "transparent", "clear", "semi-transparent", "sheer"}
+        ),
+        "opaque": frozenset({"opaque", "solid"}),
+    },
+)
+_PRODUCT_REF_MAX_BYTES = 256 * 1024
+_PRODUCT_REF_MAX_DEPTH = 16
+_PRODUCT_TEXT_MAX_LEN = 240
+_ALLOWED_IMAGE_MAGIC_PNG = b"\x89PNG\r\n\x1a\n"
+_ALLOWED_IMAGE_MAGIC_JPEG = b"\xff\xd8\xff"
 
 PLATFORM_SAFE_ZONES: Dict[str, Dict[str, float]] = {
     "tiktok": {"top": 0.10, "bottom": 0.22, "left": 0.06, "right": 0.15},
@@ -1460,6 +1493,913 @@ def evaluate_continuity(
     return checklist, findings
 
 
+def _clean_anatomy_text(value: Any, max_len: int = _PRODUCT_TEXT_MAX_LEN) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    cleaned = strip_control_and_bidi(str(value), allow_newlines=False).strip()
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip()
+    return cleaned
+
+
+def _normalize_label_text(value: Any) -> str:
+    cleaned = _clean_anatomy_text(value, max_len=512).casefold()
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _label_token_present(needle: str, haystack: str) -> bool:
+    norm_needle = _normalize_label_text(needle)
+    norm_haystack = _normalize_label_text(haystack)
+    if not norm_needle or not norm_haystack:
+        return False
+    pattern = r"(?<!\w)" + re.escape(norm_needle) + r"(?!\w)"
+    return re.search(pattern, norm_haystack) is not None
+
+
+def _finish_conflicts(expected_material: str, observed_material: str) -> Optional[str]:
+    exp_norm = _normalize_label_text(expected_material)
+    obs_norm = _normalize_label_text(observed_material)
+    if not exp_norm or not obs_norm:
+        return None
+    for group in _FINISH_CONFLICT_GROUPS:
+        exp_tags = [
+            tag
+            for tag, terms in group.items()
+            if any(re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", exp_norm) for t in terms)
+        ]
+        obs_tags = [
+            tag
+            for tag, terms in group.items()
+            if any(re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", obs_norm) for t in terms)
+        ]
+        for et in exp_tags:
+            for ot in obs_tags:
+                if et != ot:
+                    return f"{et} vs {ot}"
+    return None
+
+
+def _has_valid_image_magic(path: Path) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            header = fh.read(12)
+    except OSError:
+        return False
+    if header.startswith(_ALLOWED_IMAGE_MAGIC_PNG):
+        return True
+    if header.startswith(_ALLOWED_IMAGE_MAGIC_JPEG):
+        return True
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return True
+    return False
+
+
+def load_product_reference(path: Path) -> Dict[str, Any]:
+    """Safely load a product reference JSON object enforcing size, symlink, and depth bounds."""
+    raw = read_safe_text_file(
+        Path(path),
+        max_bytes=_PRODUCT_REF_MAX_BYTES,
+        max_json_depth=_PRODUCT_REF_MAX_DEPTH,
+    )
+    parsed = json.loads(raw.lstrip("\ufeff"))
+    if not isinstance(parsed, dict):
+        raise ValueError("Product reference JSON must be an object")
+    return parsed
+
+
+def _validate_ref_iso_timestamp(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    cleaned = _clean_anatomy_text(value, max_len=64)
+    if not cleaned or ("T" not in cleaned and "t" not in cleaned):
+        return False
+    if cleaned.endswith(("Z", "z")):
+        cleaned = cleaned[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return False
+    if dt.tzinfo is None:
+        return False
+    return dt.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+
+
+def _validate_ref_image_entry(
+    entry: Any,
+    idx: int,
+    base_dir: Optional[Path] = None,
+) -> List[str]:
+    errors: List[str] = []
+    prefix = f"official_reference_images[{idx}]"
+    if not isinstance(entry, dict):
+        return [f"{prefix} must be an object"]
+
+    path_or_url = _clean_anatomy_text(entry.get("path_or_url"), max_len=512)
+    source = _clean_anatomy_text(entry.get("source"), max_len=240)
+    verified_at = entry.get("verified_at")
+
+    if not path_or_url:
+        errors.append(f"{prefix}.path_or_url is required")
+    if not source:
+        errors.append(f"{prefix}.source is required")
+    if not _validate_ref_iso_timestamp(verified_at):
+        errors.append(f"{prefix}.verified_at must be a timezone-aware non-future ISO-8601 timestamp")
+
+    if not path_or_url:
+        return errors
+
+    lower_ref = path_or_url.lower()
+    if "://" in path_or_url or lower_ref.startswith("data:"):
+        parsed = urlparse(path_or_url)
+        if parsed.scheme.lower() != "https":
+            errors.append(f"{prefix}.path_or_url must use https:// (got {parsed.scheme or 'invalid'})")
+            return errors
+        host = (parsed.hostname or "").strip().lower()
+        if not host or host == "localhost" or host.endswith((".localhost", ".local")):
+            errors.append(f"{prefix}.path_or_url hostname must be a public non-local host")
+            return errors
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and (
+            ip.is_loopback
+            or ip.is_private
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            errors.append(f"{prefix}.path_or_url must not target private/loopback IP literal")
+        return errors
+
+    raw_p = Path(os.path.expanduser(path_or_url))
+    candidate = raw_p if raw_p.is_absolute() or base_dir is None else Path(base_dir) / raw_p
+    try:
+        check_sensitive_path(raw_p, label=f"{prefix}.path_or_url")
+        check_sensitive_path(candidate, label=f"{prefix}.path_or_url")
+        check_no_symlinks(candidate, label=f"{prefix}.path_or_url")
+        resolved = candidate.resolve(strict=False)
+        check_sensitive_path(resolved, label=f"{prefix}.path_or_url")
+    except ValueError as exc:
+        errors.append(f"{prefix}.path_or_url rejected: {exc}")
+        return errors
+
+    if not resolved.is_file() or resolved.stat().st_size == 0:
+        errors.append(f"{prefix}.path_or_url local file is missing or empty")
+        return errors
+    if not _has_valid_image_magic(resolved):
+        errors.append(f"{prefix}.path_or_url must be a valid PNG, JPEG, or WebP image")
+    return errors
+
+
+def validate_product_reference(
+    ref: Optional[Dict[str, Any]],
+    *,
+    base_dir: Optional[Path] = None,
+) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Validate an official product reference spec before anatomy QC runs."""
+    findings: List[Dict[str, Any]] = []
+
+    def _add_ref_err(msg: str, location: str = "product_reference") -> None:
+        findings.append(
+            _make_finding(
+                "NEEDS_PRODUCT_REFERENCE",
+                "BLOCKER",
+                "PRODUCT_REFERENCE",
+                msg,
+                location=location,
+                repair_action=(
+                    "Provide a valid official product reference JSON (schema_version='1.0') "
+                    "with verified PNG/JPEG/WebP image(s) or https:// URL(s) before anatomy QC."
+                ),
+            )
+        )
+
+    if not isinstance(ref, dict):
+        _add_ref_err("Official product reference is missing or not a JSON object.")
+        return False, findings
+
+    try:
+        serialized = json.dumps(ref, ensure_ascii=False)
+        if len(serialized.encode("utf-8")) > _PRODUCT_REF_MAX_BYTES:
+            _add_ref_err(
+                f"Product reference exceeds maximum size ({_PRODUCT_REF_MAX_BYTES} bytes)."
+            )
+            return False, findings
+        check_json_depth(serialized, max_depth=_PRODUCT_REF_MAX_DEPTH)
+    except (TypeError, ValueError) as exc:
+        _add_ref_err(f"Product reference failed structural validation: {exc}")
+        return False, findings
+
+    if ref.get("schema_version") != "1.0":
+        _add_ref_err(
+            "Product reference schema_version must be '1.0'.",
+            location="product_reference.schema_version",
+        )
+
+    brand = _clean_anatomy_text(ref.get("brand"))
+    product_name = _clean_anatomy_text(ref.get("product_name"))
+    if not brand:
+        _add_ref_err("Product reference brand is required.", location="product_reference.brand")
+    if not product_name:
+        _add_ref_err(
+            "Product reference product_name is required.",
+            location="product_reference.product_name",
+        )
+
+    images = ref.get("official_reference_images")
+    if not isinstance(images, list) or len(images) == 0:
+        _add_ref_err(
+            "official_reference_images must be a non-empty list of verified product images.",
+            location="product_reference.official_reference_images",
+        )
+    else:
+        for idx, entry in enumerate(images):
+            for err in _validate_ref_image_entry(entry, idx, base_dir=base_dir):
+                _add_ref_err(err, location=f"product_reference.official_reference_images[{idx}]")
+
+    components = ref.get("components")
+    if components is not None:
+        if not isinstance(components, list):
+            _add_ref_err(
+                "components must be a list when provided.",
+                location="product_reference.components",
+            )
+        else:
+            for idx, comp in enumerate(components):
+                loc = f"product_reference.components[{idx}]"
+                if not isinstance(comp, dict):
+                    _add_ref_err(f"{loc} must be an object.", location=loc)
+                    continue
+                if not _clean_anatomy_text(comp.get("name")):
+                    _add_ref_err(f"{loc}.name is required.", location=loc)
+                cnt = comp.get("count")
+                if isinstance(cnt, bool) or not isinstance(cnt, int) or cnt < 1:
+                    _add_ref_err(f"{loc}.count must be an integer >= 1.", location=loc)
+                if not _clean_anatomy_text(comp.get("color")):
+                    _add_ref_err(f"{loc}.color is required.", location=loc)
+                if not _clean_anatomy_text(comp.get("material")):
+                    _add_ref_err(f"{loc}.material is required.", location=loc)
+
+    applicator = ref.get("applicator")
+    if applicator is not None:
+        if not isinstance(applicator, dict):
+            _add_ref_err(
+                "applicator must be an object when provided.",
+                location="product_reference.applicator",
+            )
+        elif applicator.get("present") is True:
+            loc = "product_reference.applicator"
+            tip_count = applicator.get("tip_count")
+            if isinstance(tip_count, bool) or not isinstance(tip_count, int) or tip_count < 0:
+                _add_ref_err(f"{loc}.tip_count must be an integer >= 0.", location=loc)
+            tip_pos = _clean_anatomy_text(applicator.get("tip_position"))
+            if tip_pos not in _PRODUCT_TIP_POSITIONS:
+                _add_ref_err(
+                    f"{loc}.tip_position must be one of {_PRODUCT_TIP_POSITIONS}.",
+                    location=loc,
+                )
+            if not _clean_anatomy_text(applicator.get("stem_color")):
+                _add_ref_err(f"{loc}.stem_color is required.", location=loc)
+            if not _clean_anatomy_text(applicator.get("attached_to")):
+                _add_ref_err(f"{loc}.attached_to is required.", location=loc)
+
+    return len(findings) == 0, findings
+
+
+def build_anatomy_repair_prompt(
+    product_ref: Optional[Dict[str, Any]],
+    findings: List[Dict[str, Any]],
+    *,
+    generator_failures: int = 0,
+) -> Dict[str, Any]:
+    """Build a sanitized, injection-resistant repair prompt from official reference and findings."""
+    if isinstance(generator_failures, bool):
+        failures = 0
+    else:
+        try:
+            failures = max(0, int(generator_failures))
+        except (TypeError, ValueError):
+            failures = 0
+
+    escalate = failures >= 2
+    lines: List[str] = []
+
+    if isinstance(product_ref, dict):
+        brand = _clean_anatomy_text(product_ref.get("brand"))
+        name = _clean_anatomy_text(product_ref.get("product_name"))
+        variant = _clean_anatomy_text(product_ref.get("variant"))
+        if brand or name or variant:
+            lines.append(
+                "Match official product exactly: "
+                f"brand={json.dumps(brand)}, product={json.dumps(name)}, variant={json.dumps(variant)}."
+            )
+        comps = product_ref.get("components")
+        if isinstance(comps, list):
+            comp_parts: List[str] = []
+            for comp in comps:
+                if not isinstance(comp, dict):
+                    continue
+                c_name = _clean_anatomy_text(comp.get("name"))
+                c_color = _clean_anatomy_text(comp.get("color"))
+                c_mat = _clean_anatomy_text(comp.get("material"))
+                c_cnt = comp.get("count")
+                cnt_txt = str(c_cnt) if isinstance(c_cnt, int) and not isinstance(c_cnt, bool) else "1"
+                if c_name:
+                    comp_parts.append(
+                        f"{json.dumps(c_name)} x{cnt_txt} color={json.dumps(c_color)} material={json.dumps(c_mat)}"
+                    )
+            if comp_parts:
+                lines.append("Required components: " + "; ".join(comp_parts) + ".")
+        app = product_ref.get("applicator")
+        if isinstance(app, dict) and app.get("present") is True:
+            tip_cnt = app.get("tip_count")
+            tip_txt = str(tip_cnt) if isinstance(tip_cnt, int) and not isinstance(tip_cnt, bool) else "0"
+            lines.append(
+                "Applicator geometry: "
+                f"tip_count={tip_txt}, tip_position={json.dumps(_clean_anatomy_text(app.get('tip_position')))}, "
+                f"stem_color={json.dumps(_clean_anatomy_text(app.get('stem_color')))}, "
+                f"attached_to={json.dumps(_clean_anatomy_text(app.get('attached_to')))}."
+            )
+        labels = product_ref.get("label_text")
+        if isinstance(labels, list):
+            clean_labels = [json.dumps(_clean_anatomy_text(lbl, 120)) for lbl in labels if _clean_anatomy_text(lbl, 120)]
+            if clean_labels:
+                lines.append("Preserve exact legible labels (unclipped): " + ", ".join(clean_labels) + ".")
+        forbidden = product_ref.get("forbidden_mutations")
+        if isinstance(forbidden, list):
+            clean_forb = [json.dumps(_clean_anatomy_text(m, 160)) for m in forbidden if _clean_anatomy_text(m, 160)]
+            if clean_forb:
+                lines.append("Forbidden mutations: " + ", ".join(clean_forb) + ".")
+
+    codes = {str(f.get("code") or "") for f in findings if isinstance(f, dict)}
+    if "NEEDS_PRODUCT_REFERENCE" in codes:
+        lines.append("Attach a verified official product reference image and spec before regenerating.")
+    if "FAIL_PRODUCT_ANATOMY" in codes:
+        lines.append("Fix packaging geometry, component count, alignment, and applicator tip placement to match reference.")
+    if "FAIL_PRODUCT_LABEL" in codes:
+        lines.append("Render all required label tokens intact and sharp with zero overlay clipping or gibberish.")
+    if "FAIL_PRODUCT_COLOR" in codes:
+        lines.append("Restore exact official color shade and material finish without drift.")
+    if "FAIL_PRODUCT_CONTINUITY" in codes:
+        lines.append("Keep shape, cap/tube colors, shade, label signature, and applicator identical across all shots.")
+    if "OVERLAY_PRODUCT_CLIPPING" in codes:
+        lines.append("Move overlays out of the product bounding area so text never covers the packaging.")
+    if "PRODUCT_ANATOMY_UNINSPECTED" in codes:
+        lines.append("Inspect an exploded_view, demo, or applicator frame before clearing product anatomy QC.")
+
+    if escalate:
+        lines.append(
+            "ESCALATION (generator_failures >= 2): Stop retrying AI generation and switch to "
+            "a clean official product photo with compositing."
+        )
+
+    prompt = " ".join(lines).strip()
+    return {
+        "prompt": prompt,
+        "escalate_to_compositing": escalate,
+        "generator_failures": failures,
+    }
+
+
+def evaluate_product_anatomy(
+    product_ref: Optional[Dict[str, Any]],
+    *,
+    observations: Optional[List[Dict[str, Any]]] = None,
+    ocr_texts: Optional[List[str]] = None,
+    ocr_status: str = "UNAVAILABLE",
+    active: bool = False,
+    generator_failures: int = 0,
+    base_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Evaluate structured per-frame product anatomy, label fidelity, finish, and cross-shot continuity."""
+    if not active:
+        return {
+            "status": "NOT_APPLICABLE",
+            "anatomy_verified": False,
+            "source": None,
+            "findings": [],
+            "repair_prompt": None,
+            "escalate_to_compositing": False,
+            "continuity_failed": False,
+        }
+
+    is_valid_ref, ref_findings = validate_product_reference(product_ref, base_dir=base_dir)
+    if not is_valid_ref:
+        rp = build_anatomy_repair_prompt(
+            product_ref,
+            ref_findings,
+            generator_failures=generator_failures,
+        )
+        return {
+            "status": "NEEDS_PRODUCT_REFERENCE",
+            "anatomy_verified": False,
+            "source": None,
+            "findings": ref_findings,
+            "repair_prompt": rp["prompt"],
+            "escalate_to_compositing": rp["escalate_to_compositing"],
+            "continuity_failed": False,
+        }
+
+    assert isinstance(product_ref, dict)
+    findings: List[Dict[str, Any]] = []
+    obs_list = [o for o in observations if isinstance(o, dict)] if isinstance(observations, list) else []
+
+    ref_app = product_ref.get("applicator") if isinstance(product_ref.get("applicator"), dict) else {}
+    ref_app_present = ref_app.get("present") is True
+    ref_comps: Dict[str, Dict[str, Any]] = {}
+    for comp in product_ref.get("components") or []:
+        if isinstance(comp, dict):
+            cname = _clean_anatomy_text(comp.get("name")).lower()
+            if cname:
+                ref_comps[cname] = comp
+    req_labels = [
+        _clean_anatomy_text(lbl, 120)
+        for lbl in (product_ref.get("label_text") or [])
+        if _clean_anatomy_text(lbl, 120)
+    ]
+    forbidden_mutations = [
+        _normalize_label_text(m)
+        for m in (product_ref.get("forbidden_mutations") or [])
+        if _normalize_label_text(m)
+    ]
+
+    if not obs_list:
+        findings.append(
+            _make_finding(
+                "PRODUCT_ANATOMY_UNINSPECTED",
+                "MAJOR",
+                "PRODUCT_ANATOMY",
+                "Product anatomy observations are missing; packaging and applicator have not been inspected.",
+                location="anatomy_observations",
+                repair_action=(
+                    "Supply structured per-frame anatomy_observations (including exploded_view/demo/applicator "
+                    "when applicable) before marking ready."
+                ),
+            )
+        )
+    else:
+        sources_seen: List[str] = []
+        has_applicator_coverage = False
+
+        required_cont_keys = _CORE_CONTINUITY_KEYS + (
+            ("applicator_tips",) if ref_app_present else ()
+        )
+        baseline_cont: Dict[str, Tuple[str, str]] = {}
+
+        for idx, obs in enumerate(obs_list):
+            frame_id = _clean_anatomy_text(obs.get("frame_id") or f"frame_{idx}", 64)
+            ts = obs.get("timestamp_sec")
+            shot_type = _clean_anatomy_text(obs.get("shot_type") or "", 64).lower()
+            loc = f"anatomy_observations[{idx}]:{frame_id}"
+            src = _clean_anatomy_text(obs.get("source") or "vision_model", 64)
+            if src and src not in sources_seen:
+                sources_seen.append(src)
+
+            frame_path_raw = obs.get("frame_path")
+            if frame_path_raw:
+                fp = Path(os.path.expanduser(str(frame_path_raw)))
+                cand = fp if fp.is_absolute() or base_dir is None else Path(base_dir) / fp
+                check_sensitive_path(fp, label=f"{loc}.frame_path")
+                check_sensitive_path(cand, label=f"{loc}.frame_path")
+                check_no_symlinks(cand, label=f"{loc}.frame_path")
+
+            obs_app = obs.get("applicator")
+            if ref_app_present and shot_type in ("exploded_view", "demo", "applicator"):
+                if isinstance(obs_app, dict) and len(obs_app) > 0:
+                    has_applicator_coverage = True
+
+            # Applicator geometry check
+            if ref_app_present and (
+                isinstance(obs_app, dict) or shot_type in ("exploded_view", "applicator")
+            ):
+                if not isinstance(obs_app, dict):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_ANATOMY",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            f"[{frame_id}] Missing applicator observation on {shot_type} shot.",
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action="Provide applicator details or regenerate shot showing correct applicator.",
+                        )
+                    )
+                else:
+                    exp_tips = ref_app.get("tip_count")
+                    obs_tips = obs_app.get("tip_count")
+                    if isinstance(obs_tips, bool) or obs_tips != exp_tips:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                (
+                                    f"[{frame_id}] Applicator tip_count mismatch: "
+                                    f"expected {exp_tips}, actual {obs_tips}."
+                                ),
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Fix applicator to have exactly {exp_tips} tip(s).",
+                                extra={"frame_id": frame_id, "expected": exp_tips, "actual": obs_tips},
+                            )
+                        )
+                    exp_pos = _clean_anatomy_text(ref_app.get("tip_position"))
+                    obs_pos = _clean_anatomy_text(obs_app.get("tip_position"))
+                    if obs_pos and obs_pos != exp_pos:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                (
+                                    f"[{frame_id}] Applicator tip_position mismatch: "
+                                    f"expected {exp_pos}, actual {obs_pos}."
+                                ),
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Place applicator tip at {exp_pos}.",
+                                extra={"frame_id": frame_id, "expected": exp_pos, "actual": obs_pos},
+                            )
+                        )
+                    exp_att = _clean_anatomy_text(ref_app.get("attached_to"))
+                    obs_att = _clean_anatomy_text(obs_app.get("stem_attached_to"))
+                    if obs_att and obs_att != exp_att:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                (
+                                    f"[{frame_id}] Applicator stem_attached_to mismatch: "
+                                    f"expected {exp_att}, actual {obs_att}."
+                                ),
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Attach applicator stem to {exp_att}.",
+                                extra={"frame_id": frame_id, "expected": exp_att, "actual": obs_att},
+                            )
+                        )
+                    if exp_pos == "bottom_only" and obs_app.get("top_end_plain") is False:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                (
+                                    f"[{frame_id}] Applicator top end is not plain "
+                                    "even though official tip_position is bottom_only."
+                                ),
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action="Keep the top end of the applicator plain with no extra tip.",
+                                extra={"frame_id": frame_id, "expected": True, "actual": False},
+                            )
+                        )
+
+            # Components & alignment check
+            obs_comps_raw = obs.get("components_observed")
+            obs_comp_map: Dict[str, Dict[str, Any]] = {}
+            if isinstance(obs_comps_raw, list):
+                for oc in obs_comps_raw:
+                    if isinstance(oc, dict):
+                        oname = _clean_anatomy_text(oc.get("name")).lower()
+                        if oname:
+                            obs_comp_map[oname] = oc
+
+            if shot_type == "exploded_view":
+                for rname in ref_comps:
+                    if rname not in obs_comp_map:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                f"[{frame_id}] Missing component {rname!r} in exploded_view shot.",
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Include component {rname!r} in exploded view.",
+                            )
+                        )
+                    elif obs_comp_map[rname].get("aligned") is not True:
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_ANATOMY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                f"[{frame_id}] Component {rname!r} is misaligned in exploded_view shot.",
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Align component {rname!r} vertically along the product axis.",
+                            )
+                        )
+
+            for oname, oc in obs_comp_map.items():
+                rc = ref_comps.get(oname)
+                if rc is None:
+                    continue
+                if "count" in oc and (
+                    isinstance(oc.get("count"), bool) or oc.get("count") != rc.get("count")
+                ):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_ANATOMY",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            (
+                                f"[{frame_id}] Component {oname!r} count mismatch: "
+                                f"expected {rc.get('count')}, actual {oc.get('count')}."
+                            ),
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action=f"Render exactly {rc.get('count')} of component {oname!r}.",
+                            extra={
+                                "frame_id": frame_id,
+                                "expected": rc.get("count"),
+                                "actual": oc.get("count"),
+                            },
+                        )
+                    )
+                mat_conflict = _finish_conflicts(
+                    str(rc.get("material") or ""),
+                    str(oc.get("material") or ""),
+                )
+                if mat_conflict:
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_COLOR",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            (
+                                f"[{frame_id}] Component {oname!r} material finish conflict "
+                                f"({mat_conflict}): expected {rc.get('material')!r}, "
+                                f"actual {oc.get('material')!r}."
+                            ),
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action=(
+                                f"Restore component {oname!r} material finish to {rc.get('material')!r}."
+                            ),
+                            extra={
+                                "frame_id": frame_id,
+                                "expected": rc.get("material"),
+                                "actual": oc.get("material"),
+                            },
+                        )
+                    )
+
+            # Explicit color / material drift flags
+            if obs.get("color_drift") is True:
+                findings.append(
+                    _make_finding(
+                        "FAIL_PRODUCT_COLOR",
+                        "MAJOR",
+                        "PRODUCT_ANATOMY",
+                        f"[{frame_id}] Product color drift detected against official reference.",
+                        timestamp_sec=ts,
+                        location=loc,
+                        repair_action="Match official packaging and shade colors accurately.",
+                    )
+                )
+            if obs.get("material_drift") is True:
+                findings.append(
+                    _make_finding(
+                        "FAIL_PRODUCT_COLOR",
+                        "BLOCKER",
+                        "PRODUCT_ANATOMY",
+                        f"[{frame_id}] Product material finish drift detected against official reference.",
+                        timestamp_sec=ts,
+                        location=loc,
+                        repair_action="Match official material finish (glossy/matte/translucent/opaque).",
+                    )
+                )
+
+            # Label fidelity & overlay clipping
+            det_labels = obs.get("labels_detected") if isinstance(obs.get("labels_detected"), list) else []
+            joined_detected = " ".join(_normalize_label_text(x) for x in det_labels if _normalize_label_text(x))
+            clipped_raw = obs.get("overlay_clipped_text") if isinstance(obs.get("overlay_clipped_text"), list) else []
+            clipped_clean = [_clean_anatomy_text(x, 120) for x in clipped_raw if _clean_anatomy_text(x, 120)]
+            joined_clipped = " ".join(_normalize_label_text(x) for x in clipped_clean)
+
+            for lbl in req_labels:
+                if not _label_token_present(lbl, joined_detected):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_LABEL",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            f"[{frame_id}] Required label token {lbl!r} missing or illegible.",
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action=f"Render exact legible label token {lbl!r} on packaging.",
+                            extra={"frame_id": frame_id, "expected": lbl, "actual": det_labels},
+                        )
+                    )
+                if joined_clipped and _label_token_present(lbl, joined_clipped):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_LABEL",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            f"[{frame_id}] Required label token {lbl!r} is clipped by an overlay.",
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action=f"Move overlay away so label token {lbl!r} is fully visible.",
+                        )
+                    )
+
+            label_defects = obs.get("label_defects") if isinstance(obs.get("label_defects"), list) else []
+            for defect in label_defects:
+                d_txt = _clean_anatomy_text(defect, 64).lower()
+                if not d_txt:
+                    continue
+                known = "known" if d_txt in _PRODUCT_LABEL_DEFECTS else "unclassified"
+                findings.append(
+                    _make_finding(
+                        "FAIL_PRODUCT_LABEL",
+                        "BLOCKER",
+                        "PRODUCT_ANATOMY",
+                        f"[{frame_id}] Label defect ({known}): {d_txt!r}.",
+                        timestamp_sec=ts,
+                        location=loc,
+                        repair_action="Fix altered/gibberish/truncated/missing label text to match official art.",
+                    )
+                )
+
+            if clipped_clean or obs.get("overlay_covers_product") is True:
+                findings.append(
+                    _make_finding(
+                        "OVERLAY_PRODUCT_CLIPPING",
+                        "MAJOR",
+                        "PRODUCT_ANATOMY",
+                        f"[{frame_id}] Overlay covers or clips the product area ({clipped_clean or 'covered'}).",
+                        timestamp_sec=ts,
+                        location=loc,
+                        repair_action="Reposition overlay outside the product silhouette.",
+                    )
+                )
+
+            # Forbidden mutations
+            muts = obs.get("mutations_detected") if isinstance(obs.get("mutations_detected"), list) else []
+            for mut in muts:
+                m_norm = _normalize_label_text(mut)
+                if not m_norm:
+                    continue
+                if any(fm in m_norm or m_norm in fm for fm in forbidden_mutations):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_ANATOMY",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            f"[{frame_id}] Forbidden product mutation detected: {_clean_anatomy_text(mut, 120)!r}.",
+                            timestamp_sec=ts,
+                            location=loc,
+                            repair_action="Remove forbidden packaging/applicator mutation and follow reference.",
+                        )
+                    )
+
+            # Cross-shot continuity keys
+            ck = obs.get("continuity_key")
+            if not isinstance(ck, dict):
+                findings.append(
+                    _make_finding(
+                        "FAIL_PRODUCT_CONTINUITY",
+                        "BLOCKER",
+                        "PRODUCT_ANATOMY",
+                        f"[{frame_id}] Missing continuity_key object required for cross-shot comparison.",
+                        timestamp_sec=ts,
+                        location=loc,
+                        repair_action="Populate all required continuity_key fields for every inspected shot.",
+                    )
+                )
+            else:
+                for key in required_cont_keys:
+                    raw_v = ck.get(key)
+                    if raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()):
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_CONTINUITY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                f"[{frame_id}] Missing continuity_key.{key} value.",
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Provide continuity_key.{key} on every shot.",
+                            )
+                        )
+                        continue
+                    norm_v = str(raw_v).strip().lower()
+                    if key not in baseline_cont:
+                        baseline_cont[key] = (frame_id, norm_v)
+                    elif baseline_cont[key][1] != norm_v:
+                        base_frame, base_val = baseline_cont[key]
+                        findings.append(
+                            _make_finding(
+                                "FAIL_PRODUCT_CONTINUITY",
+                                "BLOCKER",
+                                "PRODUCT_ANATOMY",
+                                (
+                                    f"Cross-shot continuity mismatch for {key} "
+                                    f"({base_frame} -> {frame_id}): {base_val!r} vs {norm_v!r}."
+                                ),
+                                timestamp_sec=ts,
+                                location=loc,
+                                repair_action=f"Keep continuity_key.{key} consistent across all shots.",
+                                extra={
+                                    "frame_a": base_frame,
+                                    "frame_b": frame_id,
+                                    "expected": base_val,
+                                    "actual": norm_v,
+                                },
+                            )
+                        )
+
+        if ref_app_present and not has_applicator_coverage:
+            findings.append(
+                _make_finding(
+                    "PRODUCT_ANATOMY_UNINSPECTED",
+                    "MAJOR",
+                    "PRODUCT_ANATOMY",
+                    "No exploded_view, demo, or applicator frame with applicator details was inspected.",
+                    location="anatomy_observations",
+                    repair_action="Inspect at least one exploded_view, demo, or applicator shot with applicator geometry.",
+                )
+            )
+
+        # OCR cross-check against required label tokens
+        if ocr_status == "CHECKED" and ocr_texts is not None and req_labels:
+            joined_ocr = " ".join(_normalize_label_text(t) for t in ocr_texts if _normalize_label_text(t))
+            for lbl in req_labels:
+                if not _label_token_present(lbl, joined_ocr):
+                    findings.append(
+                        _make_finding(
+                            "FAIL_PRODUCT_LABEL",
+                            "BLOCKER",
+                            "PRODUCT_ANATOMY",
+                            f"Required label token {lbl!r} not found in OCR frame texts.",
+                            location="ocr_frames",
+                            repair_action=f"Ensure label token {lbl!r} is clearly legible in rendered frames.",
+                        )
+                    )
+
+        source_out: Optional[str] = sources_seen[0] if len(sources_seen) == 1 else (
+            ",".join(sources_seen) if sources_seen else None
+        )
+    if not obs_list:
+        source_out = None
+
+    has_fail_code = any(
+        f["code"] in (
+            "FAIL_PRODUCT_ANATOMY",
+            "FAIL_PRODUCT_LABEL",
+            "FAIL_PRODUCT_COLOR",
+            "FAIL_PRODUCT_CONTINUITY",
+            "OVERLAY_PRODUCT_CLIPPING",
+        )
+        for f in findings
+    )
+    has_uninspected = any(f["code"] == "PRODUCT_ANATOMY_UNINSPECTED" for f in findings)
+    continuity_failed = any(
+        f["code"] in (
+            "FAIL_PRODUCT_ANATOMY",
+            "FAIL_PRODUCT_LABEL",
+            "FAIL_PRODUCT_COLOR",
+            "FAIL_PRODUCT_CONTINUITY",
+        )
+        for f in findings
+    )
+
+    if has_fail_code:
+        status = "FAIL"
+    elif has_uninspected:
+        status = "UNINSPECTED"
+    else:
+        status = "PASS"
+
+    anatomy_verified = status == "PASS"
+    repair_prompt: Optional[str] = None
+    escalate = False
+    if status != "PASS":
+        rp = build_anatomy_repair_prompt(
+            product_ref,
+            findings,
+            generator_failures=generator_failures,
+        )
+        repair_prompt = rp["prompt"]
+        escalate = rp["escalate_to_compositing"]
+
+    return {
+        "status": status,
+        "anatomy_verified": anatomy_verified,
+        "source": source_out,
+        "findings": findings,
+        "repair_prompt": repair_prompt,
+        "escalate_to_compositing": escalate,
+        "continuity_failed": continuity_failed,
+    }
+
+
 def evaluate_ugc_qc(
     manifest_path: Optional[Path] = None,
     *,
@@ -1472,6 +2412,9 @@ def evaluate_ugc_qc(
     confirm_manual_visual: bool = False,
     output_path: Optional[Path] = None,
     assets_dir: Optional[Path] = None,
+    product_ref_path: Optional[Path] = None,
+    product_ref_data: Optional[Dict[str, Any]] = None,
+    require_product_reference: bool = False,
 ) -> Dict[str, Any]:
     """Run full fail-closed UGC video QC evaluation on a manifest and optional subtitle/OCR inputs."""
     if manifest_data is not None:
@@ -1562,12 +2505,83 @@ def evaluate_ugc_qc(
     continuity_checklist, continuity_findings = evaluate_continuity(manifest)
     findings.extend(continuity_findings)
 
+    # Product anatomy QC (Option A: active when ref/observations/flag provided)
+    base_dir: Optional[Path] = Path(manifest_path).parent if manifest_path is not None else None
+    manifest_product_ref = manifest.get("product_reference")
+    anatomy_active = bool(
+        product_ref_data is not None
+        or product_ref_path is not None
+        or manifest_product_ref is not None
+        or manifest.get("anatomy_observations") is not None
+        or manifest.get("require_product_reference") is True
+        or require_product_reference
+    )
+    resolved_product_ref: Optional[Dict[str, Any]] = None
+    ref_base_dir: Optional[Path] = base_dir
+    if product_ref_data is not None:
+        resolved_product_ref = product_ref_data
+    elif product_ref_path is not None:
+        ref_p = Path(product_ref_path)
+        ref_base_dir = ref_p.parent
+        try:
+            resolved_product_ref = load_product_reference(ref_p)
+        except FileNotFoundError:
+            resolved_product_ref = None
+    elif isinstance(manifest_product_ref, dict):
+        resolved_product_ref = manifest_product_ref
+    elif isinstance(manifest_product_ref, str) and manifest_product_ref.strip():
+        raw_mp = Path(os.path.expanduser(manifest_product_ref.strip()))
+        ref_p = raw_mp if raw_mp.is_absolute() or base_dir is None else base_dir / raw_mp
+        ref_base_dir = ref_p.parent
+        try:
+            resolved_product_ref = load_product_reference(ref_p)
+        except FileNotFoundError:
+            resolved_product_ref = None
+
+    raw_gf = manifest.get("generator_failures", 0)
+    if isinstance(raw_gf, bool):
+        gen_failures = 0
+    else:
+        try:
+            gen_failures = max(0, int(raw_gf))
+        except (TypeError, ValueError):
+            gen_failures = 0
+
+    anatomy_res = evaluate_product_anatomy(
+        resolved_product_ref,
+        observations=manifest.get("anatomy_observations"),
+        ocr_texts=ocr_result.get("extracted_texts"),
+        ocr_status=ocr_status,
+        active=anatomy_active,
+        generator_failures=gen_failures,
+        base_dir=ref_base_dir,
+    )
+    findings.extend(anatomy_res["findings"])
+
+    for item in continuity_checklist:
+        if item["category"] == "packaging_cap_label_applicator":
+            if anatomy_res["continuity_failed"]:
+                item["status"] = "FAIL"
+                item["notes"].append("Product anatomy QC failed packaging/cap/label/applicator checks.")
+            elif anatomy_res["anatomy_verified"] and item["status"] != "FAIL":
+                item["status"] = "PASS"
+            break
+
     limitations: List[str] = []
     repair_actions: List[str] = []
     for f in findings:
         act = str(f.get("repair_action") or "").strip()
         if act and act not in repair_actions:
             repair_actions.append(act)
+    if anatomy_res.get("repair_prompt"):
+        rp_txt = str(anatomy_res["repair_prompt"]).strip()
+        if rp_txt and rp_txt not in repair_actions:
+            repair_actions.append(rp_txt)
+
+    if any(f["severity"] == "BLOCKER" and f["category"] == "UNVERIFIED_CLAIM" for f in findings):
+        claim_note = "FAIL_UNVERIFIED_CLAIM: Verify product claims (price/stock/BPOM/link) against official source before posting."
+        if claim_note not in repair_actions:
+            repair_actions.append(claim_note)
 
     overlay_profile = resolve_overlay_profile(
         str(manifest.get("style_preset") or ""),
@@ -1593,6 +2607,11 @@ def evaluate_ugc_qc(
     if not face_bbox_provided:
         limitations.append("face_bbox tidak tersedia; clearance wajah/rambut/tangan belum terverifikasi otomatis")
 
+    if anatomy_active and anatomy_res["anatomy_verified"] and anatomy_res["source"] != "human_review":
+        limitations.append(
+            "Product anatomy verification relies on agent-supplied visual observations rather than stdlib pixel inspection."
+        )
+
     if ocr_status != "CHECKED" and not confirm_manual_visual:
         repair_actions.append(
             "Inspect contact sheet visually or rerun with --confirm-manual-visual after verifying burned-in frame text."
@@ -1604,6 +2623,9 @@ def evaluate_ugc_qc(
     has_unverified_claim_blocker = any(
         f["severity"] == "BLOCKER" and f["category"] == "UNVERIFIED_CLAIM" for f in findings
     )
+    has_product_ref_blocker = any(
+        f["severity"] == "BLOCKER" and f["category"] == "PRODUCT_REFERENCE" for f in findings
+    )
     has_other_blocker_or_major = any(
         f["severity"] in ("BLOCKER", "MAJOR") for f in findings
     )
@@ -1612,7 +2634,13 @@ def evaluate_ugc_qc(
         qc_status = "BLOCKED_MISSING_ASSET"
     elif has_unverified_claim_blocker:
         qc_status = "BLOCKED_UNVERIFIED_CLAIM"
-    elif has_other_blocker_or_major or (ocr_status != "CHECKED" and not confirm_manual_visual):
+    elif has_product_ref_blocker:
+        qc_status = "NEEDS_PRODUCT_REFERENCE"
+    elif (
+        has_other_blocker_or_major
+        or (ocr_status != "CHECKED" and not confirm_manual_visual)
+        or (anatomy_active and not anatomy_res["anatomy_verified"])
+    ):
         qc_status = "REPAIR_REQUIRED"
     else:
         qc_status = "READY_TO_POST"
@@ -1634,6 +2662,11 @@ def evaluate_ugc_qc(
         "face_clearance_verified": face_clearance_verified,
         "overlay_profile": overlay_profile["mode"],
         "confirm_manual_visual": bool(confirm_manual_visual),
+        "product_anatomy_status": anatomy_res["status"],
+        "product_anatomy_verified": anatomy_res["anatomy_verified"],
+        "product_anatomy_source": anatomy_res["source"],
+        "product_repair_prompt": anatomy_res["repair_prompt"],
+        "escalate_to_compositing": anatomy_res["escalate_to_compositing"],
         "limitations": limitations,
         "continuity_checklist": continuity_checklist,
         "contact_sheet_path": str(manifest.get("contact_sheet_path") or ""),
