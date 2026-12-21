@@ -9,7 +9,7 @@
 | B1 | `Muse 7` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Muse 7` | `MIT` (local baseline) | `core/*`, `memory/*`, `registry/*`, `tools/*`, `cli/muse7_ctl.py`, `hooks/mem_pressure_guard.sh`, `scripts/*`, 21 `custom-skills/*`, baseline `tests/*` | Legacy `.gitignore` `Muse7logo.jpeg` reference & removed `Logo/Muse7logo.png`; X11 `x11grab :0.0` stub; outside-marker Chromium/browser-use seed |
 | B2 | `Fokus Kreator` (`studio_os`) | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Fokus Kreator` | `MIT` | `assets/presets/*.json`, `assets/hooks/hooks_21.json`, `studio/{contracts,presets,hooks,episodes,linter,prompt_compiler,edl_clipper}.py` | `calibration.py` / `CONTENT-BANK.csv`; `uv` & Python `<3.13` `pyproject.toml`; `from __future__ import annotations`; `intake/` raw clones |
 
-## 2. Distilled Reference Sources (16)
+## 2. Distilled Reference Sources (17)
 
 | # | Reference Source | Local Source Path | SPDX License | Distilled `Muse7-Agency` Files / Patterns | Excluded Upstream Assets |
 |---|---|---|---|---|---|
@@ -29,3 +29,4 @@
 | R14 | `last30days-skill` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/last30days-skill` | `MIT` | Time-bounded trend ingestion into SQLite FTS5 (`tools/research_synthesizer.py`, `memory/ledger_fts5.py`), `custom-skills/muse7-trend-research/SKILL.md` | Rust/MCP/plugin harnesses, `tests/`, `scripts/` |
 | R15 | `awesome-muse-prompts` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/awesome-muse-prompts` | `MIT` | `assets/presets/*.json` visual prompt modifiers & `studio/prompt_compiler.py` image prompt framing | `assets/thumbs/`, `data/`, `topics/` gallery files |
 | R16 | `muse-ugc-skills` | `https://github.com/Frio99/muse-ugc-skills` | `MIT` (`Copyright (c) 2026 Frio`) | `studio/prompt_compiler.py` (curly-quote normalization, Block 1 A-roll/selfie cue, Block 2 un-mirrored label lock, Block 6 quote-reading lock), `studio/linter.py` (advisory `WARN` checks under `QA-05` & `QA-08`), `custom-skills/muse7-video-agency/SKILL.md` (UGC playbook body) | Upstream `muse2api-patch`, Docker configs, `gen_image.py`, Hypit integrations |
+| R17 | `@uniyume` 108 composition taxonomy | `https://x.com/uniyume/status/2134484264792318061` | Structural taxonomy inspiration only (original EN+ID prompts written clean-room) | `assets/adjustview_catalog.json` (6 categories, 108 views `AV001`..`AV108`, 12 starter pack), `studio/adjustview.py` (`/ugc adjustview` S00-anchored wave planner) | Zero external X images downloaded/hotlinked, zero copied Japanese prose |

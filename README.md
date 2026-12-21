@@ -93,6 +93,7 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 - `/ugc` — buka menu kreator UGC (cek karakter aktif, buat video, ganti gaya/lokasi/cuaca, atau lanjut setup jika belum ada karakter)
 - `/ugc setup` — buat atau tambah karakter UGC baru (anime, fiktif realistis, atau foto diri sendiri)
 - `/ugc wild` — acak ide pakaian, lokasi, cuaca, dan konsep bebas di luar logika
+- `/ugc adjustview` — siapkan referensi semua sisi & sudut karakter (`starter` 12 tampilan / `all108` 108 tampilan, 4 gambar per wave terkunci ke `S00`)
 - `/ugc backup` — buat file backup `.tar.gz` untuk pindah ke akun Muse AI baru
 
 ## Backup & Pindah Akun

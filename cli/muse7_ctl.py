@@ -1625,6 +1625,22 @@ def cmd_ugc(args: argparse.Namespace) -> None:
                 assets_dir=cfg.assets_dir,
             )
             res = {"trigger": "/ugc wild", **remix}
+        elif action == "adjustview":
+            from studio.adjustview import build_adjustview_response
+
+            raw_views = getattr(args, "views", None)
+            view_list = [raw_views] if raw_views else None
+            res = build_adjustview_response(
+                cfg,
+                character_slug=getattr(args, "character", None),
+                pack=str(getattr(args, "pack", "starter") or "starter"),
+                category=getattr(args, "category", None),
+                view_ids=view_list,
+                wave=int(getattr(args, "wave", 1)),
+                aspect_ratio=str(getattr(args, "aspect", "9:16") or "9:16"),
+                export_gallery=bool(getattr(args, "export_gallery", False)),
+                home_dir=eff_home,
+            )
         elif action == "backup":
             passphrase = _resolve_capsule_passphrase(
                 getattr(args, "passphrase_env", None),
@@ -1934,16 +1950,23 @@ def main() -> None:
     cap_ins.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
     cap_ins.add_argument("--json", action="store_true", help="Output JSON")
 
-    ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, and backup")
+    ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, adjustview, and backup")
     ugc_parser.add_argument(
         "action",
         nargs="?",
         default="menu",
-        choices=["menu", "setup", "wild", "backup"],
+        choices=["menu", "setup", "wild", "adjustview", "backup"],
         help="UGC hub action (default: menu)",
     )
     ugc_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
     ugc_parser.add_argument("--seed", type=int, default=None, help="Deterministic seed for wild remix")
+    ugc_parser.add_argument("--pack", type=str, choices=["starter", "all108"], default="starter", help="AdjustView pack (starter=12 or all108=108)")
+    ugc_parser.add_argument("--category", type=str, default=None, help="AdjustView category filter")
+    ugc_parser.add_argument("--wave", type=int, default=1, help="AdjustView pagination wave (4 calls/wave)")
+    ugc_parser.add_argument("--character", type=str, default=None, help="Target character slug for adjustview")
+    ugc_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9", "1:1"], default="9:16", help="Aspect ratio for adjustview prompts")
+    ugc_parser.add_argument("--views", type=str, default=None, help="Comma-separated AdjustView card IDs (e.g. AV003,AV049,AV108)")
+    ugc_parser.add_argument("--export-gallery", action="store_true", help="Copy existing generated view images to ~/workspace/your_files/character_views/<slug>/")
     ugc_parser.add_argument("--output", type=str, default=None, help="Destination path for backup capsule")
     ugc_parser.add_argument("--encrypt", action="store_true", help="Encrypt backup capsule with openssl PBKDF2 + HMAC")
     ugc_parser.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")

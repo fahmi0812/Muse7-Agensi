@@ -1094,6 +1094,11 @@ def build_ugc_hub(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[
             "label": "[4] Backup & pindah akun (/ugc backup)",
             "command": "muse7agency ugc backup --json",
         },
+        {
+            "id": "5",
+            "label": "[5] Adjust View (Semua Sisi Karakter)",
+            "command": "muse7agency ugc adjustview --json",
+        },
     ]
     return {
         "trigger": "/ugc",

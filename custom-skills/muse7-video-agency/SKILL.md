@@ -38,3 +38,6 @@ Produce verified `.mp4` videos (`9:16` Shorts or `16:9` landscape), 6-tile conta
 - **Word-Anchored Edit & Calibration Loop**: Anchor B-roll overlays and callouts to spoken words (not brittle timestamps), duck pre-speech inhales to low room tone with a `~0.2s` fade-up, and hold reveals `>= 2.5s`. After 2 clean consecutive videos, promote a step to self-review; 1 user rejection demotes it back. Persist distilled factual rules only via:
   `muse7agency mem-add --category ugc:rule:<slug> --content "..." --ttl-hours 720 --json`
   (never store raw scraped text or secrets).
+- **Character Turnaround (`/ugc adjustview`)**: Generate paginated S00-anchored multi-angle character sheets (`assets/adjustview_catalog.json`, 6 categories / 108 views).
+  Use `--pack starter` (12 views, 3 waves x 4) or `--pack all108` (108 views, 27 waves x 4), filter via `--category` or `--views AV003,AV049,AV108`, and pass `--export-gallery` to copy generated images to `~/workspace/your_files/character_views/<slug>/`.
+  Never generate unanchored drifted views; keep every phase-2 call referencing `S00`.

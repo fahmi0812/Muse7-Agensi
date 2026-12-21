@@ -581,7 +581,7 @@ class TestUgcHubAndCli(unittest.TestCase):
             hub_def = build_ugc_hub(cfg, home_dir=home_dir)
             self.assertEqual(hub_def["action"], "menu")
             self.assertEqual(hub_def["characters_count"], 0)
-            self.assertEqual(len(hub_def["menu_options"]), 4)
+            self.assertEqual(len(hub_def["menu_options"]), 5)
 
             quick_roll_character(
                 cfg, "affiliate-host", "Sora Host", visual_mode="photorealistic_fictional", slug="sora-host"
@@ -602,6 +602,7 @@ class TestUgcHubAndCli(unittest.TestCase):
                     "[2] Setup / tambah karakter (/ugc setup)",
                     "[3] Acak ide baju/lokasi/cuaca/surealis (/ugc wild)",
                     "[4] Backup & pindah akun (/ugc backup)",
+                    "[5] Adjust View (Semua Sisi Karakter)",
                 ],
             )
 
@@ -650,7 +651,7 @@ class TestUgcHubAndCli(unittest.TestCase):
             self.assertEqual(menu_data["active_character"], "hana-ugc")
             self.assertEqual(menu_data["characters_count"], 1)
             self.assertEqual(menu_data["characters"][0]["visual_mode"], "anime")
-            self.assertEqual(len(menu_data["menu_options"]), 4)
+            self.assertEqual(len(menu_data["menu_options"]), 5)
 
             res_setup = self._run_ctl(env, "ugc", "setup", "--home-dir", str(home_dir), "--json")
             self.assertEqual(res_setup.returncode, 0, msg=res_setup.stderr)
