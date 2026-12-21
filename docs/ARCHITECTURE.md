@@ -80,7 +80,7 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
 
 ## 5. `QA-01..QA-15` Deterministic Rulebook
 
-All 15 rules in `studio/linter.py` default to `ERROR` severity:
+All 15 rules in `studio/linter.py` default to `ERROR` severity, with targeted non-blocking advisory `severity="WARN"` checks under `QA-05` (per-scene `> 10.0s` / language-aware chars-per-sec Muse feasibility) and `QA-08` (realistic human UGC anti-artifact cues in `visual_prompt` only):
 - `QA-01`: Zero matches against the 24 bilingual AI-slop regexes (`NO_AI_SLOP_PATTERNS`).
 - `QA-02`: Non-zero camera motion delta (`|zoom_end-zoom_start| >= 0.03` or `|pan_end-pan_start| >= 0.02`), no consecutive identical `CameraSpec.motion`, and no vague camera buzzwords (`"cinematic camera movement"`, `"gerakan sinematik"`) without a concrete move.
 - `QA-03`: Bounded 2D camera (`1.00 <= zoom <= 1.25`, `|pan_x|, |pan_y| <= 0.12`, `|roll_deg| <= 3.0`, `min_zoom >= 1.08` when `|roll_deg| >= 0.1`).

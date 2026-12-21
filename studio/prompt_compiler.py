@@ -63,7 +63,7 @@ def sanitize_dialogue_text(text: str) -> str:
     cleaned = _DIALOGUE_EXTRA_INJECTION_RE.sub("", cleaned)
     cleaned = LIKENESS_RE.sub("stylized fictional character", cleaned)
     cleaned = TRADEMARK_IP_RE.sub("stylized animated visual", cleaned)
-    cleaned = cleaned.replace('"', "'")
+    cleaned = cleaned.replace('"', "'").replace("\u201c", "'").replace("\u201d", "'")
     return " ".join(cleaned.split()).strip()
 
 
@@ -541,6 +541,16 @@ def compile_single_clip_prompt(
         b1_parts.append(
             "face completely out of frame; only hands, forearms, and upper-torso wardrobe edge visible at bottom of frame"
         )
+    else:
+        if char_data:
+            b1_parts.append("eyes open looking at lens, relaxed neutral starting expression")
+            has_selfie = "selfie" in str(episode.get("topic") or "").lower() or any(
+                "selfie" in str(s.get("visual_prompt") or "").lower() for s in scenes
+            )
+            if has_selfie:
+                b1_parts.append(
+                    "when framed as a front-camera selfie, only one hand visible while the other holds the phone"
+                )
     b1_parts.append(f"consistent voice profile throughout clip: {eff_voice}, stable pitch and vocal timbre")
     block_1 = sanitize_visual_prompt(strip_control_and_bidi("; ".join(p for p in b1_parts if p), allow_newlines=False))
 
@@ -555,10 +565,15 @@ def compile_single_clip_prompt(
             b2_parts.append(f"featured product: {product_clean}")
         if dim_clean:
             b2_parts.append(f"exact real-world dimensions: {dim_clean}")
-        b2_parts.append(
+        physics_clause = (
             "physically accurate product scale relative to adult hands, solid desk contact with natural gravity "
             "and contact shadows, realistic two-hand handling without clipping or morphing"
         )
+        if product_clean or dim_clean:
+            physics_clause += (
+                ", exact shape, colors, proportions, and crisp un-mirrored markings or labels (if present)"
+            )
+        b2_parts.append(physics_clause)
     else:
         b2_parts.append(
             "consistent spatial environment, natural gravity and grounded movement, stable background geometry "
@@ -596,13 +611,13 @@ def compile_single_clip_prompt(
 
     # Block 6: Delivery Style
     lang_name = "Indonesian" if language == "id" else "English"
-    block_6 = sanitize_visual_prompt(
-        strip_control_and_bidi(
-            f"natural conversational {lang_name} delivery, constant cadence, natural pauses only, "
-            "crisp articulation, minimal fillers, no fake laughter, no automated-answering-machine monotone",
-            allow_newlines=False,
-        )
+    b6_text = (
+        f"natural conversational {lang_name} delivery, constant cadence, natural pauses only, "
+        "crisp articulation, minimal fillers, no fake laughter, no automated-answering-machine monotone"
     )
+    if any(d.get("dialogue") for d in dialogue_timeline):
+        b6_text += "; Say only the words in quotes; never read stage directions or labels aloud."
+    block_6 = sanitize_visual_prompt(strip_control_and_bidi(b6_text, allow_newlines=False))
 
     # Block 7: Negatives
     neg_parts: List[str] = [

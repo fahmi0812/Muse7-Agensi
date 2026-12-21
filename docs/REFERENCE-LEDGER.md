@@ -9,7 +9,7 @@
 | B1 | `Muse 7` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Muse 7` | `MIT` (local baseline) | `core/*`, `memory/*`, `registry/*`, `tools/*`, `cli/muse7_ctl.py`, `hooks/mem_pressure_guard.sh`, `scripts/*`, 21 `custom-skills/*`, baseline `tests/*` | Legacy `.gitignore` `Muse7logo.jpeg` reference & removed `Logo/Muse7logo.png`; X11 `x11grab :0.0` stub; outside-marker Chromium/browser-use seed |
 | B2 | `Fokus Kreator` (`studio_os`) | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Fokus Kreator` | `MIT` | `assets/presets/*.json`, `assets/hooks/hooks_21.json`, `studio/{contracts,presets,hooks,episodes,linter,prompt_compiler,edl_clipper}.py` | `calibration.py` / `CONTENT-BANK.csv`; `uv` & Python `<3.13` `pyproject.toml`; `from __future__ import annotations`; `intake/` raw clones |
 
-## 2. Distilled Reference Sources (15)
+## 2. Distilled Reference Sources (16)
 
 | # | Reference Source | Local Source Path | SPDX License | Distilled `Muse7-Agency` Files / Patterns | Excluded Upstream Assets |
 |---|---|---|---|---|---|
@@ -28,3 +28,4 @@
 | R13 | `INDEX.md` (`story-telling` intake ledger) | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/Fokus Kreator/intake/github-winner-repos/INDEX.md` | `MIT` (under `Fokus Kreator`) | Provenance & omitted large multimedia runtime inventory (`blender`, `FFmpeg`, `three.js`, `remotion`, `manim`, `librosa`, `openverse`) | Upstream cloned repo snapshots under `intake/` |
 | R14 | `last30days-skill` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/last30days-skill` | `MIT` | Time-bounded trend ingestion into SQLite FTS5 (`tools/research_synthesizer.py`, `memory/ledger_fts5.py`), `custom-skills/muse7-trend-research/SKILL.md` | Rust/MCP/plugin harnesses, `tests/`, `scripts/` |
 | R15 | `awesome-muse-prompts` | `/home/fahmi/Downloads/LAB GITHUB/EXPERIMENTAL/MUSE BRAIN OTONOM/Source/awesome-muse-prompts` | `MIT` | `assets/presets/*.json` visual prompt modifiers & `studio/prompt_compiler.py` image prompt framing | `assets/thumbs/`, `data/`, `topics/` gallery files |
+| R16 | `muse-ugc-skills` | `https://github.com/Frio99/muse-ugc-skills` | `MIT` (`Copyright (c) 2026 Frio`) | `studio/prompt_compiler.py` (curly-quote normalization, Block 1 A-roll/selfie cue, Block 2 un-mirrored label lock, Block 6 quote-reading lock), `studio/linter.py` (advisory `WARN` checks under `QA-05` & `QA-08`), `custom-skills/muse7-video-agency/SKILL.md` (UGC playbook body) | Upstream `muse2api-patch`, Docker configs, `gen_image.py`, Hypit integrations |

@@ -1,4 +1,5 @@
 """Deterministic QA-01..QA-15 pre-render and publish-pack linter for Muse7-Agency Studio."""
+import math
 import re
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
@@ -97,6 +98,35 @@ _PUBLISH_DISCLOSURE_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+
+_NEGATION_PREFIX_RE = re.compile(
+    r"\b(?:no|not|never|without|avoid|tanpa|bukan)\s+(?:a\s+|an\s+|any\s+)?$",
+    re.IGNORECASE,
+)
+_OILY_SKIN_RE = re.compile(
+    r"\b(?:"
+    r"(?:glossy|dewy|shiny)\s+(?:skin|face|forehead|cheeks?|complexion|nose)|"
+    r"(?:skin|face|forehead|cheeks?|complexion|nose)\s+(?:is\s+|looks?\s+|with\s+)?(?:glossy|dewy|shiny)"
+    r")\b",
+    re.IGNORECASE,
+)
+_CRYING_GRIMACE_RE = re.compile(
+    r"\b(?:crying|disgusted\s+frown|nose[\s-]?scrunch)\b",
+    re.IGNORECASE,
+)
+_FINE_FINGER_RE = re.compile(
+    r"\b(?:snapping\s+fingers|rapid\s+page\s+flipping|pinching\s+tiny|threading\s+a\s+needle)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_unnegated_match(pattern: re.Pattern, text: str) -> Optional[str]:
+    for match in pattern.finditer(text):
+        prefix = text[max(0, match.start() - 32):match.start()]
+        if _NEGATION_PREFIX_RE.search(prefix):
+            continue
+        return match.group(0)
+    return None
 
 
 def _finding(
@@ -220,7 +250,9 @@ def lint_episode(
     language = str(episode.get("language") or "")
     aspect_ratio = str(episode.get("aspect_ratio") or "")
     audio_mode = str(episode.get("audio_mode") or "lavfi_ambient").strip().lower()
+    asset_mode = str(episode.get("asset_mode") or "hybrid_ai").strip().lower()
     brief = episode.get("brief_6slot") if isinstance(episode.get("brief_6slot"), dict) else {}
+    ai_disclosure = str(brief.get("ai_disclosure") or "")
     scenes = list(episode.get("scenes") or [])
 
     # QA-06: Title hygiene
@@ -412,6 +444,33 @@ def lint_episode(
                     )
                 )
 
+        # QA-05: Per-scene Muse clip feasibility advisory (WARN only)
+        if math.isfinite(dur) and dur > 0.0:
+            if dur > 10.0:
+                findings.append(
+                    _finding(
+                        "QA-05",
+                        sid,
+                        f"Scene exceeds 10.0s recommended single-clip Muse length ({dur:.1f}s)",
+                        "Split into <= 10.0s segments for reliable lip-sync and motion.",
+                        severity="WARN",
+                    )
+                )
+            norm_narration = " ".join(str(narration or "").split())
+            if norm_narration:
+                chars_per_sec = len(norm_narration) / dur
+                max_cps = 22.0 if language == "id" else 18.0
+                if chars_per_sec > max_cps:
+                    findings.append(
+                        _finding(
+                            "QA-05",
+                            sid,
+                            f"Narration density {chars_per_sec:.1f} chars/sec exceeds {max_cps:.0f} chars/sec ({language or 'en'}) Muse guideline",
+                            "Trim narration copy or extend scene duration for natural lip-sync.",
+                            severity="WARN",
+                        )
+                    )
+
         # QA-08 aspect conflict in visual prompt
         if aspect_ratio == "9:16" and _ASPECT_16_9_RE.search(visual_prompt) and not _ASPECT_9_16_RE.search(visual_prompt):
             findings.append(
@@ -431,6 +490,42 @@ def lint_episode(
                     "Align visual_prompt framing with 16:9 landscape aspect.",
                 )
             )
+
+        # QA-08: Realistic human UGC anti-artifact advisory (visual_prompt only, WARN only)
+        if ai_disclosure == "realistic_synthetic" and asset_mode != "programmatic" and visual_prompt:
+            oily_hit = _has_unnegated_match(_OILY_SKIN_RE, visual_prompt)
+            if oily_hit:
+                findings.append(
+                    _finding(
+                        "QA-08",
+                        sid,
+                        f"Oily-skin trigger {oily_hit!r} in realistic visual_prompt can cause plastic glare",
+                        "Use 'natural soft sheen' instead of glossy/dewy/shiny skin wording.",
+                        severity="WARN",
+                    )
+                )
+            grimace_hit = _has_unnegated_match(_CRYING_GRIMACE_RE, visual_prompt)
+            if grimace_hit:
+                findings.append(
+                    _finding(
+                        "QA-08",
+                        sid,
+                        f"Extreme facial distortion trigger {grimace_hit!r} in realistic visual_prompt",
+                        "Use brief lip-press, quiet head-shake, relaxed forehead instead.",
+                        severity="WARN",
+                    )
+                )
+            finger_hit = _has_unnegated_match(_FINE_FINGER_RE, visual_prompt)
+            if finger_hit:
+                findings.append(
+                    _finding(
+                        "QA-08",
+                        sid,
+                        f"Fine-finger dexterity trap {finger_hit!r} in realistic visual_prompt risks hand artifacts",
+                        "Replace with clear larger hand gestures.",
+                        severity="WARN",
+                    )
+                )
 
         # QA-02 & QA-03: Camera motion & bounds
         cam = scene.get("camera") if isinstance(scene.get("camera"), dict) else {}
@@ -632,7 +727,7 @@ def lint_episode(
             )
 
     # QA-14: Synthetic media disclosure
-    disclosure = str(brief.get("ai_disclosure") or "")
+    disclosure = ai_disclosure
     if disclosure not in ("stylized_exempt", "realistic_synthetic"):
         findings.append(
             _finding(
@@ -643,7 +738,6 @@ def lint_episode(
             )
         )
     else:
-        asset_mode = str(episode.get("asset_mode") or "hybrid_ai").strip().lower()
         char_visual_mode = str(char_data.get("visual_mode") or "").strip().lower() if isinstance(char_data, dict) else ""
         char_needs_realistic = (
             char_visual_mode in ("photorealistic_fictional", "self_photo")

@@ -31,3 +31,10 @@ Produce verified `.mp4` videos (`9:16` Shorts or `16:9` landscape), 6-tile conta
 5. **Delivery & `A5` Gate**:
    - Present `~/workspace/your_files/<id>/<id>.mp4`, `<id>_sheet6.jpg`, and `publish_pack.md`.
    - Wait for explicit `A5` human confirmation before any external social posting.
+
+## Realistic UGC Playbook
+- **Photo-Reverse-Prompt (8-point, English, 350–450 words)**: Inspect person, hair/makeup, body/clothing, pose/action, camera, framing/scene, lighting/color, and imperfections. Write concrete positive prose (extend ceiling/floor for `9:16` without zooming or stretching) and end with `Final image in vertical 9:16 format.`. Note: using `"photorealistic"` triggers `QA-14` (`ai_disclosure='realistic_synthetic'`).
+- **Anti-Drift Star Topology & `State A -> State B`**: Regenerate drifted faces or broken first frames directly from `S00` (never from clip `N+1` or multi-round edits). Chain frames only for sequential physical prop states (`State A -> State B`).
+- **Word-Anchored Edit & Calibration Loop**: Anchor B-roll overlays and callouts to spoken words (not brittle timestamps), duck pre-speech inhales to low room tone with a `~0.2s` fade-up, and hold reveals `>= 2.5s`. After 2 clean consecutive videos, promote a step to self-review; 1 user rejection demotes it back. Persist distilled factual rules only via:
+  `muse7agency mem-add --category ugc:rule:<slug> --content "..." --ttl-hours 720 --json`
+  (never store raw scraped text or secrets).
