@@ -352,6 +352,44 @@ class TestBad(unittest.TestCase):
         rss_mib = rss_bytes / 1024.0 if sys.platform.startswith("linux") else rss_bytes / (1024.0 * 1024.0)
         self.assertLess(rss_mib, 1024.0)
 
+    def test_post_update_tests_timeout_at_least_300s(self):
+        from unittest import mock
+
+        recorded_timeouts = {}
+
+        real_run = subprocess.run
+
+        def spy_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and "unittest" in cmd and "discover" in cmd:
+                recorded_timeouts["tests"] = kwargs.get("timeout")
+            elif isinstance(cmd, list) and any(str(x).endswith("muse7_ctl.py") for x in cmd):
+                if "init" in cmd:
+                    recorded_timeouts["init"] = kwargs.get("timeout")
+                elif "doctor" in cmd:
+                    recorded_timeouts["doctor"] = kwargs.get("timeout")
+            return real_run(cmd, *args, **kwargs)
+
+        repo2 = Path(self.tmp_dir.name) / "repo2_timeout"
+        subprocess.run(["git", "clone", str(self.bare_dir), str(repo2)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "config", "user.name", "Test User"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "config", "user.email", "test@muse7.local"], check=True, capture_output=True)
+        (repo2 / "timeout_check.txt").write_text("ok", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo2), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "commit", "-m", "Timeout check commit"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "push", "origin", "main"], check=True, capture_output=True)
+
+        with mock.patch("tools.self_updater.subprocess.run", side_effect=spy_run):
+            res = run_self_update(
+                muse7_home=self.repo_dir,
+                data_dir=self.data_dir,
+                home_dir=self.home,
+                install_shim=False,
+            )
+        self.assertEqual(res["status"], "OK")
+        self.assertGreaterEqual(recorded_timeouts.get("tests", 0), 300)
+        self.assertEqual(recorded_timeouts.get("init"), 120)
+        self.assertEqual(recorded_timeouts.get("doctor"), 120)
+
 
 if __name__ == "__main__":
     unittest.main()

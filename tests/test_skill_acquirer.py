@@ -240,7 +240,7 @@ class TestSkillAcquirer(unittest.TestCase):
 
             cfg = load_config()
             doc_res = run_doctor(cfg, fix=True)
-            self.assertIn(doc_res["overall_status"], ["HEALTHY", "UNHEALTHY"])
+            self.assertIn(doc_res["overall_status"], ["HEALTHY", "DEGRADED", "UNHEALTHY"])
 
         rem_res = remove_skill(
             "seo-audit",

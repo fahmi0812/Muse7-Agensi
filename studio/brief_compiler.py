@@ -63,6 +63,8 @@ def _resolve_audio_mode(audio_path: Optional[Path], requested_mode: Optional[str
     if audio_path is not None:
         return "user_audio"
     req = str(requested_mode or "").strip().lower()
+    if req == "lavfi_ambient":
+        return "lavfi_ambient"
     if req in ("user_audio", "speech", "tts"):
         caps = probe_ffmpeg_capabilities()
         if caps.get("local_tts") or req == "user_audio":

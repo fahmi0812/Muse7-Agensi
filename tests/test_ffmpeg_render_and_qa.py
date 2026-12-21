@@ -47,6 +47,7 @@ def _three_scene_spec() -> dict:
         "language": "id",
         "aspect_ratio": "9:16",
         "style_preset": "cyber-forensics",
+        "audio_mode": "lavfi_ambient",
         "brief_6slot": {
             "hook_tension": "Satu driver kecil menahan RAM VM tanpa terlihat.",
             "audience_stakes": "Proses build melambat saat halaman masuk swap.",

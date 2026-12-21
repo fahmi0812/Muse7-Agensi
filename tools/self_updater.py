@@ -404,6 +404,7 @@ def run_self_update(
 
     check_failed = False
     for name, cmd in checks:
+        check_timeout = 300 if name == "tests" else 120
         try:
             res = subprocess.run(
                 cmd,
@@ -411,7 +412,7 @@ def run_self_update(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                timeout=120,
+                timeout=check_timeout,
                 env=env_update,
             )
             passed = res.returncode == 0

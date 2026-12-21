@@ -5,12 +5,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from studio.brief_compiler import (
+    _resolve_audio_mode,
     compile_from_prompt,
     compile_from_spec,
     compile_from_spec_file,
@@ -169,30 +171,31 @@ class TestEpisodesAndBriefCompilers(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             studio_dir = Path(tmp) / "studio"
-            ep_id = compile_from_prompt(
-                "Cara kerja cgroup memory limit dan swap pada kontainer Linux",
-                style_preset="line-diagram",
-                target_duration_sec=24,
-                asset_mode=AssetMode.PROGRAMMATIC,
-                studio_dir=studio_dir,
-            )
-            self.assertEqual(ep_id["language"], "id")
-            self.assertLessEqual(ep_id["scenes"][0]["duration_sec"], 3.5)
-            self.assertEqual(ep_id["audio_mode"], "lavfi_ambient")
-            self.assertLessEqual(ep_id["brief_6slot"]["pacing_wpm"], 95)
-            self.assertTrue(ep_id["qa_summary"]["passed"], ep_id["qa_summary"])
+            with mock.patch("studio.brief_compiler.probe_ffmpeg_capabilities", return_value={"local_tts": False}):
+                ep_id = compile_from_prompt(
+                    "Cara kerja cgroup memory limit dan swap pada kontainer Linux",
+                    style_preset="line-diagram",
+                    target_duration_sec=24,
+                    asset_mode=AssetMode.PROGRAMMATIC,
+                    studio_dir=studio_dir,
+                )
+                self.assertEqual(ep_id["language"], "id")
+                self.assertLessEqual(ep_id["scenes"][0]["duration_sec"], 3.5)
+                self.assertEqual(ep_id["audio_mode"], "lavfi_ambient")
+                self.assertLessEqual(ep_id["brief_6slot"]["pacing_wpm"], 95)
+                self.assertTrue(ep_id["qa_summary"]["passed"], ep_id["qa_summary"])
 
-            ep_en = compile_from_prompt(
-                "Why memory ballooning triggers swap latency on cloud Linux hosts",
-                style_preset="cyber-forensics",
-                target_duration_sec=24,
-                asset_mode=AssetMode.HYBRID_AI,
-                studio_dir=studio_dir,
-            )
-            self.assertEqual(ep_en["language"], "en")
-            self.assertLessEqual(ep_en["scenes"][0]["duration_sec"], 3.5)
-            self.assertLessEqual(ep_en["brief_6slot"]["pacing_wpm"], 95)
-            self.assertTrue(ep_en["qa_summary"]["passed"], ep_en["qa_summary"])
+                ep_en = compile_from_prompt(
+                    "Why memory ballooning triggers swap latency on cloud Linux hosts",
+                    style_preset="cyber-forensics",
+                    target_duration_sec=24,
+                    asset_mode=AssetMode.HYBRID_AI,
+                    studio_dir=studio_dir,
+                )
+                self.assertEqual(ep_en["language"], "en")
+                self.assertLessEqual(ep_en["scenes"][0]["duration_sec"], 3.5)
+                self.assertLessEqual(ep_en["brief_6slot"]["pacing_wpm"], 95)
+                self.assertTrue(ep_en["qa_summary"]["passed"], ep_en["qa_summary"])
 
     def test_spec_file_ingestion_and_wpm_trimming(self):
         spec = {
@@ -202,6 +205,7 @@ class TestEpisodesAndBriefCompilers(unittest.TestCase):
             "aspect_ratio": "9:16",
             "style_preset": "cyber-forensics",
             "character_preset": "char-host-analyst",
+            "audio_mode": "lavfi_ambient",
             "brief_6slot": {
                 "hook_tension": "Satu driver kecil menahan 80 persen RAM VM tanpa terlihat.",
                 "audience_stakes": "Proses build dan render tiba-tiba masuk swap dan melambat.",
@@ -255,6 +259,49 @@ class TestEpisodesAndBriefCompilers(unittest.TestCase):
                 studio_dir=studio_dir,
             )
             self.assertLessEqual(ep_trimmed["brief_6slot"]["pacing_wpm"], 95)
+
+    def test_explicit_lavfi_ambient_not_upgraded_to_tts(self):
+        with mock.patch("studio.brief_compiler.probe_ffmpeg_capabilities", return_value={"local_tts": True}):
+            self.assertEqual(_resolve_audio_mode(None, "lavfi_ambient"), "lavfi_ambient")
+
+        from studio.ffmpeg_renderer import build_master_audio
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ep_dir = Path(tmp) / "ep_ambient"
+            (ep_dir / "audio").mkdir(parents=True, exist_ok=True)
+            calls = []
+
+            class _FakeRes:
+                exit_code = 0
+                stderr = ""
+
+            class _FakeCoord:
+                def run_worker(self, cmd, timeout_sec=90):
+                    calls.append(list(cmd))
+                    Path(cmd[-1]).write_bytes(b"fake-m4a")
+                    return _FakeRes()
+
+            episode = {
+                "audio_mode": "lavfi_ambient",
+                "scenes": [{"scene_id": "S01", "duration_sec": 3.0, "narration": "Halo dunia."}],
+            }
+            with mock.patch(
+                "studio.ffmpeg_renderer.probe_ffmpeg_capabilities",
+                return_value={"local_tts": True, "local_tts_path": "/usr/bin/fake-tts"},
+            ):
+                with mock.patch(
+                    "studio.ffmpeg_renderer.CapabilityRegistry.is_capability_locked",
+                    return_value=False,
+                ):
+                    with mock.patch(
+                        "studio.ffmpeg_renderer._probe_audio_duration",
+                        return_value=3.0,
+                    ):
+                        _, _, actual_mode = build_master_audio(episode, ep_dir, coordinator=_FakeCoord())
+
+            self.assertEqual(actual_mode, "lavfi_ambient")
+            self.assertTrue(calls)
+            self.assertFalse(any("/usr/bin/fake-tts" in c for c in calls))
 
 
 class TestLinterQA01ToQA15(unittest.TestCase):

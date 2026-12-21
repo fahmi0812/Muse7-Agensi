@@ -69,20 +69,30 @@ class TestWave2Hardening(unittest.TestCase):
         self.assertEqual(local_plan["decision"], "LOCAL")
 
     def test_doctor_readonly_healthy_and_studio_toolchain(self):
+        fake_decision = GovDecision(
+            action="SERIAL_ONLY",
+            concurrency=1,
+            reason="mock healthy",
+            mem_available_mib=1024.0,
+            psi_some_avg10=0.0,
+            swap_usage_pct=0.0,
+            self_rss_mib=12.0,
+        )
         with tempfile.TemporaryDirectory() as tmpdir:
             with patch.dict(os.environ, {"MUSE7_DATA_DIR": tmpdir}):
-                cfg = Muse7Config()
-                report_fix = run_doctor(cfg=cfg, fix=True)
-                self.assertEqual(report_fix["overall_status"], "HEALTHY")
-                self.assertIn("studio_toolchain", report_fix["checks"])
-                self.assertTrue(report_fix["checks"]["studio_toolchain"]["ffmpeg_available"])
-                self.assertTrue(report_fix["checks"]["studio_toolchain"]["ffprobe_available"])
-                self.assertTrue(report_fix["checks"]["studio_toolchain"]["has_caption_tier"])
-                self.assertTrue(report_fix["checks"]["studio_toolchain"]["assets_within_budget"])
+                with patch.object(ResourceGovernor, "evaluate", return_value=fake_decision):
+                    cfg = Muse7Config()
+                    report_fix = run_doctor(cfg=cfg, fix=True)
+                    self.assertEqual(report_fix["overall_status"], "HEALTHY")
+                    self.assertIn("studio_toolchain", report_fix["checks"])
+                    self.assertTrue(report_fix["checks"]["studio_toolchain"]["ffmpeg_available"])
+                    self.assertTrue(report_fix["checks"]["studio_toolchain"]["ffprobe_available"])
+                    self.assertTrue(report_fix["checks"]["studio_toolchain"]["has_caption_tier"])
+                    self.assertTrue(report_fix["checks"]["studio_toolchain"]["assets_within_budget"])
 
-                report_ro = run_doctor(cfg=cfg, fix=False)
-                self.assertIn("overall_status", report_ro)
-                self.assertEqual(report_ro["overall_status"], "HEALTHY")
+                    report_ro = run_doctor(cfg=cfg, fix=False)
+                    self.assertIn("overall_status", report_ro)
+                    self.assertEqual(report_ro["overall_status"], "HEALTHY")
 
 
 if __name__ == "__main__":

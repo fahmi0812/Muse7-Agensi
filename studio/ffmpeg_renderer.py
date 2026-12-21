@@ -334,7 +334,12 @@ def build_master_audio(
         actual_mode = "user_audio"
     else:
         used_tts = False
-        if caps.get("local_tts") and not CapabilityRegistry(resolved_cfg.db_path).is_capability_locked("tts"):
+        ep_audio_mode = str(episode.get("audio_mode") or "").strip().lower()
+        if (
+            ep_audio_mode in ("tts", "speech")
+            and caps.get("local_tts")
+            and not CapabilityRegistry(resolved_cfg.db_path).is_capability_locked("tts")
+        ):
             raw_wav = resolve_safe_path(ep_dir, "audio/tts_raw.wav")
             full_text = " ".join(str(sc.get("narration") or "") for sc in scenes).strip()
             if full_text:
