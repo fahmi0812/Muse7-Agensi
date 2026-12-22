@@ -16,6 +16,7 @@ from studio.episodes import (
     save_episode,
 )
 from studio.linter import lint_publish_pack
+from studio.shortform import render_metrics_template
 
 
 def _atomic_stage_bytes(src_path: Path, dst_path: Path) -> Path:
@@ -170,6 +171,9 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
             ]
         )
 
+    body = body + "\n" + render_metrics_template(
+        str(brief.get("evidence_status") or "hipotesis"), language=lang
+    )
     findings = lint_publish_pack(body, language=lang, ai_disclosure=disclosure, title=title)
     errors = [f for f in findings if f.get("severity") == "ERROR"]
     if errors:

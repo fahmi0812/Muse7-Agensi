@@ -1391,6 +1391,35 @@ def _studio_growth(args: argparse.Namespace, trace_id: str) -> int:
         elif action == "outlier":
             result = growth.compute_outliers(Path(args.csv), min_breakout_ratio=float(args.min_ratio))
             msg = f"Computed {len(result['outliers'])} outlier(s) across {result['account_count']} account(s)"
+        elif action == "evidence":
+            from studio.shortform import lint_shortform_brief, load_shortform_rules, scan_myth_claims
+
+            result = {"myth_scan": scan_myth_claims(args.text or "")}
+            if getattr(args, "spec_file", None):
+                raw_brief = read_safe_text_file(Path(args.spec_file), max_bytes=1 * 1024 * 1024)
+                parsed_brief = json.loads(raw_brief.lstrip("\ufeff"))
+                if not isinstance(parsed_brief, dict):
+                    raise ValueError("Evidence spec file must be a JSON object (short-form brief)")
+                brief_obj = parsed_brief.get("shortform") if isinstance(parsed_brief.get("shortform"), dict) else parsed_brief
+                result["brief_qa"] = lint_shortform_brief(brief_obj)
+            result["rules_version"] = load_shortform_rules(assets_dir=cfg.assets_dir).get("rules_version")
+            msg = f"Evidence scan: {result['myth_scan']['overall_status']} ({len(result['myth_scan']['findings'])} finding(s))"
+        elif action == "experiment":
+            from studio.shortform import evaluate_paired_experiment
+
+            raw_exp = read_safe_text_file(Path(args.spec_file), max_bytes=2 * 1024 * 1024)
+            parsed_exp = json.loads(raw_exp.lstrip("\ufeff"))
+            if isinstance(parsed_exp, list):
+                pairs_list, exp_id = parsed_exp, args.experiment
+            elif isinstance(parsed_exp, dict):
+                pairs_list = parsed_exp.get("pairs")
+                exp_id = args.experiment or parsed_exp.get("experiment_id") or "B"
+            else:
+                raise ValueError("Experiment spec must be a JSON list or object with 'pairs'")
+            if not isinstance(pairs_list, list):
+                raise ValueError("Experiment spec must contain a 'pairs' list")
+            result = evaluate_paired_experiment(pairs_list, experiment_id=str(exp_id))
+            msg = f"Experiment {result['experiment_id']}: {result['decision']} ({result['n_pairs']} pairs)"
         elif action == "triage":
             raw_spec = read_safe_text_file(Path(args.spec_file), max_bytes=1 * 1024 * 1024)
             parsed_spec = json.loads(raw_spec.lstrip("\ufeff"))
@@ -1682,7 +1711,7 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_res.add_argument("--persist-memory", action="store_true", help="Store research summary in MemoryStore (14d TTL)")
     p_res.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
-    p_growth = st_sub.add_parser("growth", help="Creator growth diagnostics (hook, compliance, retention, outlier, triage)")
+    p_growth = st_sub.add_parser("growth", help="Creator growth diagnostics (hook, compliance, retention, outlier, triage, evidence, experiment)")
     g_sub = p_growth.add_subparsers(dest="growth_cmd", required=True)
 
     g_hook = g_sub.add_parser("hook", help="Score bilingual short-form hook anti-patterns")
@@ -1710,6 +1739,16 @@ def _build_studio_parser(subparsers: Any) -> None:
     g_tri.add_argument("--spec-file", type=str, required=True, help="JSON file containing scores dict")
     g_tri.add_argument("--goal", choices=["make_money", "open_source", "fun"], default="make_money", help="Rubric weighting goal")
     g_tri.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_ev = g_sub.add_parser("evidence", help="Evidence-graded short-form myth scan (QA-SF03) + brief QA-SF01..08")
+    g_ev.add_argument("--text", type=str, default="", help="Copy text to scan for myth claims")
+    g_ev.add_argument("--spec-file", type=str, default=None, help="JSON short-form brief to QA-lint")
+    g_ev.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    g_exp = g_sub.add_parser("experiment", help="Paired-block A/B/C experiment decision (Wilcoxon, 15-25 pairs)")
+    g_exp.add_argument("--spec-file", type=str, required=True, help="JSON {experiment_id, pairs:[{pair_id,a,b}]}")
+    g_exp.add_argument("--experiment", choices=["A", "B", "C"], default=None, help="Experiment id override")
+    g_exp.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
 
 def cmd_onboard(args: argparse.Namespace) -> None:

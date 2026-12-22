@@ -1,4 +1,4 @@
-"""Tests for SkillRouter, Synonym Expansion, and all 24 Muse7-Agency Custom Skills."""
+"""Tests for SkillRouter, Synonym Expansion, and all 25 Muse7-Agency Custom Skills."""
 import shutil
 import sys
 import tempfile
@@ -108,10 +108,10 @@ class TestSkillRouter(unittest.TestCase):
                 if r["skill_id"] == expected_skill:
                     self.assertEqual(r["status"], "AVAILABLE")
 
-    def test_24_skills_count_and_3_new_creator_skills_routed(self):
+    def test_25_skills_count_and_3_new_creator_skills_routed(self):
         custom_skills_dir = REPO_ROOT / "custom-skills"
         skill_files = sorted(custom_skills_dir.glob("*/SKILL.md"))
-        self.assertEqual(len(skill_files), 24)
+        self.assertEqual(len(skill_files), 25)
 
         self.router.build_index(
             custom_skills_dir=custom_skills_dir,

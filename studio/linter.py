@@ -7,6 +7,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 from core.taint_guard import TaintGuard
 from studio.growth import audit_compliance, preview_caption_fold, score_hook_bilingual
 from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, load_preset
+from studio.shortform import scan_myth_claims
 
 NO_AI_SLOP_PATTERNS: Tuple[Tuple[str, str, re.Pattern], ...] = (
     ("SLOP-01", "di era digital", re.compile(r"di era digital", re.IGNORECASE)),
@@ -242,7 +243,7 @@ def lint_episode(
     data_dir: Optional[Path] = None,
     strict_growth: bool = False,
 ) -> Dict[str, Any]:
-    """Run deterministic QA-01..QA-15 and GROWTH-01..03 checks over an episode dict and optional HostSyscallBatch."""
+    """Run deterministic QA-01..QA-15 and GROWTH-01..03/05 checks over an episode dict and optional HostSyscallBatch."""
     findings: List[Dict[str, Any]] = []
     guard = TaintGuard()
 
@@ -814,6 +815,20 @@ def lint_episode(
                     )
                 )
 
+    # GROWTH-05: evidence-graded myth-claim scan (QA-SF03)
+    if compliance_corpus:
+        for hit in scan_myth_claims(compliance_corpus)["findings"]:
+            if hit["status"] == "fail":
+                findings.append(
+                    _finding(
+                        "GROWTH-05",
+                        "episode",
+                        f"Myth claim {hit['myth_id']}: {hit['matched_text']!r}",
+                        hit["suggestion"],
+                        severity=growth_sev,
+                    )
+                )
+
     error_count = sum(1 for f in findings if f["severity"] == "ERROR")
     warn_count = sum(1 for f in findings if f["severity"] != "ERROR")
     return {
@@ -831,7 +846,7 @@ def lint_publish_pack(
     ai_disclosure: str,
     title: str = "",
 ) -> List[Dict[str, Any]]:
-    """Validate publish_pack.md copy against QA-01, QA-06, QA-10, QA-14, QA-15, and GROWTH-04."""
+    """Validate publish_pack.md copy against QA-01, QA-06, QA-10, QA-14, QA-15, and GROWTH-04/05."""
     findings: List[Dict[str, Any]] = []
     guard = TaintGuard()
 
@@ -911,6 +926,19 @@ def lint_publish_pack(
                     "publish_pack",
                     f"Caption fold/hashtag advisory: {'; '.join(reasons)}",
                     "Move the primary hook inside the first 125 characters and keep hashtags <= 5.",
+                    severity="WARN",
+                )
+            )
+
+    # GROWTH-05: evidence-graded myth-claim scan (QA-SF03, WARN in publish pack)
+    for hit in scan_myth_claims(raw_pp)["findings"]:
+        if hit["status"] == "fail":
+            findings.append(
+                _finding(
+                    "GROWTH-05",
+                    "publish_pack",
+                    f"Myth claim {hit['myth_id']}: {hit['matched_text']!r}",
+                    hit["suggestion"],
                     severity="WARN",
                 )
             )

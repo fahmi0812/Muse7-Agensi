@@ -1,0 +1,133 @@
+{
+    "claims": [
+        {
+            "claim": "Ranking multi-objektif, personal per penonton, watch time dinormalisasi durasi; shares/DM sends dan kepuasan eksplisit jadi jangkar.",
+            "id": "SF-01",
+            "status": "terverifikasi"
+        },
+        {
+            "claim": "Jendela awal 3-6 detik krusial secara perilaku/UI (Meta 3s, YouTube ABCD 5s, TikTok Creative Codes 6s); bukan batas amigdala.",
+            "id": "SF-02",
+            "status": "terverifikasi"
+        },
+        {
+            "claim": "Eksplorasi konten baru via jalur khusus/bandit terkonfirmasi YouTube & Kuaishou; TikTok tidak memublikasikan kuota testing pool seragam.",
+            "id": "SF-03",
+            "status": "sebagian"
+        },
+        {
+            "claim": "Rewatch/watch time >100% bukan kepuasan murni (auto-loop, bingung, noisy watching); sistem mengoreksi duration bias dan noise.",
+            "id": "SF-04",
+            "status": "sebagian"
+        },
+        {
+            "claim": "Kebaruan moderat/optimal differentiation nyata tanpa rasio familiar:baru universal; titik optimal bergeser per audiens dan genre.",
+            "id": "SF-05",
+            "status": "sebagian"
+        },
+        {
+            "claim": "Information gap hanya bekerja bila salient + important; selain itu information avoidance/swipe dini.",
+            "id": "SF-06",
+            "status": "sebagian"
+        },
+        {
+            "claim": "Psychological detachment/self-distancing melindungi kreator (distancing g=0,518; detachment menekan burnout).",
+            "id": "SF-07",
+            "status": "terverifikasi"
+        },
+        {
+            "claim": "Prediction error menaikkan retensi video pendek; belum ada bukti kausal langsung di TikTok/Reels/Shorts.",
+            "id": "SF-08",
+            "status": "hipotesis"
+        },
+        {
+            "claim": "Open loop terkalibrasi > payoff-first; dasar perilaku Ovsiankina resumption 67%, bukan Zeigarnik (rasio recall 0,99).",
+            "id": "SF-09",
+            "status": "hipotesis"
+        },
+        {
+            "claim": "Format hibrida > familiar dan gaya bebas/persona > skrip ketat; tetapkan lewat eksperimen berpasangan 15-25 pasang.",
+            "id": "SF-10",
+            "status": "hipotesis"
+        }
+    ],
+    "decision_rules": {
+        "gagal": "Metrik primer turun signifikan atau guardrail jebol (SSR1000 <-25%, FCR1000 <-20%, R3s <-5pp).",
+        "inkonklusif": "Tidak signifikan setelah 20-25 pasang; jangan adopsi sebagai aturan.",
+        "lolos": ">=1 metrik primer (CR/SSR1000) signifikan dengan median dCR>=+5pp atau SSR1000>=+30% relatif, guardrail aman (R3s >-5pp, FCR1000 >-20%).",
+        "test": "Wilcoxon signed-rank dua arah, alpha=0.05"
+    },
+    "evidence_statuses": [
+        "terverifikasi",
+        "sebagian",
+        "hipotesis"
+    ],
+    "experiments": {
+        "A": {
+            "control": "format familiar",
+            "min_pairs": 15,
+            "recommended_pairs": "20-25",
+            "treatment": "format hibrida (optimal differentiation)"
+        },
+        "B": {
+            "control": "payoff-first",
+            "min_pairs": 15,
+            "recommended_pairs": "20-25",
+            "treatment": "open loop terkalibrasi"
+        },
+        "C": {
+            "control": "skrip terstruktur ketat",
+            "min_pairs": 15,
+            "recommended_pairs": "20-25",
+            "treatment": "gaya bebas/persona (alter ego)"
+        }
+    },
+    "metrics": {
+        "apv_pct": "Average Watch Time / Durasi x 100",
+        "cr_pct": "Complete Views / Qualified Views x 100",
+        "discovery_share_pct": "(Feed + Search views) / Total Views x 100",
+        "fcr1000": "New Followers / (Unique Viewers atau Reach) x 1000",
+        "log_lift": "ln((Views_B+1)/(Views_A+1))",
+        "read_at": [
+            "T+24h",
+            "T+7d"
+        ],
+        "ssr1000": "(Shares/Sends + Saves/Favorites) / (Qualified Views atau Reach) x 1000"
+    },
+    "qa_gates": [
+        {
+            "id": "QA-SF01",
+            "rule": "Premis terbaca <=3 detik (visual+ucapan+teks selaras)."
+        },
+        {
+            "id": "QA-SF02",
+            "rule": "Open loop wajib salience+importance eksplisit dan payoff tuntas paruh kedua."
+        },
+        {
+            "id": "QA-SF03",
+            "rule": "Tidak ada klaim mitos: amigdala 3 detik, rewatch>100%=puas, kuota testing-pool TikTok, rasio novelty universal, prediction-error sebagai hukum, Zeigarnik sebagai bukti open loop."
+        },
+        {
+            "id": "QA-SF04",
+            "rule": "Share/save reason konkret, bukan ajakan generik."
+        },
+        {
+            "id": "QA-SF05",
+            "rule": "Teks layar tidak memaksa rewatch karena kepadatan."
+        },
+        {
+            "id": "QA-SF06",
+            "rule": "Bucket durasi konsisten; tanpa padding/loop artifisial."
+        },
+        {
+            "id": "QA-SF07",
+            "rule": "Satu variabel eksperimen per pasangan; bucket/jam/subtopik/platform dikunci."
+        },
+        {
+            "id": "QA-SF08",
+            "rule": "Uji persona mencatat beban kreator 1-10 pasca-syuting."
+        }
+    ],
+    "rules_version": "2026-12-22",
+    "source": "Audit Ilmiah Klaim Konten Pendek (Versi Bersih)"
+}
