@@ -2225,6 +2225,13 @@ def main() -> None:
     cap_ins.add_argument("--passphrase-env", type=str, default=None, help="Environment variable holding capsule passphrase")
     cap_ins.add_argument("--json", action="store_true", help="Output JSON")
 
+    komik_parser = subparsers.add_parser("komik", help="Komik Bersuara projects (/komik setup|new|list), many titles")
+    komik_parser.add_argument("action", nargs="?", default="setup", choices=["setup", "new", "list"])
+    komik_parser.add_argument("--title", type=str, default=None)
+    komik_parser.add_argument("--genre", type=str, default="")
+    komik_parser.add_argument("--engine", type=str, default="full_muse", choices=["full_muse", "mix", "full_elevenlabs"])
+    komik_parser.add_argument("--json", action="store_true")
+
     ugc_parser = subparsers.add_parser("ugc", help="Creator Hub (/ugc) menu, setup, wild remix, adjustview, testreview, and backup")
     ugc_parser.add_argument(
         "action",
@@ -2403,6 +2410,24 @@ def main() -> None:
         cmd_onboard(args)
     elif args.subcommand == "capsule":
         cmd_capsule(args)
+    elif args.subcommand == "komik":
+        from core.config import Muse7Config
+        from studio.comic_projects import create_project, list_projects
+        cfg = Muse7Config()
+        try:
+            if args.action == "new":
+                if not args.title:
+                    raise ValueError("--title wajib untuk komik new")
+                res = create_project(cfg.data_dir, args.title, args.genre, args.engine)
+            elif args.action == "list":
+                res = {"projects": list_projects(cfg.data_dir)}
+            else:
+                res = {"menu": ["1. UGC", "2. Komik Bersuara"],
+                       "projects": list_projects(cfg.data_dir),
+                       "next": "komik new --title \"...\" untuk judul baru"}
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        except Exception as e:
+            print(json.dumps({"status": "ERROR", "error": str(e)})); sys.exit(5)
     elif args.subcommand == "ugc":
         cmd_ugc(args)
     elif args.subcommand == "studio":

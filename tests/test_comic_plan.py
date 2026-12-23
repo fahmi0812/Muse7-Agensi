@@ -39,3 +39,15 @@ class ComicPlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ComicProjectsTest(unittest.TestCase):
+    def test_many_titles(self):
+        import tempfile
+        from studio.comic_projects import create_project, list_projects
+        with tempfile.TemporaryDirectory() as td:
+            create_project(td, "NEMPEL: Ngaku Dulu")
+            create_project(td, "Judul Kedua!")
+            self.assertEqual([p["slug"] for p in list_projects(td)],
+                             ["judul-kedua", "nempel-ngaku-dulu"])
+            with self.assertRaises(ValueError):
+                create_project(td, "Judul Kedua!")
