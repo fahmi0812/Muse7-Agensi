@@ -6,10 +6,11 @@ style description, never copied designs, characters, or logos.
 
 VISUAL RULE (user correction 2026-12-23): a text list is NOT enough.
 At the style-choice step the agent MUST show actual reference images:
-one contact sheet per studio with the 10 representative anime
-(key visual / poster thumbnails, labeled 1-10), so the user picks
-from what the designs really look like. Never present studio choices
-as names/titles only.
+the 10 representative anime shown ONE BY ONE as individual photos
+(one photo per title, key visual / poster, labeled 1-10 with the
+title), not collapsed into a single grid/contact sheet, so the user
+picks from what each design really looks like. Never present studio
+choices as names/titles only or as one combined grid image.
 
 STYLE APPLICATION RULE: the chosen studio is a production design
 language, not a label. Apply it as TV-anime production design:
