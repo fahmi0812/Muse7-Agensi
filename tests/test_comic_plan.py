@@ -54,3 +54,11 @@ class ComicProjectsTest(unittest.TestCase):
                              ["judul-kedua", "nempel-ngaku-dulu"])
             with self.assertRaises(ValueError):
                 create_project(td, "Judul Kedua!")
+
+
+class StudioCatalogTest(unittest.TestCase):
+    def test_every_studio_has_10_examples(self):
+        from studio.studio_catalog import STUDIO_CATALOG
+        self.assertGreaterEqual(len(STUDIO_CATALOG), 15)
+        for studio,(style,titles) in STUDIO_CATALOG.items():
+            self.assertEqual(len(titles),10,studio)
