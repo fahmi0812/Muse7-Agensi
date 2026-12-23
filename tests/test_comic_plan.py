@@ -1,7 +1,7 @@
 import unittest
 from studio.comic_plan import (
     AUTONOMOUS_BRAKES, CREATOR_TRACKS, EPISODE_DEFAULTS, FLOW_STEPS,
-    REVIEW_COMMANDS, STYLE_CATALOG, movie_scale, normalize_track, season_estimate,
+    REVIEW_COMMANDS, STYLE_CATALOG, STUDIO_REFERENCES, movie_scale, normalize_track, season_estimate,
 )
 
 class ComicPlanTest(unittest.TestCase):
@@ -22,6 +22,9 @@ class ComicPlanTest(unittest.TestCase):
         for studio in ("ghibli", "mappa", "ufotable", "kyoto", "shaft", "madhouse"):
             self.assertNotIn(studio, labels)
         self.assertTrue(any(s.get("default") for s in STYLE_CATALOG))
+        # every style is choosable by its studio references
+        self.assertEqual(set(STUDIO_REFERENCES), {s["id"] for s in STYLE_CATALOG})
+        self.assertIn("Studio Ghibli", STUDIO_REFERENCES["pastoral_lukis_hangat"])
 
     def test_review_loop_and_brakes(self):
         self.assertEqual(tuple(REVIEW_COMMANDS), (

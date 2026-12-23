@@ -18,6 +18,19 @@ STYLE_CATALOG = (
     {"id": "watercolor_lembut", "label": "Watercolor lembut"},
     {"id": "chibi_lucu", "label": "Chibi lucu"},
 )
+# Studio references shown to the user when choosing a style. Names are
+# for choosing only; generation prompts use the description label so
+# generators/monetization do not trip on studio names or copied designs.
+STUDIO_REFERENCES = {
+    "pastoral_lukis_hangat": ("Studio Ghibli", "Studio Ponoc"),
+    "aksi_sinematik_cahaya": ("ufotable", "MAPPA", "A-1 Pictures"),
+    "slice_of_life_lembut": ("Kyoto Animation", "P.A. Works", "Doga Kobo"),
+    "duel_dialog_simbolik": ("Shaft", "David Production"),
+    "manhwa_webtoon_gelap": ("A-1 Pictures (Solo Leveling)", "MAPPA"),
+    "anime_full_colorful": ("Trigger", "Wit Studio", "CloverWorks"),
+    "watercolor_lembut": ("Studio Ghibli", "Science SARU", "CoMix Wave (Makoto Shinkai)"),
+    "chibi_lucu": ("Doga Kobo", "Toei Animation"),
+}
 STYLE_BUTTONS = ("pakai_ini", "coba_yang_lain", "campur_dua_gaya")
 TITLE_BUTTONS = ("pakai_judul_ini", "coba_yang_lain", "judul_sendiri")
 TITLE_CANDIDATES = 10
