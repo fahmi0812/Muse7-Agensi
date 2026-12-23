@@ -75,8 +75,18 @@ FLOW_STEPS = (
     "fondasi",        # genre, target penonton, bahasa, format
     "pilih_judul",
     "pilih_grafis_studio",  # katalog 17 studio x 10 contoh, tampil setelah judul dikunci
+    "pilih_dunia",    # WAJIB: user memilih dunia (kota/dungeon/guild/aturan
+                      # visual lokasi) dari opsi bernomor + Coba yang lain;
+                      # jangan loncat ke karakter/episode sebelum dikunci
     "story_bible",    # premis, aturan dunia, konflik, ending, outline
-    "pilih_karakter", # + sheet lokasi & properti
+    "pilih_karakter", # jumlah + nama cast
+    "buat_karakter_satu_per_satu",  # WAJIB satu tokoh per giliran: desain,
+                      # ekspresi, kostum, suara -> user kunci/revisi ->
+                      # baru tokoh berikutnya; DILARANG cast sekaligus jadi
+    "storyboard_12_halaman",  # WAJIB tampilkan 12 halaman utama episode
+                      # satu-satu (1 foto per halaman) untuk dinilai user
+                      # SEBELUM expand 24 halaman/suara/render episode;
+                      # dilarang langsung jadi video tanpa fase ini
     "season_mesin_estimasi",  # estimasi kredit satu season di depan
     "pilih_sumber_sfx",       # SFX_SOURCES 1-4, mix sebut nomor kombinasinya
     "tes_pilot_3_halaman",

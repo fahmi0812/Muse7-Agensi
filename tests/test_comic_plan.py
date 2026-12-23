@@ -31,6 +31,15 @@ class ComicPlanTest(unittest.TestCase):
             "/ugc reviewtest", "/egm brainstorm", "/egm review full critic"))
         self.assertEqual(AUTONOMOUS_BRAKES["max_revision_rounds"], 2)
         self.assertIn("story_bible", FLOW_STEPS)
+        for step in ("pilih_dunia", "buat_karakter_satu_per_satu",
+                     "storyboard_12_halaman"):
+            self.assertIn(step, FLOW_STEPS)
+        self.assertLess(FLOW_STEPS.index("pilih_dunia"),
+                        FLOW_STEPS.index("buat_karakter_satu_per_satu"))
+        self.assertLess(FLOW_STEPS.index("buat_karakter_satu_per_satu"),
+                        FLOW_STEPS.index("storyboard_12_halaman"))
+        self.assertLess(FLOW_STEPS.index("storyboard_12_halaman"),
+                        FLOW_STEPS.index("produksi_episode"))
         self.assertIn("tes_pilot_3_halaman", FLOW_STEPS)
         self.assertIn("pilih_sumber_sfx", FLOW_STEPS)
         self.assertLess(FLOW_STEPS.index("season_mesin_estimasi"),

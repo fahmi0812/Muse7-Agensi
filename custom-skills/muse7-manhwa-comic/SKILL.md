@@ -99,7 +99,15 @@ Pakai ini/Coba yang lain/Campur dua gaya; gaya terpilih diterapkan
 sebagai desain produksi anime TV (cel shading datar, kostum sederhana
 bisa digambar ulang, background painted sederhana terasa ditinggali,
 efek hanya saat aksi; dilarang splash art AI glossy/gacha, aula
-marmer mewah, ornamen emas berlebihan, glow permanen) -> story bible -> karakter 3/5/8/custom + sheet lokasi/properti
+marmer mewah, ornamen emas berlebihan, glow permanen) -> pilih dunia (opsi bernomor kota/dungeon/guild/aturan visual +
+Coba yang lain, kunci dulu) -> story bible -> karakter 3/5/8/custom
+-> buat karakter SATU PER SATU (satu tokoh per giliran: desain/
+ekspresi/kostum/suara, user kunci atau revisi, baru tokoh berikut;
+dilarang cast sekaligus jadi) + sheet lokasi/properti
+-> storyboard 12 halaman utama ditampilkan satu-satu (1 foto per
+halaman) untuk dinilai user SEBELUM expand 24 halaman/suara/render;
+dilarang langsung jadi episode/video melewati fase dunia, karakter
+satu per satu, dan 12 halaman ini
 -> season 12 + mesin + estimasi kredit season di depan (288 halaman)
 -> pilih sumber SFX (tampilkan bernomor): 1. SFX lokal (library+
 sintesis, 0 kredit) 2. SFX ElevenLabs (quote dulu) 3. SFX free
