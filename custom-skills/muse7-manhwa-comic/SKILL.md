@@ -106,7 +106,14 @@ preview di luar maks 15 dtk; dialog 140-160 kata; background hidup
 sesuai lokasi; musik tema lembut; SFX+ambience wajib per beat
 (angin/hujan/sungai/kota/dungeon mengikuti lokasi; palu, ledakan,
 pedang, pintu, langkah mengikuti sumber bunyi terlihat; Full Muse
-sintesis/library 0 kredit, ElevenLabs text-to-sound setelah quote); catatan kejadian; revisi granular +
+sintesis/library 0 kredit, ElevenLabs text-to-sound setelah quote).
+Bank SFX gratis (cek lisensi per file sebelum rilis, catat sumbernya):
+Pixabay & Mixkit (komersial, tanpa atribusi wajib, jangan jual/sebar
+file mentah), Sonniss GDC bundle (komersial tanpa atribusi, unduhan
+besar), Freesound (hanya CC0/CC BY untuk monetisasi, hindari CC BY-NC,
+atribusi bila CC BY), YouTube Audio Library (aman Content ID untuk
+YouTube). Urutan: library lokal -> bank gratis berlisensi jelas ->
+sintesis -> ElevenLabs quote. catatan kejadian; revisi granular +
 versioning) -> rilis (opening/ending, recap, preview, thumbnail,
 caption, MP4+SRT; lisensi + label AI) -> Manual/Otonom. Otonom wajib
 /ugc reviewtest (lolos rata-rata>=7, hook>=7) + /egm brainstorm +
