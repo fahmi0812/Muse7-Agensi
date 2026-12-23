@@ -46,6 +46,13 @@ EPISODE_DEFAULTS = {
     "dialogue_words": (140, 160),
     "season_episodes": 12,
     "music": "tema latar film, lembut, tidak menutupi dialog",
+    # SFX/ambience layer is REQUIRED, cued per page/beat in storyboard:
+    # ambience follows location (angin, hujan, sungai, kota, dungeon);
+    # action SFX follow visible source (palu dipukul, ledakan, pedang
+    # berdenting, pintu, langkah, monster). Full Muse: synthesized/
+    # library, 0 ElevenLabs credit. ElevenLabs mode: text-to-sound
+    # effects only after quote approval; reuse library SFX first.
+    "sfx_ambience": "wajib per beat: ambience lokasi + SFX sumber bunyi terlihat",
     "background": "hidup, menyesuaikan lokasi tokoh",
     "space": "normal, tidak terlalu rame",
     "subtitle": "putih outline hitam lower-middle, tanpa bar hitam",
@@ -55,7 +62,7 @@ EPISODE_DEFAULTS = {
 FLOW_STEPS = (
     "fondasi",        # genre, target penonton, bahasa, format
     "pilih_judul",
-    "pilih_grafis_studio",  # katalog 16 studio x 10 contoh, tampil setelah judul dikunci
+    "pilih_grafis_studio",  # katalog 17 studio x 10 contoh, tampil setelah judul dikunci
     "story_bible",    # premis, aturan dunia, konflik, ending, outline
     "pilih_karakter", # + sheet lokasi & properti
     "season_mesin_estimasi",  # estimasi kredit satu season di depan
