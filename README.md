@@ -33,7 +33,7 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    muse7agency doctor --fix --json
    python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests"
 4. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md, lalu laporkan commit terpasang, status doctor, dan hasil tes.
-5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu jalur kreatornya — UGC saja, animasi manhwa/manga/webtoon bersuara saja, atau keduanya — dan bila memilih manhwa/manga, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu mau buat apa — 1. UGC, 2. Komik Bersuara — dan bila memilih Komik Bersuara, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ### Prompt Update
@@ -49,7 +49,7 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    - Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
 3. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
 4. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests", lalu laporkan jalur yang diambil serta hasilnya.
-5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu jalur kreatornya — UGC saja, animasi manhwa/manga/webtoon bersuara saja, atau keduanya — dan bila memilih manhwa/manga, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu mau buat apa — 1. UGC, 2. Komik Bersuara — dan bila memilih Komik Bersuara, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ## Pemakaian lewat Terminal
@@ -95,6 +95,15 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 - `/ugc wild` — acak ide pakaian, lokasi, cuaca, dan konsep bebas di luar logika
 - `/ugc adjustview` — siapkan referensi semua sisi & sudut karakter (`starter` 12 tampilan / `all108` 108 tampilan, 4 gambar per wave terkunci ke `S00`)
 - `/ugc backup` — buat file backup `.tar.gz` untuk pindah ke akun Muse AI baru
+
+### Perintah Cepat `/komik` di Chat (Komik Bersuara, Banyak Judul)
+
+- `/komik setup` — **mulai sesi setup**: menu 1. UGC / 2. Komik Bersuara, lalu fondasi (genre, target penonton, bahasa, format 9:16 default) → pilih grafis → pilih judul (tombol *Coba yang lain*) → story bible → pilih karakter → season + mesin + estimasi kredit → tes pilot 3 halaman → produksi episode
+- `/komik new "Judul Baru"` — buat judul/seri baru; **bisa banyak judul**, tiap judul folder dan statusnya sendiri, tidak menimpa judul lama
+- `/komik list` — daftar semua judul beserta statusnya (draft, storyboard, suara, render, final)
+- Setelah episode/OVA selesai, Muse menanyakan lanjut **Manual atau Otonom**; mode Otonom wajib `/ugc reviewtest` + `/egm brainstorm` + `/egm review full critic` sebelum episode berikutnya
+
+Di terminal setara dengan: `muse7agency komik setup`, `muse7agency komik new --title "Judul Baru"`, `muse7agency komik list`.
 
 ## Backup & Pindah Akun
 

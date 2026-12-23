@@ -5,7 +5,7 @@ description: Komik bersuara vertikal, cast terkunci, gate G1-G6, mesin Full Muse
 
 # Muse7 Manhwa Comic — Sistem Produksi Komik Bersuara
 
-Pakai skill ini saat user ingin membuat animasi manhwa, manga, manhua,
+Perintah chat: `/komik setup` mulai sesi, `/komik new "Judul"` judul baru (bisa banyak judul), `/komik list` daftar judul. Terminal: `muse7agency komik setup|new|list`. Pakai skill ini saat user ingin membuat animasi manhwa, manga, manhua,
 webtoon, atau komik bersuara vertikal. Di awal (onboarding / pertama kali
 jalur ini dipilih) WAJIB tanya dua hal:
 
