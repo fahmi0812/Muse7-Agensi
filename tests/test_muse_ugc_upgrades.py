@@ -291,7 +291,7 @@ class TestSkillByteBudgets(unittest.TestCase):
             m = re.match(rb"^---\r?\n.*?\r?\n---\r?\n", data, re.S)
             if m:
                 total_fm += len(m.group(0))
-        self.assertLess(total_fm, 4800)
+        self.assertLess(total_fm, 5000)  # 26 skills incl. manhwa comic
 
 
 if __name__ == "__main__":

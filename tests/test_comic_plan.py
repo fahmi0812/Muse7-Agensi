@@ -1,0 +1,41 @@
+import unittest
+from studio.comic_plan import (
+    AUTONOMOUS_BRAKES, CREATOR_TRACKS, EPISODE_DEFAULTS, FLOW_STEPS,
+    REVIEW_COMMANDS, STYLE_CATALOG, movie_scale, normalize_track, season_estimate,
+)
+
+class ComicPlanTest(unittest.TestCase):
+    def test_two_tracks_and_legacy_alias(self):
+        self.assertEqual(CREATOR_TRACKS, ("ugc", "komik_bersuara"))
+        self.assertEqual(normalize_track("manhwa_manga_animation"), "komik_bersuara")
+        with self.assertRaises(ValueError):
+            normalize_track("nope")
+
+    def test_defaults(self):
+        self.assertEqual(EPISODE_DEFAULTS["format"], "9:16")
+        self.assertEqual(EPISODE_DEFAULTS["story_seconds"], 90)
+        self.assertEqual(EPISODE_DEFAULTS["pages"], 24)
+        self.assertEqual(season_estimate(), {"episodes": 12, "pages": 288})
+
+    def test_style_catalog_uses_descriptions_not_studios(self):
+        labels = " ".join(s["label"] for s in STYLE_CATALOG).lower()
+        for studio in ("ghibli", "mappa", "ufotable", "kyoto", "shaft", "madhouse"):
+            self.assertNotIn(studio, labels)
+        self.assertTrue(any(s.get("default") for s in STYLE_CATALOG))
+
+    def test_review_loop_and_brakes(self):
+        self.assertEqual(tuple(REVIEW_COMMANDS), (
+            "/ugc reviewtest", "/egm brainstorm", "/egm review full critic"))
+        self.assertEqual(AUTONOMOUS_BRAKES["max_revision_rounds"], 2)
+        self.assertIn("story_bible", FLOW_STEPS)
+        self.assertIn("tes_pilot_3_halaman", FLOW_STEPS)
+
+    def test_movie_scale(self):
+        m = movie_scale(5)
+        self.assertEqual(m["pages"], 80)
+        self.assertEqual(m["dialogue_words"], (475, 500))
+        with self.assertRaises(ValueError):
+            movie_scale(0)
+
+if __name__ == "__main__":
+    unittest.main()

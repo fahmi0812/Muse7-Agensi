@@ -1,6 +1,6 @@
 ---
 name: muse7_manhwa_comic
-description: Produksi animasi manhwa/manga/manhua bersuara vertikal (motion comic) dengan cast terkunci, gate G1-G6, dan pilihan mesin Full Muse, Mix Muse+ElevenLabs, atau Full ElevenLabs.
+description: Komik bersuara vertikal, cast terkunci, gate G1-G6, mesin Full Muse/Mix/Full ElevenLabs.
 ---
 
 # Muse7 Manhwa Comic — Sistem Produksi Komik Bersuara
@@ -86,3 +86,23 @@ UGC review test (simulasi tipe penonton: mute/scroll, fans genre, fans
 dialog, genre sebelah, skip-prone) + EGM review (blocker/major/nit) pada
 konsep, cover (uji thumbnail 300/150/90px), dan video final. Iterasi satu
 variabel per putaran.
+
+## Plan studio final (2026-12-23; sumber: studio/comic_plan.py)
+
+Menu: Lanjutkan proyek / Buat baru (1. UGC, 2. Komik Bersuara).
+Alur: fondasi (genre, penonton, bahasa, format; 9:16 default, 16:9
+layout+subtitle sendiri) -> grafis katalog deskripsi gaya (Pakai ini/
+Coba yang lain/Campur) -> judul (10 teks, cover 3 favorit, Coba yang
+lain) -> story bible -> karakter 3/5/8/custom + sheet lokasi/properti
+-> season 12 + mesin + estimasi kredit season di depan (288 halaman)
+-> pilot 3 halaman -> produksi (24 hal, 90 dtk cerita; opening/recap/
+preview di luar maks 15 dtk; dialog 140-160 kata; background hidup
+sesuai lokasi; musik tema lembut; catatan kejadian; revisi granular +
+versioning) -> rilis (opening/ending, recap, preview, thumbnail,
+caption, MP4+SRT; lisensi + label AI) -> Manual/Otonom. Otonom wajib
+/ugc reviewtest (lolos rata-rata>=7, hook>=7) + /egm brainstorm +
+/egm review full critic (0 blocker, major<=2) sebelum episode berikut;
+rem kredit quote, maks 2 revisi, berhenti bila gagal/lewat quote.
+Lanjutan Season 2 / OVA / Movie (3 babak; 1 mnt ≈ 16 hal, ±95-100 kata).
+UGC: platform, durasi, audiens, CTA, 3 hook, label AI/iklan.
+Hasil file langsung, tanpa ZIP.

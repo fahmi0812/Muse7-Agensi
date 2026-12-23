@@ -25,8 +25,10 @@ from tools.home_wiring import extract_outside_marker_sections
 _LOGGER = logging.getLogger(__name__)
 
 VALID_VISUAL_MODES: Tuple[str, ...] = ("anime", "photorealistic_fictional", "self_photo")
-# Creator track chosen at install/onboarding: UGC, manhwa/manga animation, or both.
-VALID_CREATOR_TRACKS: Tuple[str, ...] = ("ugc", "manhwa_manga_animation", "both")
+# Creator track chosen at install/onboarding: exactly two choices.
+# Legacy values normalize via studio.comic_plan.normalize_track.
+from studio.comic_plan import CREATOR_TRACKS as VALID_CREATOR_TRACKS
+from studio.comic_plan import normalize_track as _normalize_track
 # Production engine for the manhwa/manga track, matched to what the user has:
 # full_muse (built-in image+voice, no ElevenLabs credits), mix (Muse concept/
 # sheets + ElevenLabs final panels and/or voice), full_elevenlabs (all paid).
@@ -309,10 +311,10 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
             "title": "Origin & Visual Mode",
             "prompt": "Pick your creator track and character visual mode (or Quick-Roll a starter archetype).",
             "creator_tracks": [
-                {"id": "ugc", "label": "UGC creator videos"},
-                {"id": "manhwa_manga_animation", "label": "Animasi manhwa / manga / webtoon bersuara"},
-                {"id": "both", "label": "Keduanya (UGC + manhwa/manga)"},
+                {"id": "ugc", "label": "UGC"},
+                {"id": "komik_bersuara", "label": "Komik Bersuara"},
             ],
+            "comic_flow": "fondasi -> grafis -> judul -> story bible -> karakter -> season/mesin/estimasi -> pilot 3 halaman -> produksi -> rilis -> manual/otonom",
             "engine_modes": [
                 {"id": "full_muse", "label": "Full Muse (gambar+suara bawaan, tanpa kredit ElevenLabs)"},
                 {"id": "mix", "label": "Mix Muse + ElevenLabs (konsep di Muse, panel/suara final di ElevenLabs)"},
@@ -563,10 +565,9 @@ def apply_onboarding_step(
         if visual_mode not in VALID_VISUAL_MODES:
             raise ValueError(f"Invalid visual_mode {visual_mode!r}; expected one of {VALID_VISUAL_MODES}")
         draft["visual_mode"] = visual_mode
-        creator_track = str(payload.get("creator_track") or draft.get("creator_track") or "ugc").strip()
-        if creator_track not in VALID_CREATOR_TRACKS:
-            raise ValueError(f"Invalid creator_track {creator_track!r}; expected one of {VALID_CREATOR_TRACKS}")
-        draft["creator_track"] = creator_track
+        draft["creator_track"] = _normalize_track(
+            payload.get("creator_track") or draft.get("creator_track") or "ugc"
+        )
         engine_mode = str(payload.get("engine_mode") or draft.get("engine_mode") or "mix").strip()
         if engine_mode not in VALID_ENGINE_MODES:
             raise ValueError(f"Invalid engine_mode {engine_mode!r}; expected one of {VALID_ENGINE_MODES}")
