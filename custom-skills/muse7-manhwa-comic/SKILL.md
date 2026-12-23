@@ -91,9 +91,15 @@ variabel per putaran.
 
 Menu: Lanjutkan proyek / Buat baru (1. UGC, 2. Komik Bersuara).
 Alur: fondasi (genre, penonton, bahasa, format; 9:16 default, 16:9
-layout+subtitle sendiri) -> grafis katalog deskripsi gaya (Pakai ini/
-Coba yang lain/Campur) -> judul (10 teks, cover 3 favorit, Coba yang
-lain) -> story bible -> karakter 3/5/8/custom + sheet lokasi/properti
+layout+subtitle sendiri) -> judul (10 teks, cover 3 favorit, Coba yang
+lain) -> grafis studio: katalog 17 studio, WAJIB tampilkan 10 foto
+key visual/poster perwakilan satu-satu (1 foto per judul, berlabel
+nomor+judul; dilarang daftar teks saja/digabung satu grid), tombol
+Pakai ini/Coba yang lain/Campur dua gaya; gaya terpilih diterapkan
+sebagai desain produksi anime TV (cel shading datar, kostum sederhana
+bisa digambar ulang, background painted sederhana terasa ditinggali,
+efek hanya saat aksi; dilarang splash art AI glossy/gacha, aula
+marmer mewah, ornamen emas berlebihan, glow permanen) -> story bible -> karakter 3/5/8/custom + sheet lokasi/properti
 -> season 12 + mesin + estimasi kredit season di depan (288 halaman)
 -> pilot 3 halaman -> produksi (24 hal, 90 dtk cerita; opening/recap/
 preview di luar maks 15 dtk; dialog 140-160 kata; background hidup
