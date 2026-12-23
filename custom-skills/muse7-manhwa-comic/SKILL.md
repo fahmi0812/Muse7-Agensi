@@ -101,6 +101,10 @@ bisa digambar ulang, background painted sederhana terasa ditinggali,
 efek hanya saat aksi; dilarang splash art AI glossy/gacha, aula
 marmer mewah, ornamen emas berlebihan, glow permanen) -> story bible -> karakter 3/5/8/custom + sheet lokasi/properti
 -> season 12 + mesin + estimasi kredit season di depan (288 halaman)
+-> pilih sumber SFX (tampilkan bernomor): 1. SFX lokal (library+
+sintesis, 0 kredit) 2. SFX ElevenLabs (quote dulu) 3. SFX free
+internet (bank gratis, cek lisensi) 4. SFX mix (user menyebut nomor
+kombinasinya, mis. mix 1+3; rekomendasi default mix 1+3)
 -> pilot 3 halaman -> produksi (24 hal, 90 dtk cerita; opening/recap/
 preview di luar maks 15 dtk; dialog 140-160 kata; background hidup
 sesuai lokasi; musik tema lembut; SFX+ambience wajib per beat
@@ -112,8 +116,8 @@ Pixabay & Mixkit (komersial, tanpa atribusi wajib, jangan jual/sebar
 file mentah), Sonniss GDC bundle (komersial tanpa atribusi, unduhan
 besar), Freesound (hanya CC0/CC BY untuk monetisasi, hindari CC BY-NC,
 atribusi bila CC BY), YouTube Audio Library (aman Content ID untuk
-YouTube). Urutan: library lokal -> bank gratis berlisensi jelas ->
-sintesis -> ElevenLabs quote. catatan kejadian; revisi granular +
+YouTube). Dalam mix, urutan ambil: library lokal -> bank gratis berlisensi
+jelas -> sintesis -> ElevenLabs quote. catatan kejadian; revisi granular +
 versioning) -> rilis (opening/ending, recap, preview, thumbnail,
 caption, MP4+SRT; lisensi + label AI) -> Manual/Otonom. Otonom wajib
 /ugc reviewtest (lolos rata-rata>=7, hook>=7) + /egm brainstorm +

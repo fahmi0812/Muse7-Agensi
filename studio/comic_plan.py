@@ -59,6 +59,18 @@ EPISODE_DEFAULTS = {
     "delivery": "file langsung, tanpa ZIP",
 }
 
+# SFX/ambience source choice, shown with engine choice before pilot.
+# User picks one number, or 4 (mix) naming the numbers to combine,
+# e.g. "mix 1+3" or "mix 3+2". Default recommendation: mix 1+3
+# (local library + free internet banks, 0 credit); ElevenLabs (2)
+# only for exact sounds not found elsewhere, after quote approval.
+SFX_SOURCES = {
+    1: ("sfx_lokal", "library lokal + sintesis Muse, 0 kredit"),
+    2: ("sfx_elevenlabs", "text-to-sound ElevenLabs, quote+persetujuan dulu"),
+    3: ("sfx_free_internet", "Pixabay/Mixkit/Sonniss/Freesound CC0-CC BY/YT Audio Library, cek lisensi per file"),
+    4: ("sfx_mix", "campuran, user menyebut nomor kombinasinya mis. mix 1+3"),
+}
+
 FLOW_STEPS = (
     "fondasi",        # genre, target penonton, bahasa, format
     "pilih_judul",
@@ -66,6 +78,7 @@ FLOW_STEPS = (
     "story_bible",    # premis, aturan dunia, konflik, ending, outline
     "pilih_karakter", # + sheet lokasi & properti
     "season_mesin_estimasi",  # estimasi kredit satu season di depan
+    "pilih_sumber_sfx",       # SFX_SOURCES 1-4, mix sebut nomor kombinasinya
     "tes_pilot_3_halaman",
     "produksi_episode",
     "rilis",          # opening/ending, recap, preview, thumbnail, caption, MP4+SRT

@@ -1,7 +1,7 @@
 import unittest
 from studio.comic_plan import (
     AUTONOMOUS_BRAKES, CREATOR_TRACKS, EPISODE_DEFAULTS, FLOW_STEPS,
-    REVIEW_COMMANDS, STYLE_CATALOG, STUDIO_REFERENCES, movie_scale, normalize_track, season_estimate,
+    REVIEW_COMMANDS, SFX_SOURCES, STYLE_CATALOG, STUDIO_REFERENCES, movie_scale, normalize_track, season_estimate,
 )
 
 class ComicPlanTest(unittest.TestCase):
@@ -32,6 +32,10 @@ class ComicPlanTest(unittest.TestCase):
         self.assertEqual(AUTONOMOUS_BRAKES["max_revision_rounds"], 2)
         self.assertIn("story_bible", FLOW_STEPS)
         self.assertIn("tes_pilot_3_halaman", FLOW_STEPS)
+        self.assertIn("pilih_sumber_sfx", FLOW_STEPS)
+        self.assertLess(FLOW_STEPS.index("season_mesin_estimasi"),
+                        FLOW_STEPS.index("pilih_sumber_sfx"))
+        self.assertEqual(sorted(SFX_SOURCES), [1, 2, 3, 4])
 
     def test_movie_scale(self):
         m = movie_scale(5)
