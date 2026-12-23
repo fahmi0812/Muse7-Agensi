@@ -33,7 +33,7 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    muse7agency doctor --fix --json
    python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests"
 4. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md, lalu laporkan commit terpasang, status doctor, dan hasil tes.
-5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup karakter interaktif di chat dari langkah 1 (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu jalur kreatornya — UGC saja, animasi manhwa/manga/webtoon bersuara saja, atau keduanya — dan bila memilih manhwa/manga, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ### Prompt Update
@@ -49,7 +49,7 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    - Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
 3. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
 4. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests", lalu laporkan jalur yang diambil serta hasilnya.
-5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup karakter interaktif di chat dari langkah 1 (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu jalur kreatornya — UGC saja, animasi manhwa/manga/webtoon bersuara saja, atau keduanya — dan bila memilih manhwa/manga, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
 ```
 
 ## Pemakaian lewat Terminal

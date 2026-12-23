@@ -25,6 +25,14 @@ from tools.home_wiring import extract_outside_marker_sections
 _LOGGER = logging.getLogger(__name__)
 
 VALID_VISUAL_MODES: Tuple[str, ...] = ("anime", "photorealistic_fictional", "self_photo")
+# Creator track chosen at install/onboarding: UGC, manhwa/manga animation, or both.
+VALID_CREATOR_TRACKS: Tuple[str, ...] = ("ugc", "manhwa_manga_animation", "both")
+# Production engine for the manhwa/manga track, matched to what the user has:
+# full_muse (built-in image+voice, no ElevenLabs credits), mix (Muse concept/
+# sheets + ElevenLabs final panels and/or voice), full_elevenlabs (all paid).
+VALID_ENGINE_MODES: Tuple[str, ...] = ("full_muse", "mix", "full_elevenlabs")
+# Storyboard tool is a separate axis from the production engine.
+VALID_STORYBOARD_TOOLS: Tuple[str, ...] = ("muse", "elevenlabs", "canva")
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
 _DEFAULT_MEMORY_SEED = (
@@ -299,7 +307,23 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "step": 1,
             "title": "Origin & Visual Mode",
-            "prompt": "Pick your character visual mode (or Quick-Roll a starter archetype).",
+            "prompt": "Pick your creator track and character visual mode (or Quick-Roll a starter archetype).",
+            "creator_tracks": [
+                {"id": "ugc", "label": "UGC creator videos"},
+                {"id": "manhwa_manga_animation", "label": "Animasi manhwa / manga / webtoon bersuara"},
+                {"id": "both", "label": "Keduanya (UGC + manhwa/manga)"},
+            ],
+            "engine_modes": [
+                {"id": "full_muse", "label": "Full Muse (gambar+suara bawaan, tanpa kredit ElevenLabs)"},
+                {"id": "mix", "label": "Mix Muse + ElevenLabs (konsep di Muse, panel/suara final di ElevenLabs)"},
+                {"id": "full_elevenlabs", "label": "Full ElevenLabs (panel+suara di ElevenLabs per mode low/normal/high)"},
+            ],
+            "engine_prompt": "Untuk jalur manhwa/manga, pilih mesin produksi sesuai yang kamu punya: full_muse, mix, atau full_elevenlabs.",
+            "storyboard_tools": [
+                {"id": "muse", "label": "Storyboard di Muse (bawaan, gratis)"},
+                {"id": "elevenlabs", "label": "Storyboard di ElevenLabs (kredit, sebut quote dulu)"},
+                {"id": "canva", "label": "Storyboard di Canva AI (layout rapi; cek konektor Canva dulu, bukan panel final)"},
+            ],
             "visual_modes": [
                 {"id": "anime", "label": "Anime / Stylized Illustration"},
                 {"id": "photorealistic_fictional", "label": "Photorealistic Fictional Persona"},
@@ -483,6 +507,9 @@ def _build_profile_from_draft(draft: Dict[str, Any]) -> Dict[str, Any]:
         "kind": "character",
         "source": "user_overlay",
         "visual_mode": visual_mode,
+        "creator_track": str(draft.get("creator_track") or "ugc"),
+        "engine_mode": str(draft.get("engine_mode") or "mix"),
+        "storyboard_tool": str(draft.get("storyboard_tool") or "muse"),
         "name": name,
         "tagline": str(draft.get("tagline") or f"{name} ({visual_mode})"),
         "role": str(draft.get("role") or "Recurring creator host"),
@@ -536,6 +563,18 @@ def apply_onboarding_step(
         if visual_mode not in VALID_VISUAL_MODES:
             raise ValueError(f"Invalid visual_mode {visual_mode!r}; expected one of {VALID_VISUAL_MODES}")
         draft["visual_mode"] = visual_mode
+        creator_track = str(payload.get("creator_track") or draft.get("creator_track") or "ugc").strip()
+        if creator_track not in VALID_CREATOR_TRACKS:
+            raise ValueError(f"Invalid creator_track {creator_track!r}; expected one of {VALID_CREATOR_TRACKS}")
+        draft["creator_track"] = creator_track
+        engine_mode = str(payload.get("engine_mode") or draft.get("engine_mode") or "mix").strip()
+        if engine_mode not in VALID_ENGINE_MODES:
+            raise ValueError(f"Invalid engine_mode {engine_mode!r}; expected one of {VALID_ENGINE_MODES}")
+        draft["engine_mode"] = engine_mode
+        storyboard_tool = str(payload.get("storyboard_tool") or draft.get("storyboard_tool") or "muse").strip()
+        if storyboard_tool not in VALID_STORYBOARD_TOOLS:
+            raise ValueError(f"Invalid storyboard_tool {storyboard_tool!r}; expected one of {VALID_STORYBOARD_TOOLS}")
+        draft["storyboard_tool"] = storyboard_tool
         if payload.get("convert_legacy"):
             legacy = extract_legacy_soul_summary(eff_home, config.data_dir)
             if legacy.get("detected_name") and not draft.get("name"):
@@ -1103,6 +1142,11 @@ def build_ugc_hub(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[
             "id": "6",
             "label": "[6] Test Review (Uji Video, Ide & Affiliate)",
             "command": "muse7agency ugc testreview --json",
+        },
+        {
+            "id": "7",
+            "label": "[7] Animasi manhwa/manga bersuara (skill muse7_manhwa_comic)",
+            "command": "muse7agency onboard --step 1 --json",
         },
     ]
     return {

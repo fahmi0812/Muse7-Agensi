@@ -476,7 +476,7 @@ if [[ $LOCAL_CHECK -eq 0 ]]; then
         python3 "$CTL_PY" doctor --fix --json
 fi
 
-# 5. Wire home profiles, sync 24 custom-skills with manifest, and install shims
+# 5. Wire home profiles, sync custom-skills with manifest, and install shims
 MANIFEST_PATH="$DATA_DIR_ABS/workspace_skills_manifest.json"
 if [[ $WIRE_HOME -eq 1 ]]; then
     echo "[DEPLOY] Running wire-home integration..."

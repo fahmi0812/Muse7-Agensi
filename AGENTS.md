@@ -6,3 +6,4 @@
 - **Hard Policy Gates**: Zero retry/bypass on `403 video_not_available` (`capabilities.locked=1`); zero CAPTCHA bypass; human `A5` gate before external posting; final attested outputs delivered atomically to `~/workspace/your_files/`.
 - **Resilience & Self-Update**: `DeadEndTracker` (fail 2x pivot, 3x skip, identical 2x abort); guard `hooks/mem_pressure_guard.sh` (`<235 MiB` PGID RSS); `muse7update --json` / `--rollback`.
 - **Creator Hub**: `/ugc <cmd>` -> `muse7agency ugc <cmd> --json` (menu|setup|wild|adjustview|testreview|backup); `onboard --check --json`; `capsule export|import`.
+- **Manhwa/Manga Comic**: skill `custom-skills/muse7-manhwa-comic/SKILL.md` (gate G1-G6, cast inti 5, panel 9:16 satu-satu, quote sebelum generate berbayar, video AI default OFF); onboarding langkah 1 menanyakan jalur kreator (UGC / manhwa-manga / keduanya) dan mesin (`full_muse` | `mix` | `full_elevenlabs`).
