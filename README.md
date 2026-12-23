@@ -98,7 +98,7 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 
 ### Perintah Cepat `/komik` di Chat (Komik Bersuara, Banyak Judul)
 
-- `/komik setup` — **mulai sesi setup**: menu 1. UGC / 2. Komik Bersuara, lalu fondasi (genre, target penonton, bahasa, format 9:16 default) → pilih grafis dari katalog referensi studio (Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, Trigger, Wit, Science SARU, dan lain-lain; nama studio untuk memilih, prompt generate memakai deskripsi gayanya) → pilih judul (tombol *Coba yang lain*) → story bible → pilih karakter → season + mesin + estimasi kredit → tes pilot 3 halaman → produksi episode
+- `/komik setup` — **mulai sesi setup**: menu 1. UGC / 2. Komik Bersuara, lalu fondasi (genre, target penonton, bahasa, format 9:16 default) → pilih judul (tombol *Coba yang lain*) → **pilih grafis studio** dari katalog 16 studio × 10 contoh anime perwakilan (Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, A-1, Trigger, Wit, Science SARU, CoMix Wave, CloverWorks, Madhouse, Bones, Toei, P.A. Works, David Production; nama studio untuk memilih, prompt generate memakai deskripsi gayanya) → story bible → pilih karakter → season + mesin + estimasi kredit → tes pilot 3 halaman → produksi episode
 - `/komik new "Judul Baru"` — buat judul/seri baru; **bisa banyak judul**, tiap judul folder dan statusnya sendiri, tidak menimpa judul lama
 - `/komik list` — daftar semua judul beserta statusnya (draft, storyboard, suara, render, final)
 - Setelah episode/OVA selesai, Muse menanyakan lanjut **Manual atau Otonom**; mode Otonom wajib `/ugc reviewtest` + `/egm brainstorm` + `/egm review full critic` sebelum episode berikutnya

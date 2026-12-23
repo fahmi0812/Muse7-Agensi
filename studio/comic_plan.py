@@ -54,8 +54,8 @@ EPISODE_DEFAULTS = {
 
 FLOW_STEPS = (
     "fondasi",        # genre, target penonton, bahasa, format
-    "pilih_grafis",
     "pilih_judul",
+    "pilih_grafis_studio",  # katalog 16 studio x 10 contoh, tampil setelah judul dikunci
     "story_bible",    # premis, aturan dunia, konflik, ending, outline
     "pilih_karakter", # + sheet lokasi & properti
     "season_mesin_estimasi",  # estimasi kredit satu season di depan
