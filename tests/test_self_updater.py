@@ -390,6 +390,72 @@ class TestBad(unittest.TestCase):
         self.assertEqual(recorded_timeouts.get("init"), 120)
         self.assertEqual(recorded_timeouts.get("doctor"), 120)
 
+    def test_update_adopts_preexisting_bundled_skills_and_keeps_user_only(self):
+        repo_skills = self.repo_dir / "custom-skills"
+        (repo_skills / "muse7-social-agent").mkdir(parents=True)
+        (repo_skills / "muse7-social-agent" / "SKILL.md").write_text("# Social v1\n", encoding="utf-8")
+        (repo_skills / "muse7-manhwa-comic").mkdir(parents=True)
+        (repo_skills / "muse7-manhwa-comic" / "SKILL.md").write_text("# Manhwa v1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo_dir), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo_dir), "commit", "-m", "Add bundled skills"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo_dir), "push", "origin", "main"], check=True, capture_output=True)
+
+        ws_skills = self.home / "workspace" / "custom-skills"
+        (ws_skills / "muse7-social-agent").mkdir(parents=True)
+        (ws_skills / "muse7-social-agent" / "SKILL.md").write_text("# Social v1\n", encoding="utf-8")
+        (ws_skills / "muse7-manhwa-comic").mkdir(parents=True)
+        (ws_skills / "muse7-manhwa-comic" / "SKILL.md").write_text("# Manhwa v1 stale\n", encoding="utf-8")
+        (ws_skills / "my-user-skill").mkdir(parents=True)
+        (ws_skills / "my-user-skill" / "SKILL.md").write_text("# Keep User Skill\n", encoding="utf-8")
+        manifest = self.data_dir / "workspace_skills_manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "muse7-social-agent": {"sha256": "tracked-old", "preexisting": True},
+                    "muse7-manhwa-comic": {"sha256": "tracked-old", "preexisting": True},
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        repo2 = Path(self.tmp_dir.name) / "repo2_skills"
+        subprocess.run(["git", "clone", str(self.bare_dir), str(repo2)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "config", "user.name", "Test User"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "config", "user.email", "test@muse7.local"], check=True, capture_output=True)
+        (repo2 / "custom-skills" / "muse7-social-agent" / "SKILL.md").write_text("# Social v2\n", encoding="utf-8")
+        (repo2 / "custom-skills" / "muse7-manhwa-comic" / "SKILL.md").write_text("# Manhwa v2\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo2), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "commit", "-m", "Skill upgrade"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo2), "push", "origin", "main"], check=True, capture_output=True)
+
+        res = run_self_update(
+            muse7_home=self.repo_dir,
+            data_dir=self.data_dir,
+            home_dir=self.home,
+            install_shim=False,
+        )
+        self.assertEqual(res["status"], "OK")
+        self.assertEqual(
+            (ws_skills / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+            "# Social v2\n",
+        )
+        self.assertEqual(
+            (ws_skills / "muse7-manhwa-comic" / "SKILL.md").read_text(encoding="utf-8"),
+            "# Manhwa v2\n",
+        )
+        self.assertEqual(
+            (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+            "# Keep User Skill\n",
+        )
+        mf_data = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertFalse(mf_data["muse7-social-agent"]["preexisting"])
+        self.assertFalse(mf_data["muse7-manhwa-comic"]["preexisting"])
+        backups = list((self.data_dir / "backups").glob("workspace_skills_*/muse7-manhwa-comic/SKILL.md"))
+        self.assertTrue(backups)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "# Manhwa v1 stale\n")
+
 
 if __name__ == "__main__":
     unittest.main()

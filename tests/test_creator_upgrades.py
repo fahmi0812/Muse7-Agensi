@@ -1043,6 +1043,7 @@ class TestSkillForgeHardeningWiringBudgetAndRSS(unittest.TestCase):
         self.env = os.environ.copy()
         self.env["MUSE7_DATA_DIR"] = str(self.data_dir)
         self.env["TMPDIR"] = str(self.data_dir / "tmp")
+        self.env["MUSE7_WORKSPACE_SKILLS_DIR"] = str(self.data_dir / "workspace_skills")
         (self.data_dir / "tmp").mkdir(parents=True, exist_ok=True)
 
     def tearDown(self) -> None:

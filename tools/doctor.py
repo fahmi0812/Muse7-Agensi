@@ -15,6 +15,7 @@ from core.resource_reaper import ResourceReaper
 from memory.ledger_fts5 import MemoryStore
 from registry.capability_registry import CapabilityRegistry, probe_ffmpeg_capabilities
 from registry.skill_router import SkillRouter
+from tools.home_wiring import inspect_workspace_skills, sync_workspace_skills
 from tools.unslop import scan_unslop
 
 
@@ -105,6 +106,27 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
                 dead_ends_path.touch(exist_ok=True)
             DeadEndTracker(cfg.data_dir)
             actions_taken.append("Ensured dead_ends path exists as regular file")
+
+            workspace_skills_dir = cfg.workspace_custom_skills_dir
+            if workspace_skills_dir.is_dir():
+                sync_res = sync_workspace_skills(
+                    repo_skills_dir=cfg.skills_dir,
+                    workspace_skills_dir=workspace_skills_dir,
+                    manifest_path=cfg.data_dir / "workspace_skills_manifest.json",
+                    dry_run=False,
+                )
+                adopted = list(sync_res.get("adopted") or [])
+                updated = list(sync_res.get("updated") or [])
+                installed = list(sync_res.get("installed") or [])
+                detail_bits: List[str] = []
+                if adopted:
+                    detail_bits.append("adopted=" + ",".join(adopted))
+                if updated:
+                    detail_bits.append("updated=" + ",".join(updated))
+                if installed:
+                    detail_bits.append("installed=" + ",".join(installed))
+                suffix = f" ({'; '.join(detail_bits)})" if detail_bits else ""
+                actions_taken.append("Adopted and synced repo-bundled workspace skills" + suffix)
         except Exception as exc:
             actions_taken.append(f"FAILED: doctor fix routine failed: {exc}")
 
@@ -315,6 +337,42 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
     }
     if not skill_ok:
         overall_status = "UNHEALTHY"
+
+    workspace_skills_dir = cfg.workspace_custom_skills_dir
+    if workspace_skills_dir.is_dir():
+        ws_inspect = inspect_workspace_skills(
+            repo_skills_dir=cfg.skills_dir,
+            workspace_skills_dir=workspace_skills_dir,
+            manifest_path=cfg.data_dir / "workspace_skills_manifest.json",
+        )
+        unmanaged = list(ws_inspect.get("unmanaged_bundled") or [])
+        if unmanaged:
+            ws_status = "UNHEALTHY" if fix else "DEGRADED"
+            if fix:
+                overall_status = "UNHEALTHY"
+            elif overall_status == "HEALTHY":
+                overall_status = "DEGRADED"
+        else:
+            ws_status = "OK"
+        checks["workspace_skills"] = {
+            "status": ws_status,
+            "workspace_present": True,
+            "unmanaged_bundled": unmanaged,
+            "stale_bundled": list(ws_inspect.get("stale_bundled") or []),
+            "managed_modified": list(ws_inspect.get("managed_modified") or []),
+            "user_only": list(ws_inspect.get("user_only") or []),
+            "needs_adopt": bool(unmanaged),
+        }
+    else:
+        checks["workspace_skills"] = {
+            "status": "OK",
+            "workspace_present": False,
+            "unmanaged_bundled": [],
+            "stale_bundled": [],
+            "managed_modified": [],
+            "user_only": [],
+            "needs_adopt": False,
+        }
 
     ff_caps = probe_ffmpeg_capabilities()
     caption_tiers = [t for t in ("ass", "drawtext", "pil") if ff_caps.get(t)]
