@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from studio.analytics import VALID_OBJECTIVES
 from studio.feedback import match_learned_rules, relevant_rules_for_topic
 from studio.growth import score_hook_bilingual
+from tools.unslop import scan_unslop
 
 CRITIC_SAFE_DRAFT_PATTERNS: Tuple[Tuple[str, re.Pattern], ...] = (
     ("safe_cek_celah", re.compile(r"cek celah penting pada", re.IGNORECASE)),
@@ -64,14 +65,18 @@ def _finding(
     message: str,
     fix_hint: str,
     severity: str,
+    matched_span: str = "",
 ) -> Dict[str, Any]:
-    return {
+    payload = {
         "rule_id": rule_id,
         "severity": severity,
         "scene_id": scene_id,
         "message": message,
         "fix_hint": fix_hint,
     }
+    if matched_span:
+        payload["matched_span"] = matched_span
+    return payload
 
 
 def _episode_corpus(episode: Dict[str, Any]) -> str:
@@ -186,6 +191,19 @@ def evaluate_critic(
             )
         )
 
+    unslop_hits = scan_unslop(corpus, severity=sev)
+    for hit in unslop_hits:
+        findings.append(
+            _finding(
+                str(hit["rule_id"]),
+                "episode",
+                f"{hit['message']}: {hit['matched_span']}",
+                str(hit["fix_hint"]),
+                sev,
+                matched_span=str(hit["matched_span"]),
+            )
+        )
+
     scenes = list(episode.get("scenes") or [])
     hook_text = ""
     if scenes and isinstance(scenes[0], dict):
@@ -232,6 +250,7 @@ def evaluate_critic(
         "human_voice": human_voice,
         "safe_draft_hits": safe_hits,
         "polish_hits": polish_hits,
+        "unslop_hits": unslop_hits,
         "learned_rules": rules,
         "findings": findings,
         "hook_score": hook_res,

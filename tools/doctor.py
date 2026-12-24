@@ -15,6 +15,7 @@ from core.resource_reaper import ResourceReaper
 from memory.ledger_fts5 import MemoryStore
 from registry.capability_registry import CapabilityRegistry, probe_ffmpeg_capabilities
 from registry.skill_router import SkillRouter
+from tools.unslop import scan_unslop
 
 
 def _detect_mount_fstype(target_path: Path) -> Tuple[str, bool]:
@@ -225,6 +226,82 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
         "file_sizes": file_sizes,
     }
     if not budget_ok:
+        overall_status = "UNHEALTHY"
+
+    agent_file_limits = {"AGENTS.md": 1600, "IDENTITY.md": 450}
+    agent_file_issues: List[str] = []
+    agent_unslop: List[Dict[str, Any]] = []
+    repo_agents = cfg.home / "AGENTS.md"
+    repo_identity = cfg.home / "IDENTITY.md"
+    for fname, limit in agent_file_limits.items():
+        path = cfg.home / fname
+        if not path.is_file():
+            continue
+        size = path.stat().st_size
+        if size > limit:
+            agent_file_issues.append(f"{fname} is {size} B (limit {limit} B)")
+        text = path.read_text(encoding="utf-8")
+        for hit in scan_unslop(text, severity="ERROR"):
+            agent_unslop.append(
+                {
+                    "file": fname,
+                    "rule_id": hit["rule_id"],
+                    "matched_span": hit["matched_span"],
+                    "fix_hint": hit["fix_hint"],
+                    "severity": hit["severity"],
+                }
+            )
+    if repo_agents.is_file() and repo_identity.is_file():
+        agents_text = repo_agents.read_text(encoding="utf-8")
+        identity_text = repo_identity.read_text(encoding="utf-8")
+        for required in ("One job:", "Anti-jobs:", "Voice:", "Wake:"):
+            if required not in agents_text:
+                agent_file_issues.append(f"AGENTS.md missing {required}")
+            if required not in identity_text:
+                agent_file_issues.append(f"IDENTITY.md missing {required}")
+        if "Rule table" not in agents_text and "Rule Table" not in agents_text:
+            agent_file_issues.append("AGENTS.md missing Rule table")
+    agent_ok = not agent_file_issues and not agent_unslop
+    checks["agent_files"] = {
+        "status": "OK" if agent_ok else "UNHEALTHY",
+        "issues": agent_file_issues,
+        "unslop_findings": agent_unslop,
+    }
+    if not agent_ok and (repo_agents.is_file() or repo_identity.is_file()):
+        overall_status = "UNHEALTHY"
+
+    skill_issues: List[str] = []
+    fm_total = 0
+    skill_count = 0
+    skills_dir = cfg.skills_dir
+    if skills_dir.is_dir():
+        for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
+            skill_count += 1
+            size = skill_md.stat().st_size
+            if size >= 6144:
+                skill_issues.append(f"{skill_md.parent.name} is {size} B (limit 6144 B)")
+            raw = skill_md.read_text(encoding="utf-8")
+            if not raw.startswith("---"):
+                skill_issues.append(f"{skill_md.parent.name} missing YAML frontmatter")
+                continue
+            parts = raw.split("---", 2)
+            if len(parts) < 3:
+                skill_issues.append(f"{skill_md.parent.name} truncated YAML frontmatter")
+                continue
+            fm_total += len(parts[1].encode("utf-8"))
+            fm = parts[1]
+            if "name:" not in fm or "description:" not in fm:
+                skill_issues.append(f"{skill_md.parent.name} frontmatter missing name or description")
+        if fm_total >= 4800:
+            skill_issues.append(f"aggregate skill frontmatter is {fm_total} B (limit 4800 B)")
+    skill_ok = not skill_issues
+    checks["skill_structure"] = {
+        "status": "OK" if skill_ok else "UNHEALTHY",
+        "skill_count": skill_count,
+        "frontmatter_bytes": fm_total,
+        "issues": skill_issues,
+    }
+    if not skill_ok:
         overall_status = "UNHEALTHY"
 
     ff_caps = probe_ffmpeg_capabilities()

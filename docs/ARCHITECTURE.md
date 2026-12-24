@@ -26,7 +26,7 @@ Layer 0: core/config.py, core/db.py, studio/contracts.py  (stdlib only)
 ```
 
 ### Storage Separation
-- **`$MUSE7_HOME` (`~/Muse7-Agency`)**: Immutable code, `assets/` JSON cartridges (`< 450 KB` total), `custom-skills/` (`27` skills, each `< 6,144` B, aggregate YAML frontmatter `< 4,800` B).
+- **`$MUSE7_HOME` (`~/Muse7-Agency`)**: Immutable code, `assets/` JSON cartridges (`< 450 KB` total), `custom-skills/` (`25` skills, each `< 6,144` B, aggregate YAML frontmatter `< 4,800` B).
 - **`$MUSE7_DATA_DIR` (`~/.muse7`)**: `muse7.db` (SQLite WAL), `tmp/` (`TMPDIR` for all workers, `0` B written to `/tmp`), `render.lock`, `active_workers.json`, `dead_ends.jsonl`, `backups/`, `onboarding.json`, `custom_catalog.json`, `characters/<slug>/{profile.json,s00.<ext>}`, `skills/<slug>/SKILL.md`, and `studio/episodes/{id}/`.
 - **`~/workspace/your_files/`**: Final `FactGate`-attested deliverables staged atomically via `.tmp` + `fsync` + `os.replace`.
 

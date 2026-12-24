@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict
 
+from tools.unslop import scan_unslop
+
 
 def extract_text(path: Path) -> Dict[str, Any]:
     """Extract text from DOCX, PPTX, XLSX, PDF, TXT, or MD files cleanly."""
@@ -114,6 +116,7 @@ def analyze_humanizer(text: str) -> Dict[str, Any]:
             "ttr": 0.0,
             "ai_tell_score": 0,
             "ai_tells_found": [],
+            "findings": [],
             "suggestions": ["Text is empty."],
         }
 
@@ -152,10 +155,28 @@ def analyze_humanizer(text: str) -> Dict[str, Any]:
                 }
             )
 
+    findings = scan_unslop(text, severity="ERROR")
+    for item in findings:
+        tells_found.append(
+            {
+                "pattern": f"{item['rule_id']}: {item['matched_span']}",
+                "count": 1,
+                "rule_id": item["rule_id"],
+                "matched_span": item["matched_span"],
+                "fix_hint": item["fix_hint"],
+                "severity": item["severity"],
+            }
+        )
+
     total_tells = sum(t["count"] for t in tells_found)
     ai_tell_score = min(100, int(total_tells * 12.5 + (1.0 - ttr) * 20.0))
 
     suggestions = []
+    if findings:
+        first = findings[0]
+        suggestions.append(
+            f"{first['rule_id']} matched {first['matched_span']!r}. {first['fix_hint']}"
+        )
     if ai_tell_score >= 40:
         suggestions.append("High AI-tell density detected. Replace generic transition formulas with direct assertions.")
     if ttr < 0.4:
@@ -172,6 +193,7 @@ def analyze_humanizer(text: str) -> Dict[str, Any]:
         "ttr": ttr,
         "ai_tell_score": ai_tell_score,
         "ai_tells_found": tells_found,
+        "findings": findings,
         "suggestions": suggestions,
     }
 
