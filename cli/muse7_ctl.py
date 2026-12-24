@@ -749,9 +749,13 @@ def _studio_catalog(args: argparse.Namespace, trace_id: str) -> int:
 
 
 def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.analytics import conversion_score_map, top_converting_hooks
     from studio.hooks import select_hooks
 
+    cfg = load_config()
     excl = [s.strip() for s in str(args.exclude or "").split(",") if s.strip()]
+    conversion_scores = conversion_score_map(data_dir=cfg.data_dir) or None
     items = select_hooks(
         topic=args.topic or "",
         category=args.category,
@@ -759,14 +763,16 @@ def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
         lang=args.lang,
         exclude_ids=excl or None,
         limit=args.limit,
+        conversion_scores=conversion_scores,
     )
+    converting = top_converting_hooks(limit=5, data_dir=cfg.data_dir)
     env = CLIEnvelope(
         ok=True,
         status="OK",
         error_code=None,
         trace_id=trace_id,
         message=f"Selected {len(items)} hook formula(s)",
-        details={"hooks": items, "count": len(items)},
+        details={"hooks": items, "count": len(items), "top_converting_hooks": converting},
     )
     _emit_envelope(env, bool(args.json), label="Studio Hooks")
     return int(ExitCode.OK)
@@ -774,9 +780,13 @@ def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
 
 def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
     from core.config import load_config
+    from studio.analytics import top_converting_hooks
     from studio.brief_compiler import compile_from_prompt, compile_from_spec_file
     from studio.contracts import EpisodeState
+    from studio.critic import evaluate_critic, normalize_objective
     from studio.episodes import get_episode_dir
+    from studio.feedback import relevant_rules_for_topic
+    from studio.iterate import record_content_version
     from studio.presets import DEFAULT_STYLE_PRESET, get_active_character_id
     from studio.prompt_compiler import export_external_prompts
 
@@ -860,7 +870,39 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             export_external_prompts(episode, ep_dir, assets_dir=cfg.assets_dir, data_dir=cfg.data_dir)
         )
 
+    bound_objective = normalize_objective(getattr(args, "objective", None))
+    learned_rules = relevant_rules_for_topic(
+        str(episode.get("topic") or episode.get("title") or ""),
+        limit=5,
+        data_dir=cfg.data_dir,
+    )
+    converting_hooks = top_converting_hooks(
+        limit=5,
+        format_name=str(episode.get("aspect_ratio") or ""),
+        objective=bound_objective or None,
+        data_dir=cfg.data_dir,
+    )
+    critic_report = evaluate_critic(
+        episode,
+        objective=bound_objective or None,
+        strict=bool(getattr(args, "strict_critic", False)),
+        learned_rules=learned_rules,
+        data_dir=cfg.data_dir,
+    )
+    record_content_version(
+        episode_id=str(episode["episode_id"]),
+        parent_episode_id=None,
+        generation=1,
+        objective=bound_objective,
+        hook_id=str(episode.get("hook_id") or ""),
+        format_name=str(episode.get("aspect_ratio") or ""),
+        notes="studio brief",
+        data_dir=cfg.data_dir,
+    )
+
     passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
+    if bool(getattr(args, "strict_critic", False)) and not critic_report.get("passed"):
+        passed = False
     qa_sum = episode.get("qa_summary") or {}
     env = CLIEnvelope(
         ok=passed,
@@ -886,6 +928,10 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             "audio_mode": episode["audio_mode"],
             "qa_summary": qa_sum,
             "prompts_external_path": prompts_path,
+            "objective": bound_objective,
+            "learned_rules": learned_rules,
+            "top_converting_hooks": converting_hooks,
+            "critic": critic_report,
             "episode": episode,
         },
     )
@@ -906,6 +952,18 @@ def _studio_lint(args: argparse.Namespace, trace_id: str) -> int:
         data_dir=cfg.data_dir,
         strict_growth=bool(getattr(args, "strict_growth", False)),
     )
+    recorded_rules = []
+    if bool(getattr(args, "record_failures", False)) and not report.get("passed"):
+        from studio.feedback import record_qa_findings
+
+        recorded_rules = record_qa_findings(
+            report.get("findings") or [],
+            topic=str(episode.get("topic") or ""),
+            source_kind="qa_miss",
+            data_dir=cfg.data_dir,
+        )
+        report = dict(report)
+        report["recorded_rules"] = recorded_rules
     passed = bool(report.get("passed"))
     env = CLIEnvelope(
         ok=passed,
@@ -1456,6 +1514,194 @@ def _studio_growth(args: argparse.Namespace, trace_id: str) -> int:
     return int(ExitCode.OK)
 
 
+def _studio_learn(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.feedback import record_learned_rule
+
+    cfg = load_config()
+    result = record_learned_rule(
+        source_kind=args.source,
+        rule_text=args.rule,
+        pattern=args.pattern or "",
+        topic_tags=args.topic or "",
+        severity=args.severity,
+        data_dir=cfg.data_dir,
+    )
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Recorded learned rule {result['rule_id']} (hits={result['hit_count']})",
+        details=result,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Learn")
+    return int(ExitCode.OK)
+
+
+def _studio_rules(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.feedback import list_learned_rules
+
+    cfg = load_config()
+    rules = list_learned_rules(
+        topic=args.topic or "",
+        source_kind=args.source,
+        limit=args.limit,
+        data_dir=cfg.data_dir,
+    )
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=f"Found {len(rules)} learned rule(s)",
+        details={"rules": rules, "count": len(rules)},
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Rules")
+    return int(ExitCode.OK)
+
+
+def _studio_publish(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.analytics import list_publish_metrics, record_publish_metrics, top_converting_hooks
+
+    cfg = load_config()
+    action = getattr(args, "publish_cmd", None)
+    if action == "record":
+        empty_views = args.empty_views
+        result = record_publish_metrics(
+            hook_id=args.hook,
+            format_name=args.format,
+            views=args.views,
+            follows=args.follows,
+            meaningful_replies=args.replies,
+            leads=args.leads,
+            clicks=args.clicks,
+            empty_views=empty_views,
+            episode_id=args.episode or "",
+            platform=args.platform or "",
+            objective=args.objective or "",
+            post_id=args.post_id,
+            data_dir=cfg.data_dir,
+        )
+        msg = (
+            f"Recorded post {result['post_id']} hook={result['hook_id']} "
+            f"conversions={result['conversions']} empty_views={result['empty_views']}"
+        )
+    elif action == "top":
+        result = {
+            "hooks": top_converting_hooks(
+                limit=args.limit,
+                format_name=args.format,
+                objective=args.objective,
+                data_dir=cfg.data_dir,
+            )
+        }
+        msg = f"Top {len(result['hooks'])} converting hook(s)"
+    elif action == "list":
+        rows = list_publish_metrics(
+            hook_id=args.hook,
+            format_name=args.format,
+            limit=args.limit,
+            data_dir=cfg.data_dir,
+        )
+        result = {"posts": rows, "count": len(rows)}
+        msg = f"Listed {len(rows)} published post metric row(s)"
+    else:
+        raise ValueError(f"Unknown studio publish subcommand: {action}")
+
+    env = CLIEnvelope(
+        ok=True,
+        status="OK",
+        error_code=None,
+        trace_id=trace_id,
+        message=msg,
+        details=result,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Publish")
+    return int(ExitCode.OK)
+
+
+def _studio_iterate(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.contracts import EpisodeState
+    from studio.iterate import iterate_episode
+
+    cfg = load_config()
+    result = iterate_episode(
+        parent_episode_id=args.episode,
+        objective=args.objective,
+        episode_id=args.id,
+        studio_dir=cfg.studio_dir,
+        assets_dir=cfg.assets_dir,
+        data_dir=cfg.data_dir,
+        save=True,
+    )
+    episode = result["episode"]
+    passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
+    env = CLIEnvelope(
+        ok=passed,
+        status=str(episode.get("agency_state") or "INIT"),
+        error_code=None if passed else "QA_LINT_FAILED",
+        trace_id=trace_id,
+        message=(
+            f"Iterated {result['parent_episode_id']} -> {episode['episode_id']} "
+            f"(generation {result['generation']})"
+        ),
+        details=result,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Iterate")
+    return int(ExitCode.OK if passed else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
+def _studio_critic(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.critic import evaluate_critic
+    from studio.episodes import load_episode
+    from studio.feedback import record_qa_findings, relevant_rules_for_topic
+    from studio.iterate import get_content_version
+
+    cfg = load_config()
+    episode = load_episode(args.episode, studio_dir=cfg.studio_dir)
+    version = get_content_version(args.episode, data_dir=cfg.data_dir) or {}
+    objective = args.objective or version.get("objective") or None
+    learned = relevant_rules_for_topic(
+        str(episode.get("topic") or ""),
+        limit=8,
+        data_dir=cfg.data_dir,
+    )
+    report = evaluate_critic(
+        episode,
+        objective=objective,
+        strict=bool(args.strict),
+        learned_rules=learned,
+        data_dir=cfg.data_dir,
+    )
+    recorded = []
+    if (not report.get("passed") or report.get("warn_count")) and bool(args.record):
+        recorded = record_qa_findings(
+            report.get("findings") or [],
+            topic=str(episode.get("topic") or ""),
+            source_kind="critic_reject",
+            data_dir=cfg.data_dir,
+        )
+    report = dict(report)
+    report["recorded_rules"] = recorded
+    report["version"] = version
+    passed = bool(report.get("passed"))
+    env = CLIEnvelope(
+        ok=passed,
+        status="OK" if passed else "FAILED_QA",
+        error_code=None if passed else "CRITIC_REJECTED",
+        trace_id=trace_id,
+        message=f"Critic {'passed' if passed else 'rejected'} {args.episode} ({report['error_count']} errors)",
+        details=report,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Critic")
+    return int(ExitCode.OK if passed else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
 def cmd_studio(args: argparse.Namespace) -> None:
     trace_id = _new_trace_id()
     as_json = bool(getattr(args, "json", False))
@@ -1478,6 +1724,11 @@ def cmd_studio(args: argparse.Namespace) -> None:
         "export-prompt": _studio_export_prompt,
         "research": _studio_research,
         "growth": _studio_growth,
+        "learn": _studio_learn,
+        "rules": _studio_rules,
+        "publish": _studio_publish,
+        "iterate": _studio_iterate,
+        "critic": _studio_critic,
     }
     fn = handlers.get(sub)
     if fn is None:
@@ -1580,11 +1831,19 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_brief.add_argument("--seed", type=int, default=None, help="Optional deterministic seed for --surprise/--wild")
     p_brief.add_argument("--save-custom-json", type=str, default=None, help="JSON item to persist in custom_catalog.json")
     p_brief.add_argument("--export-prompts", action="store_true", help="Write prompts_external.json")
+    p_brief.add_argument(
+        "--objective",
+        choices=["follows", "replies", "leads", "clicks", "watch_complete", "saves"],
+        default=None,
+        help="Bind one measurable conversion objective",
+    )
+    p_brief.add_argument("--strict-critic", action="store_true", help="Fail brief when critic finds ERROR issues")
     p_brief.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_lint = st_sub.add_parser("lint", help="Run QA-01..QA-15 lint on an existing episode")
     p_lint.add_argument("episode_id", type=str, help="Episode ID")
     p_lint.add_argument("--strict-growth", action="store_true", help="Promote GROWTH-01..03 advisories to ERROR")
+    p_lint.add_argument("--record-failures", action="store_true", help="Record QA ERROR findings as learned rules")
     p_lint.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_step = st_sub.add_parser("step", help="Advance episode state machine through assets, render, QA, and delivery")
@@ -1749,6 +2008,81 @@ def _build_studio_parser(subparsers: Any) -> None:
     g_exp.add_argument("--spec-file", type=str, required=True, help="JSON {experiment_id, pairs:[{pair_id,a,b}]}")
     g_exp.add_argument("--experiment", choices=["A", "B", "C"], default=None, help="Experiment id override")
     g_exp.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_learn = st_sub.add_parser("learn", help="Record a failed hook, QA miss, or critic rejection as a reusable rule")
+    p_learn.add_argument("--source", choices=["hook_fail", "qa_miss", "critic_reject"], required=True, help="Failure source")
+    p_learn.add_argument("--rule", type=str, required=True, help="Reusable rule text")
+    p_learn.add_argument("--pattern", type=str, default="", help="Optional match pattern or rule id")
+    p_learn.add_argument("--topic", type=str, default="", help="Topic tags for later brief/review matching")
+    p_learn.add_argument("--severity", choices=["WARN", "ERROR"], default="WARN", help="Rule severity")
+    p_learn.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_rules = st_sub.add_parser("rules", help="List learned rules, optionally ranked by topic overlap")
+    p_rules.add_argument("--topic", type=str, default="", help="Topic text used to rank relevant rules")
+    p_rules.add_argument("--source", choices=["hook_fail", "qa_miss", "critic_reject"], default=None, help="Filter by source")
+    p_rules.add_argument("--limit", type=int, default=20, help="Max rules to return")
+    p_rules.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_pub = st_sub.add_parser("publish", help="Record post-publish metrics and rank converting hooks")
+    pub_sub = p_pub.add_subparsers(dest="publish_cmd", required=True)
+    p_pub_rec = pub_sub.add_parser("record", help="Record views vs follows/replies/leads/clicks for one post")
+    p_pub_rec.add_argument("--hook", type=str, required=True, help="Hook formula ID, e.g. H01")
+    p_pub_rec.add_argument("--format", type=str, required=True, help="Content format, e.g. 9:16")
+    p_pub_rec.add_argument("--views", type=int, required=True, help="Total views")
+    p_pub_rec.add_argument("--empty-views", type=int, default=None, help="Views with no conversion action")
+    p_pub_rec.add_argument("--follows", type=int, default=0, help="Follow conversions")
+    p_pub_rec.add_argument("--replies", type=int, default=0, help="Meaningful reply conversions")
+    p_pub_rec.add_argument("--leads", type=int, default=0, help="Lead conversions")
+    p_pub_rec.add_argument("--clicks", type=int, default=0, help="Click conversions")
+    p_pub_rec.add_argument("--episode", type=str, default="", help="Optional episode ID")
+    p_pub_rec.add_argument("--platform", type=str, default="", help="Optional platform name")
+    p_pub_rec.add_argument(
+        "--objective",
+        choices=["follows", "replies", "leads", "clicks", "watch_complete", "saves"],
+        default=None,
+        help="Bound objective for this post",
+    )
+    p_pub_rec.add_argument("--post-id", type=str, default=None, help="Optional stable post ID")
+    p_pub_rec.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+    p_pub_top = pub_sub.add_parser("top", help="Rank hooks by conversion rate, ignoring empty-view vanity")
+    p_pub_top.add_argument("--limit", type=int, default=5, help="Max hooks to return")
+    p_pub_top.add_argument("--format", type=str, default=None, help="Optional format filter")
+    p_pub_top.add_argument(
+        "--objective",
+        choices=["follows", "replies", "leads", "clicks", "watch_complete", "saves"],
+        default=None,
+        help="Optional objective filter",
+    )
+    p_pub_top.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+    p_pub_list = pub_sub.add_parser("list", help="List recorded publish metric rows")
+    p_pub_list.add_argument("--hook", type=str, default=None, help="Optional hook ID filter")
+    p_pub_list.add_argument("--format", type=str, default=None, help="Optional format filter")
+    p_pub_list.add_argument("--limit", type=int, default=50, help="Max rows")
+    p_pub_list.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_iter = st_sub.add_parser("iterate", help="Rebuild a parent episode into a sharper linked V2")
+    p_iter.add_argument("--episode", type=str, required=True, help="Parent episode ID")
+    p_iter.add_argument("--id", type=str, default=None, help="Optional child episode ID")
+    p_iter.add_argument(
+        "--objective",
+        choices=["follows", "replies", "leads", "clicks", "watch_complete", "saves"],
+        default=None,
+        help="Override or bind the measurable objective",
+    )
+    p_iter.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_crit = st_sub.add_parser("critic", help="Single-objective anti-slop critic for an existing episode")
+    p_crit.add_argument("episode", type=str, help="Episode ID")
+    p_crit.add_argument(
+        "--objective",
+        choices=["follows", "replies", "leads", "clicks", "watch_complete", "saves"],
+        default=None,
+        help="Override bound objective",
+    )
+    p_crit.add_argument("--strict", action="store_true", help="Treat critic findings as ERROR")
+    p_crit.add_argument("--record", action="store_true", default=True, help="Record critic findings as learned rules")
+    p_crit.add_argument("--no-record", action="store_false", dest="record", help="Do not record critic findings")
+    p_crit.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
 
 def cmd_onboard(args: argparse.Namespace) -> None:

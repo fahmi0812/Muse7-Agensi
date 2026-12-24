@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.config import Muse7Config, load_config
-from core.db import connect_db
+from core.db import SCHEMA_VERSION, connect_db, ensure_schema
 from core.dead_ends import DeadEndTracker
 from core.resource_governor import ResourceGovernor
 from core.resource_reaper import ResourceReaper
@@ -130,13 +130,29 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
     db_path = cfg.db_path
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_schema(db_path, schema_version=SCHEMA_VERSION)
         with closing(connect_db(db_path)) as conn:
             conn.row_factory = sqlite3.Row
             jm = conn.execute("PRAGMA journal_mode;").fetchone()[0]
             ic = conn.execute("PRAGMA integrity_check;").fetchone()[0]
+            user_ver = conn.execute("PRAGMA user_version;").fetchone()[0]
+            tables = {
+                r["name"]
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+            }
             sqlite_details["journal_mode"] = str(jm).lower()
             sqlite_details["integrity_check"] = str(ic).lower()
+            sqlite_details["user_version"] = int(user_ver or 0)
+            sqlite_details["schema_version"] = int(SCHEMA_VERSION)
+            missing_creator = [
+                name
+                for name in ("learned_rules", "publish_metrics", "content_versions")
+                if name not in tables
+            ]
+            sqlite_details["missing_creator_tables"] = missing_creator
             if str(ic).lower() != "ok" or str(jm).lower() != "wal":
+                sqlite_ok = False
+            if int(user_ver or 0) < int(SCHEMA_VERSION) or missing_creator:
                 sqlite_ok = False
     except Exception as e:
         sqlite_ok = False

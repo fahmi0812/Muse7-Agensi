@@ -12,7 +12,8 @@ Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
          studio/{presets, hooks, episodes, brief_compiler,
                  prompt_compiler, linter, edl_clipper,
                  ffmpeg_renderer, delivery, onboarding, research,
-                 growth, shortform, testreview, ugc_qc}.py
+                 growth, shortform, testreview, ugc_qc,
+                 feedback, analytics, critic, iterate}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v
@@ -100,12 +101,15 @@ All 15 rules in `studio/linter.py` default to `ERROR` severity, with targeted no
 
 ---
 
-## 6. SQLite `v2` Additive Schema (`memory/schema.sql`, `core/db.py`)
+## 6. SQLite `v3` Additive Schema (`memory/schema.sql`, `core/db.py`)
 
-`core/db.py` (`SCHEMA_VERSION = 2`) opens SQLite with `WAL`, `busy_timeout=10000`, `synchronous=NORMAL`, `temp_store=FILE`, and `foreign_keys=ON`. When upgrading a `v1` database (`user_version < 2`), it writes a one-time online backup (`backups/muse7.v1.pre-upgrade.db`) before running additive `ALTER TABLE` statements inside `BEGIN IMMEDIATE`:
+`core/db.py` (`SCHEMA_VERSION = 3`) opens SQLite with `WAL`, `busy_timeout=10000`, `synchronous=NORMAL`, `temp_store=FILE`, and `foreign_keys=ON`. When upgrading a `v1` database (`user_version < 2`), it writes a one-time online backup (`backups/muse7.v1.pre-upgrade.db`) before running additive `ALTER TABLE` statements inside `BEGIN IMMEDIATE`. A `v2` database (`user_version = 2`) writes `backups/muse7.v2.pre-upgrade.db` before `schema.sql` creates the creator tables:
 - `evidence_ledger`: adds `command_kind`, `command_summary`, `exit_code`, `duration_ms`, `peak_rss_mib`, `trace_id` (enforcing `COMMAND_KIND_RANK`: `other=1 < media_verify=2 < test=3` and fail-closed SHA-256 verification).
 - `capabilities`: adds `locked INTEGER NOT NULL DEFAULT 0` (making `media.generate_video = BLOCKED_REGION` immutable across resets).
 - `memory_entries` + `memory_fts` (`unicode61`) & `skills_index` + `skills_fts` (`unicode61`): unchanged `v1` FTS5 tables and triggers, reused for `research:trend:*` ingestion and bilingual skill routing.
+- `learned_rules`: structured hook/QA/critic misses (`source_kind`, `rule_text`, `pattern`, `topic_tags`, `hit_count`) reused by `studio learn|rules` and surfaced during `studio brief`.
+- `publish_metrics`: per-post `views`, `empty_views`, `follows`, `meaningful_replies`, `leads`, `clicks` keyed by `hook_id` + `format`.
+- `content_versions`: parent/child episode lineage (`generation`, `objective`, `hook_id`) for `studio iterate`.
 
 ---
 
@@ -160,7 +164,7 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 
 ### 8.3 Portable Account-Migration Capsule (`tools/capsule.py`)
 - Strictly Layer 2 `tools/` (zero `studio/*` imports) using `$MUSE7_DATA_DIR/tmp` for all staging (`0` B on `/tmp`).
-- **Export (`muse7agency capsule export`)**: Scans outside-marker markdowns, `memory_entries`, and user skills via `tools.security_scanner.scan_text_for_secrets()` (fail closed on `HIGH`/`CRITICAL` unless `--redact-secrets` scrubs staged copies only), snapshots `muse7.db` via `sqlite3.backup()`, strips `<!-- MUSE7:BEGIN/END -->` blocks, allowlist-packs `db/`, `home/`, `data/{onboarding.json,custom_catalog.json,characters/,skills/}` (excluding `*.mp4`, `*.m4a`, `tmp/`, `backups/`, `.git`), builds `manifest.json` (`capsule_schema_version=1`, `db_user_version<=2`, per-file SHA-256), writes `.tar.gz` + `.sha256` sidecar (`0o600`) to `~/workspace/your_files/`. Optional `--encrypt` wraps the archive in a `M7CAP1` JSON header + FD-piped `openssl enc -aes-256-cbc -pbkdf2 -iter 100000` + stdlib `pbkdf2_hmac`/`hmac` Encrypt-then-MAC envelope.
+- **Export (`muse7agency capsule export`)**: Scans outside-marker markdowns, `memory_entries`, and user skills via `tools.security_scanner.scan_text_for_secrets()` (fail closed on `HIGH`/`CRITICAL` unless `--redact-secrets` scrubs staged copies only), snapshots `muse7.db` via `sqlite3.backup()`, strips `<!-- MUSE7:BEGIN/END -->` blocks, allowlist-packs `db/`, `home/`, `data/{onboarding.json,custom_catalog.json,characters/,skills/}` (excluding `*.mp4`, `*.m4a`, `tmp/`, `backups/`, `.git`), builds `manifest.json` (`capsule_schema_version=1`, `db_user_version<=3`, per-file SHA-256), writes `.tar.gz` + `.sha256` sidecar (`0o600`) to `~/workspace/your_files/`. Optional `--encrypt` wraps the archive in a `M7CAP1` JSON header + FD-piped `openssl enc -aes-256-cbc -pbkdf2 -iter 100000` + stdlib `pbkdf2_hmac`/`hmac` Encrypt-then-MAC envelope.
 - **Inspect & Import (`muse7agency capsule inspect|import`)**: Verifies `.sha256` sidecar, authenticates HMAC before `openssl -d`, pre-validates every `TarInfo` member (rejecting absolute paths, `..`, symlinks, hardlinks, devices/FIFOs, unlisted paths, `> 500` members, `> 100 MiB`), extracts with `filter="data"`, and verifies per-file SHA-256 against `manifest.json`. Supports `dry-run`, `merge`, and `replace` after creating `~/.muse7/backups/pre_capsule_import_<ts>/`, runs `wire_home_files()` + `ensure_schema()` + `SkillRouter.build_index()` + `CapabilityRegistry.probe_all()`, and rolls back atomically on any failure.
 
 ---
@@ -178,3 +182,24 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 ### 9.3 Offline Research Engine (`studio/research.py`, `studio research`)
 - Strictly Layer 2 `studio/` (`0` network calls, `0` pip packages). Opens local CSV/JSON exports via `O_NOFOLLOW` + `fstat` (`<= 2 MiB`, `<= 500` rows, symlink/secret denylist, UTF-8 BOM & JSON depth `<= 16`), strips HTML/zero-width/bidi characters, enforces context-aware CAPTCHA halting (`exit 4`, `BLOCKED_CAPTCHA`), and runs `TaintGuard` + `LIKENESS_RE`/`TRADEMARK_IP_RE` scrubbing.
 - Extracts 4 beats (`Hook/Lead/Body/Close`), scores `0..8` deterministically across 8 binary criteria (including bilingual ID/EN cues and non-overriding `niche_relation`), generates a 3-angle × 3-hook matrix (`9` unique `H01..H21` IDs), builds a shell-safe `forge_skill_suggestion`, optionally persists a 14-day FTS5 summary (`--persist-memory`), and emits QA-01..QA-15-ready `studio brief --spec-file` drafts (`--emit-spec`).
+
+---
+
+## 10. Failure Feedback, Conversion Analytics, V2 Iterate & Critic
+
+### 10.1 Failure-to-Skill Loop (`studio/feedback.py`)
+- `muse7agency studio learn --source hook_fail|qa_miss|critic_reject --rule "..." [--pattern] [--topic]` upserts `learned_rules` and rewrites `$MUSE7_DATA_DIR/skills/learned-failures/SKILL.md`.
+- `studio lint --record-failures` stores ERROR findings; `studio critic --record` (default) stores critic findings.
+- `studio brief` / `studio rules --topic` surface overlapping learned rules so the same miss is not repeated. `episode.json` stays `schema_version: "3.1"`.
+
+### 10.2 Post-Publish Conversion Analytics (`studio/analytics.py`)
+- `studio publish record` stores views separately from `empty_views` and real conversions (`follows`, `meaningful_replies`, `leads`, `clicks`). If `--empty-views` is omitted, empty views are estimated as `max(0, views - conversions)`.
+- `studio publish top` ranks hooks by conversion rate, then conversion count, then lower empty-view rate. `studio brief` / `studio hooks` boost those converting formulas when metrics exist.
+
+### 10.3 Content V2 Iterate (`studio/iterate.py`)
+- `studio iterate --episode <parent>` compiles a new `episode.json` (`v3.1`) with a sharper hook and an overlooked angle, writes `content_versions.parent_episode_id`, and keeps the parent workspace intact.
+
+### 10.4 Single-Objective Anti-Slop Critic (`studio/critic.py`)
+- Bind one objective (`follows|replies|leads|clicks|watch_complete|saves`) via `studio brief --objective` or `studio critic --objective`.
+- `CRITIC-01..06` flag a missing objective, competing CTAs, generic safe first-draft templates, over-polished AI copy without spoken voice, weak hooks, and repeated learned rules.
+- Default critic findings are `WARN`; `--strict` / `studio brief --strict-critic` promotes them to `ERROR`.

@@ -1,4 +1,4 @@
--- SQLite WAL + FTS5 v2 Schema for Muse7-Agency
+-- SQLite WAL + FTS5 v3 Schema for Muse7-Agency
 
 PRAGMA synchronous=NORMAL;
 
@@ -90,4 +90,46 @@ CREATE TABLE IF NOT EXISTS capabilities (
     status TEXT NOT NULL, -- AVAILABLE, CATALOG_ONLY, BLOCKED_REGION, MISSING
     details TEXT,
     locked INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS learned_rules (
+    rule_id TEXT PRIMARY KEY,
+    source_kind TEXT NOT NULL,
+    rule_text TEXT NOT NULL,
+    pattern TEXT NOT NULL DEFAULT '',
+    topic_tags TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT 'WARN',
+    hit_count INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at REAL NOT NULL,
+    last_seen_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS publish_metrics (
+    post_id TEXT PRIMARY KEY,
+    episode_id TEXT NOT NULL DEFAULT '',
+    hook_id TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '',
+    objective TEXT NOT NULL DEFAULT '',
+    views INTEGER NOT NULL DEFAULT 0,
+    empty_views INTEGER NOT NULL DEFAULT 0,
+    follows INTEGER NOT NULL DEFAULT 0,
+    meaningful_replies INTEGER NOT NULL DEFAULT 0,
+    leads INTEGER NOT NULL DEFAULT 0,
+    clicks INTEGER NOT NULL DEFAULT 0,
+    published_at REAL,
+    recorded_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS content_versions (
+    version_id TEXT PRIMARY KEY,
+    episode_id TEXT NOT NULL,
+    parent_episode_id TEXT,
+    generation INTEGER NOT NULL DEFAULT 1,
+    objective TEXT NOT NULL DEFAULT '',
+    hook_id TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
 );

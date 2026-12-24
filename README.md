@@ -76,8 +76,12 @@ Perintah harian yang paling sering dipakai:
 ```bash
 muse7agency status
 muse7agency doctor --fix
-muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20
+muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
+muse7agency studio learn --source qa_miss --rule "Jangan buka hook dengan sapaan generik" --topic dns --json
+muse7agency studio publish record --hook H02 --format 9:16 --views 800 --empty-views 700 --follows 30 --json
+muse7agency studio critic cli-dns-v1 --objective follows --strict --json
+muse7agency studio iterate --episode cli-dns-v1 --objective follows --json
 ```
 
 ## Contoh Permintaan di Chat

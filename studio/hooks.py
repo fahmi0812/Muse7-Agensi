@@ -72,8 +72,9 @@ def select_hooks(
     exclude_ids: Optional[Sequence[str]] = None,
     limit: int = 3,
     assets_dir: Optional[Path] = None,
+    conversion_scores: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
-    """Deterministically rank hooks by (keyword_overlap_count DESC, tier_rank DESC, hook_id ASC)."""
+    """Rank hooks by overlap, conversion rate, retention tier, then hook id."""
     if category is not None and category not in HOOK_CATEGORIES:
         raise ValueError(f"Unknown hook category {category!r} (expected one of {HOOK_CATEGORIES})")
     if funnel is not None and funnel not in VALID_FUNNELS:
@@ -96,11 +97,15 @@ def select_hooks(
             continue
         overlap = _keyword_overlap(topic_tokens, topic_lower, entry)
         tier_rank = _TIER_RANK.get(str(entry.get("retention_tier", "B")), 1)
+        conv = 0.0
+        if conversion_scores:
+            conv = float(conversion_scores.get(hid, 0.0) or 0.0)
         out = dict(entry)
         out["keyword_overlap"] = overlap
+        out["conversion_rate"] = conv
         out["selected_template"] = out.get("template_id" if lang == "id" else "template_en", "")
-        scored.append((overlap, tier_rank, hid, out))
+        scored.append((overlap, conv, tier_rank, hid, out))
 
-    scored.sort(key=lambda tup: (-tup[0], -tup[1], tup[2]))
+    scored.sort(key=lambda tup: (-tup[0], -tup[1], -tup[2], tup[3]))
     cap = max(1, int(limit))
-    return [tup[3] for tup in scored[:cap]]
+    return [tup[4] for tup in scored[:cap]]

@@ -174,7 +174,7 @@ class TestDeployCutoverAndRollback(unittest.TestCase):
             self.assertEqual(b_conn.execute("PRAGMA user_version;").fetchone()[0], 1)
 
         with closing(sqlite3.connect(str(self.data_dir / "muse7.db"))) as v2_conn:
-            self.assertEqual(v2_conn.execute("PRAGMA user_version;").fetchone()[0], 2)
+            self.assertEqual(v2_conn.execute("PRAGMA user_version;").fetchone()[0], 3)
             cap_cols = {r[1] for r in v2_conn.execute("PRAGMA table_info(capabilities);").fetchall()}
             self.assertIn("locked", cap_cols)
             mem_rows = v2_conn.execute("SELECT entry_id FROM memory_entries;").fetchall()
@@ -290,7 +290,7 @@ class TestDeployCutoverAndRollback(unittest.TestCase):
         v2_snap = self.data_dir / "backups" / "muse7.v2.pre-rollback.db"
         self.assertTrue(v2_snap.is_file())
         with closing(sqlite3.connect(str(v2_snap))) as s_conn:
-            self.assertEqual(s_conn.execute("PRAGMA user_version;").fetchone()[0], 2)
+            self.assertEqual(s_conn.execute("PRAGMA user_version;").fetchone()[0], 3)
             snap_ids = {r[0] for r in s_conn.execute("SELECT entry_id FROM memory_entries;").fetchall()}
             self.assertIn(post_id, snap_ids)
 

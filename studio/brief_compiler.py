@@ -612,10 +612,21 @@ def compile_from_prompt(
         )
         context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
 
+    conversion_scores = None
+    if data_dir is not None:
+        from studio.analytics import conversion_score_map
+
+        conversion_scores = conversion_score_map(format_name=aspect_ratio, data_dir=data_dir) or None
     if hook_id:
         hook_entry = get_hook_formula(hook_id, assets_dir=assets_dir)
     else:
-        hook_entry = select_hooks(topic=clean_prompt, lang=detected_lang, limit=3, assets_dir=assets_dir)[0]
+        hook_entry = select_hooks(
+            topic=clean_prompt,
+            lang=detected_lang,
+            limit=3,
+            assets_dir=assets_dir,
+            conversion_scores=conversion_scores,
+        )[0]
 
     n_scenes = max(3, round(duration / 4.0))
     s01_dur = round(min(3.5, max(1.8, duration * 0.12)), 2)
