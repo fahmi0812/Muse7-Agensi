@@ -159,7 +159,7 @@ class TestDBV2Migration(unittest.TestCase):
         self.assertEqual(bkp.read_bytes(), bkp_bytes)
 
         with closing(connect_db(self.db_path)) as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version;").fetchone()[0], 2)
+            self.assertEqual(conn.execute("PRAGMA user_version;").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(conn.execute("PRAGMA integrity_check;").fetchone()[0], "ok")
 
             ev_cols = {
@@ -179,6 +179,12 @@ class TestDBV2Migration(unittest.TestCase):
                 r["name"] for r in conn.execute("PRAGMA table_info(capabilities);").fetchall()
             }
             self.assertIn("locked", cap_cols)
+
+            tables = {
+                r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+            }
+            for creator_table in ("learned_rules", "publish_metrics", "content_versions"):
+                self.assertIn(creator_table, tables)
 
             v1_ev = conn.execute(
                 "SELECT evidence_id, task_name, status, command_kind FROM evidence_ledger WHERE evidence_id = 'ev_v1';"

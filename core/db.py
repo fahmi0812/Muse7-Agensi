@@ -1,4 +1,4 @@
-"""SQLite WAL connection and transaction-safe v1 -> v2 schema migrator for Muse7-Agency."""
+"""SQLite WAL connection and transaction-safe v1 -> v3 schema migrator for Muse7-Agency."""
 import logging
 import os
 import re
@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Optional, Set, Tuple
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA_INIT_CACHE: Set[Tuple[str, int]] = set()
 
@@ -59,6 +59,30 @@ def _create_v1_backup_once(conn: sqlite3.Connection, db_path: Path) -> None:
     if bkp.exists():
         return
     tmp_bkp = backups_dir / f".muse7.v1.pre-upgrade.{os.getpid()}.tmp"
+    try:
+        with closing(sqlite3.connect(str(tmp_bkp))) as bkp_conn:
+            conn.backup(bkp_conn)
+        os.replace(tmp_bkp, bkp)
+    except Exception:
+        try:
+            if tmp_bkp.exists():
+                tmp_bkp.unlink()
+        except OSError as exc:
+            logging.getLogger(__name__).debug("Failed to unlink temp backup %s: %s", tmp_bkp, exc)
+        raise
+
+
+def _create_v2_backup_once(conn: sqlite3.Connection, db_path: Path) -> None:
+    backups_dir = db_path.parent / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(backups_dir, 0o700)
+    except OSError as exc:
+        logging.getLogger(__name__).debug("Failed to chmod %s: %s", backups_dir, exc)
+    bkp = backups_dir / "muse7.v2.pre-upgrade.db"
+    if bkp.exists():
+        return
+    tmp_bkp = backups_dir / f".muse7.v2.pre-upgrade.{os.getpid()}.tmp"
     try:
         with closing(sqlite3.connect(str(tmp_bkp))) as bkp_conn:
             conn.backup(bkp_conn)
@@ -137,6 +161,14 @@ def ensure_schema(
             and ("evidence_ledger" in tables or "memory_entries" in tables)
         ):
             _create_v1_backup_once(conn, resolved)
+
+        if (
+            schema_version >= 3
+            and existed_nonempty
+            and current_ver == 2
+            and ("evidence_ledger" in tables or "memory_entries" in tables)
+        ):
+            _create_v2_backup_once(conn, resolved)
 
         if current_ver < schema_version:
             _apply_additive_columns(conn, tables)
