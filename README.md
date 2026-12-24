@@ -5,14 +5,14 @@
 <h1 align="center">Muse7-Agency</h1>
 
 <p align="center">
-  Asisten kerja dan mesin produksi video berbasis Python standar dan FFmpeg untuk server Linux berkapasitas kecil.
+  Asisten kreator dan mesin produksi untuk UGC, komik bersuara, video FFmpeg, dan draft 7 platform sosial.
 </p>
 
-Muse7-Agency menyatukan pengelolaan tugas agen harian dengan alur pembuatan video `.mp4` dalam satu repositori ringan. Seluruh program berjalan memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash tanpa paket `pip` tambahan dan tanpa GPU.
+Muse7-Agency berjalan di server Linux kecil memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash pada CPU. Repo ini membawa 25 skill di `custom-skills/`. Skema SQLite saat ini `v3` (`15` tabel + `2` indeks FTS5).
 
-Pemakaian memori dibatasi agar tetap aman di server kecil, dan berkas sementara ditaruh di `~/.muse7/tmp` sehingga `/tmp` tetap bersih. Hasil video yang lolos pemeriksaan teknis langsung disimpan ke `~/workspace/your_files/`.
+Berkas sementara ditaruh di `~/.muse7/tmp`. Hasil yang lolos pemeriksaan teknis disimpan ke `~/workspace/your_files/`. Skill repo disalin ke `~/workspace/custom-skills/` saat `--wire-home`, `muse7update`, atau `doctor --fix`.
 
-## Pasang dan Perbarui lewat Chat Muse AI
+## Pasang dan perbarui lewat chat Muse AI
 
 Salin salah satu prompt di bawah ini, lalu tempel ke chat Muse AI.
 
@@ -21,7 +21,7 @@ Salin salah satu prompt di bawah ini, lalu tempel ke chat Muse AI.
 ```text
 Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin ini:
 
-1. Siapkan environment bersih tanpa menulis ke /tmp:
+1. Siapkan environment bersih. Tulis berkas sementara hanya ke ~/.muse7/tmp:
    unset MUSE7_HOME
    export MUSE7_DATA_DIR="$HOME/.muse7" TMPDIR="$HOME/.muse7/tmp" PATH="$HOME/.local/bin:$PATH"
    mkdir -p "$TMPDIR"
@@ -29,11 +29,25 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    git clone https://github.com/fahmi0812/Muse7-Agensi.git "$HOME/Muse7-Agency"
    bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --dry-run --wire-home
    bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home
-3. Cek kesehatan sistem dan jalankan tes:
+   --wire-home memasang shim muse7agency dan muse7update, menulis blok profil home, dan menyalin 25 skill repo ke "$HOME/workspace/custom-skills/". Skill yang hanya ada di workspace pengguna tetap utuh.
+3. Cek kesehatan sistem, skill workspace, dan tes:
    muse7agency doctor --fix --json
    python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests"
-4. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md, lalu laporkan commit terpasang, status doctor, dan hasil tes.
-5. Jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu mau buat apa — 1. UGC, 2. Komik Bersuara — dan bila memilih Komik Bersuara, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+   doctor --fix mengadopsi skill repo yang sudah ada di workspace tetapi belum tercatat di ~/.muse7/workspace_skills_manifest.json. Jika salinan workspace berbeda, cadangan ditulis dulu ke ~/.muse7/backups/workspace_skills_*/.
+   Pastikan laporan doctor memuat checks.workspace_skills dengan unmanaged_bundled kosong.
+4. Verifikasi menu 7 platform:
+   muse7agency sosmed --json
+   platforms harus berisi instagram, tiktok, youtube, x, threads, linkedin, facebook. Alias youtube_shorts dipetakan ke youtube.
+5. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md. Laporkan commit terpasang, status doctor, hasil tes, dan daftar platforms.
+6. Jalankan muse7agency onboard --check --json.
+   Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
+   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara.
+   Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
+   full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
+   mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
+   full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
+   Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
+   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
 ```
 
 ### Prompt Update
@@ -43,16 +57,26 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
 
 1. Bersihkan environment: unset MUSE7_HOME, atur MUSE7_DATA_DIR="$HOME/.muse7", TMPDIR="$HOME/.muse7/tmp", PATH="$HOME/.local/bin:$PATH", lalu buat "$TMPDIR".
 2. Cek "$HOME/Muse7-Agency" lebih dulu sebelum "$HOME/Muse_7":
-   - Jika "$HOME/Muse7-Agency/.git" ada: pastikan remote origin mengarah ke https://github.com/fahmi0812/Muse7-Agensi.git, lalu jalankan muse7update --check --json, muse7update --dry-run --json, dan muse7update --json.
-   - Jika "$HOME/Muse7-Agency" ada tanpa .git: pindahkan folder kode itu ke cadangan (biarkan ~/.muse7 tetap utuh), clone repo resmi ke "$HOME/Muse7-Agency", lalu jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home.
-   - Jika hanya "$HOME/Muse_7" yang ada: biarkan "$HOME/Muse_7" utuh sebagai cadangan, hapus export MUSE7_HOME ke Muse_7 di ~/.bashrc atau ~/.profile bila ada, clone repo resmi ke "$HOME/Muse7-Agency", jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --dry-run --wire-home dan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home, serta perbarui jadwal cron lama bila masih merujuk ke Muse_7.
-   - Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
-3. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
-4. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests", lalu laporkan jalur yang diambil serta hasilnya.
-5. Setelah tes selesai, jalankan muse7agency onboard --check --json. Jika status NEW atau LEGACY_DETECTED, langsung mulai panduan setup interaktif di chat dari langkah 1: tanya dulu mau buat apa — 1. UGC, 2. Komik Bersuara — dan bila memilih Komik Bersuara, tanya mesin produksinya sesuai yang ia punya (full_muse: gambar+suara bawaan Muse tanpa kredit ElevenLabs; mix: konsep/sheet di Muse, panel/suara final di ElevenLabs; full_elevenlabs: semua di ElevenLabs per mode low/normal/high), lalu lanjut setup karakter (atau tawarkan pakai data lama / pulihkan dari file backup); jika status COMPLETED atau DEFERRED, cukup tampilkan ringkasan 1 baris karakter aktif tanpa membuka ulang setup.
+   Jika "$HOME/Muse7-Agency/.git" ada: pastikan remote origin mengarah ke https://github.com/fahmi0812/Muse7-Agensi.git, lalu jalankan muse7update --check --json, muse7update --dry-run --json, dan muse7update --json.
+   Jika "$HOME/Muse7-Agency" ada tanpa .git: pindahkan folder kode itu ke cadangan, biarkan ~/.muse7 tetap utuh, clone repo resmi ke "$HOME/Muse7-Agency", lalu jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home.
+   Jika hanya "$HOME/Muse_7" yang ada: biarkan "$HOME/Muse_7" utuh sebagai cadangan. Hapus export MUSE7_HOME ke Muse_7 di ~/.bashrc atau ~/.profile bila ada. Clone repo resmi ke "$HOME/Muse7-Agency". Jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --dry-run --wire-home, lalu bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home. Perbarui jadwal cron lama bila masih merujuk ke Muse_7.
+   Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
+3. muse7update --json melakukan fast-forward, wire-home, dan sinkron skill. Skill repo yang sebelumnya ditandai preexisting atau unmanaged, termasuk muse7-social-agent dan muse7-manhwa-comic, diadopsi otomatis. Jika salinan workspace berbeda dari repo, cadangan ditulis dulu ke ~/.muse7/backups/workspace_skills_*/, lalu berkas workspace diganti versi repo. Skill yang hanya ada di workspace pengguna tetap utuh. Laporkan skills_sync.adopted, skills_sync.updated, skills_sync.installed, dan skills_sync.user_only dari keluaran JSON.
+4. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
+5. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests". doctor --fix mengulang adopsi skill repo yang masih unmanaged. Pastikan checks.workspace_skills.unmanaged_bundled kosong. Lalu jalankan muse7agency sosmed --json dan pastikan platforms berisi 7 kunci: instagram, tiktok, youtube, x, threads, linkedin, facebook.
+6. Laporkan jalur yang diambil, commit sebelum dan sesudah, skill yang diadopsi, status doctor, hasil tes, dan platforms.
+7. Setelah tes selesai, jalankan muse7agency onboard --check --json.
+   Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
+   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara.
+   Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
+   full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
+   mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
+   full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
+   Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
+   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
 ```
 
-## Pemakaian lewat Terminal
+## Pemakaian lewat terminal
 
 Jika ingin menjalankan pemasangan, pembaruan, atau pemulihan langsung dari terminal:
 
@@ -75,61 +99,77 @@ Perintah harian yang paling sering dipakai:
 
 ```bash
 muse7agency status
-muse7agency doctor --fix
+muse7agency doctor --fix --json
 muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
 muse7agency studio learn --source qa_miss --rule "Jangan buka hook dengan sapaan generik" --topic dns --json
 muse7agency studio publish record --hook H02 --format 9:16 --views 800 --empty-views 700 --follows 30 --json
 muse7agency studio critic cli-dns-v1 --objective follows --strict --json
 muse7agency studio iterate --episode cli-dns-v1 --objective follows --json
+muse7agency sosmed --json
+muse7agency sosmed brief --json
+muse7agency sosmed distro --text "3 kesalahan hook" --enqueue --json
+muse7agency sosmed export --view posts_log --json
 ```
 
-## Contoh Permintaan di Chat
+## Contoh permintaan di chat
 
 Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 
 - "Buatkan video 30 detik tentang cara kerja memori di Linux, siapkan ilustrasinya lalu render sampai jadi MP4."
 - "Buatkan video penjelasan 20 detik bergaya diagram garis tentang kenapa swap memperlambat server, langsung render."
 - "Potong ~/workspace/podcast.mp4 memakai ~/workspace/podcast.srt menjadi 3 klip vertikal terbaik dan kirim ke your_files."
+- "Buat draft native untuk 7 platform dari ide ini, lalu tampilkan brief pagi. Tunggu persetujuan sebelum posting."
 
-### Perintah Cepat `/ugc` di Chat
+### Perintah cepat `/ugc` di chat
 
-- `/ugc` — buka menu kreator UGC (cek karakter aktif, buat video, ganti gaya/lokasi/cuaca, atau lanjut setup jika belum ada karakter)
-- `/ugc setup` — buat atau tambah karakter UGC baru (anime, fiktif realistis, atau foto diri sendiri)
-- `/ugc wild` — acak ide pakaian, lokasi, cuaca, dan konsep bebas di luar logika
-- `/ugc adjustview` — siapkan referensi semua sisi & sudut karakter (`starter` 12 tampilan / `all108` 108 tampilan, 4 gambar per wave terkunci ke `S00`)
-- `/ugc backup` — buat file backup `.tar.gz` untuk pindah ke akun Muse AI baru
+- `/ugc` membuka menu kreator UGC: cek karakter aktif, buat video, ganti gaya, lokasi, atau cuaca, atau lanjut setup jika belum ada karakter.
+- `/ugc setup` membuat atau menambah karakter UGC baru: anime, fiktif realistis, atau foto diri sendiri.
+- `/ugc wild` mengacak ide pakaian, lokasi, cuaca, dan konsep bebas di luar logika.
+- `/ugc adjustview` menyiapkan referensi sudut karakter. Paket `starter` berisi 12 tampilan. Paket `all108` berisi 108 tampilan dalam 6 kategori. Setiap wave mengunci 4 gambar ke `S00`.
+- `/ugc backup` membuat file backup `.tar.gz` untuk pindah ke akun Muse AI baru.
 
-### Perintah Cepat `/komik` di Chat (Komik Bersuara, Banyak Judul)
+Terminal: `muse7agency ugc menu|setup|wild|adjustview|testreview|backup --json`.
 
-- `/komik setup` — **mulai sesi setup**: menu 1. UGC / 2. Komik Bersuara, lalu fondasi (genre, target penonton, bahasa, format 9:16 default) → pilih judul (tombol *Coba yang lain*) → **pilih grafis studio** dari katalog 17 studio × 10 contoh anime perwakilan, **wajib ditampilkan satu-satu sebagai foto terpisah** (1 foto key visual/poster per judul, 10 foto per studio berlabel nomor+judul, bukan daftar teks saja dan bukan digabung satu grid), lalu gaya studio terpilih diterapkan sebagai bahasa desain produksi anime TV (cel shading datar, kostum sederhana bisa digambar ulang, background painted sederhana terasa ditinggali, efek hanya saat aksi; dilarang splash art AI glossy/gacha) (Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, A-1, Trigger, Wit, Science SARU, CoMix Wave, CloverWorks, Madhouse, Bones, Toei, P.A. Works, David Production; nama studio untuk memilih, prompt generate memakai deskripsi gayanya) → **pilih dunia** (opsi bernomor, kunci dulu) → story bible → pilih karakter → **buat karakter satu per satu** (satu tokoh per giliran sampai dikunci, dilarang sekaligus jadi) → **storyboard 12 halaman utama ditampilkan satu-satu** untuk dinilai sebelum expand/render episode → season + mesin + estimasi kredit → **pilih sumber SFX bernomor: 1. lokal, 2. ElevenLabs, 3. free internet, 4. mix (sebut nomor kombinasinya, mis. mix 1+3)** → tes pilot 3 halaman → produksi episode
-- `/komik new "Judul Baru"` — buat judul/seri baru; **bisa banyak judul**, tiap judul folder dan statusnya sendiri, tidak menimpa judul lama
-- `/komik list` — daftar semua judul beserta statusnya (draft, storyboard, suara, render, final)
-- Setelah episode/OVA selesai, Muse menanyakan lanjut **Manual atau Otonom**; mode Otonom wajib `/ugc reviewtest` + `/egm brainstorm` + `/egm review full critic` sebelum episode berikutnya
+### Perintah cepat `/komik` di chat
 
-Di terminal setara dengan: `muse7agency komik setup`, `muse7agency komik new --title "Judul Baru"`, `muse7agency komik list`.
+Komik bersuara mendukung banyak judul.
 
-### Perintah Cepat `/sosmed` di Chat (Semua Sosmed)
+- `/komik setup` memulai sesi setup. Menu awal: 1. UGC, 2. Komik Bersuara. Lanjut fondasi genre, target penonton, bahasa, dan format 9:16 default. Pilih judul. Pilih grafis studio dari katalog 17 studio kali 10 contoh anime. Tampilkan foto satu per satu: 1 foto key visual atau poster per judul, 10 foto per studio, berlabel nomor dan judul. Gaya studio terpilih dipakai sebagai bahasa desain produksi anime TV: cel shading datar, kostum sederhana, background painted. Splash art AI glossy atau gacha ditolak. Studio: Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, A-1 Pictures, Trigger, Wit Studio, Science SARU, CoMix Wave, CloverWorks, Madhouse, Bones, Toei Animation, P.A. Works, David Production, Pierrot. Nama studio hanya untuk memilih. Prompt generate memakai deskripsi gayanya. Setelah itu: pilih dunia, story bible, buat karakter satu per satu, tampilkan storyboard 12 halaman utama satu per satu, lalu season, mesin, dan estimasi kredit. Sumber SFX bernomor: 1. lokal, 2. ElevenLabs, 3. free internet, 4. mix. Tes pilot 3 halaman, lalu produksi episode.
+- `/komik new "Judul Baru"` membuat judul atau seri baru. Tiap judul punya folder dan status sendiri.
+- `/komik list` menampilkan semua judul beserta statusnya: draft, storyboard, suara, render, final.
+- Setelah episode atau OVA selesai, Muse menanyakan lanjut Manual atau Otonom. Mode Otonom wajib `/ugc reviewtest`, `/egm brainstorm`, dan `/egm review full critic` sebelum episode berikutnya.
 
-Skill `muse7-social-agent` untuk Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn, dan Facebook:
+Video AI tetap OFF sampai pengguna menyalakannya. Kerja berbayar di-quote dulu.
 
-- `/sosmed` — buka menu mode (termasuk radar, distro, queue, desk, cuan, proof, brief, track)
-- `/sosmed <mode> ...` — jalankan satu mode, mis. `/sosmed caption tiktok ...` atau `/sosmed distro semua platform`
-- `/auditsosmed [platform]` — jalan pintas audit akun/konten + profil; tanpa platform berarti semua sosmed
-- `/sosmed radar` — triase sinyal lintas platform; diam jika tidak ada yang lolos ambang
-- `/sosmed distro` — satu ide jadi draft native 7 platform + antrean SQLite
-- `/sosmed desk` — paket klip/still/thumbnail 9:16, 1:1, 16:9
-- `/sosmed cuan` — pelacak lead + follow-up Day 0/3/7, draft saja
-- `/sosmed proof` — studi kasus dari catatan/metrik terverifikasi
-- `/sosmed brief` — satu brief pagi lintas 7 platform
-- `/sosmed track` — catat posts_log, daily_growth (termasuk rest day), peer_benchmarks, draft_bank
-- `/sosmed ritual` — sudut komentar/balasan 60 menit pertama; manusia yang menulis dan mengirim
-- `/sosmed milestone` — cerita progres dari angka SQLite, tanpa metrik karangan
-- `/sosmed export --view posts_log` — CSV untuk Google Sheets
+Terminal: `muse7agency komik setup`, `muse7agency komik new --title "Judul Baru"`, `muse7agency komik list`.
 
-Semua hasil berupa draft: posting/komentar/DM/email hanya sesudah persetujuan eksplisit pengguna. CLI: `muse7agency sosmed <radar|distro|queue|desk|cuan|proof|brief|track|ritual|milestone|export> --json`. Alat lokal: `python3 tools/social_agent.py`, `python3 tools/social_ops.py`, dan `python3 tools/social_growth.py`.
+### Perintah cepat `/sosmed` di chat
 
-## Backup & Pindah Akun
+Skill `muse7-social-agent` mencakup Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn, dan Facebook. Alias `youtube_shorts` dipetakan ke `youtube`.
+
+- `/sosmed` membuka menu mode: radar, distro, queue, desk, cuan, proof, brief, track, ritual, milestone, export.
+- `/sosmed <mode> ...` menjalankan satu mode, misalnya `/sosmed caption tiktok ...` atau `/sosmed distro semua platform`.
+- `/auditsosmed [platform]` mengaudit akun, konten, dan profil. Tanpa platform berarti semua sosmed.
+- `/sosmed radar` menyeleksi sinyal lintas platform. Jika tidak ada yang lolos ambang, hasilnya diam.
+- `/sosmed distro` mengubah satu ide menjadi draft native 7 platform plus antrean SQLite `social_queue`.
+- `/sosmed queue` menampilkan atau mengubah status antrean draft.
+- `/sosmed desk` menyiapkan paket klip, still, dan thumbnail 9:16, 1:1, 16:9.
+- `/sosmed cuan` mencatat lead dan follow-up Day 0/3/7 sebagai draft.
+- `/sosmed proof` menyusun studi kasus dari catatan dan metrik terverifikasi. Metrik kosong tetap `{{angka}}`.
+- `/sosmed brief` menyusun satu brief pagi lintas 7 platform dari satu koordinator.
+- `/sosmed track` mencatat `posts_log`, `daily_growth` (`rest_day` adalah baris biasa), `peer_benchmarks`, dan `draft_bank`.
+- `/sosmed ritual` memberi sudut komentar atau balasan untuk 60 menit pertama. Manusia yang menulis dan mengirim.
+- `/sosmed milestone` menyusun cerita progres dari angka SQLite. Slot kosong tetap `{{angka}}`.
+- `/sosmed export --view posts_log` menulis CSV untuk Google Sheets. View yang tersedia: `posts_log`, `daily_growth`, `peer_benchmarks`, `draft_bank`.
+
+Semua hasil berupa draft. Manusia menulis dan mengirim setiap posting, komentar, DM, email, dan balasan sesudah persetujuan eksplisit pengguna.
+
+CLI: `muse7agency sosmed <radar|distro|queue|desk|cuan|proof|brief|track|ritual|milestone|export> --json`.
+
+Alat lokal: `python3 tools/social_agent.py`, `python3 tools/social_ops.py`, dan `python3 tools/social_growth.py`.
+
+## Backup dan pindah akun
 
 Untuk mencadangkan karakter, foto rujukan, catatan memori, dan gaya buatan sendiri ke akun Muse AI yang baru:
 
@@ -137,7 +177,7 @@ Untuk mencadangkan karakter, foto rujukan, catatan memori, dan gaya buatan sendi
 # Buat file backup .tar.gz + .sha256 di ~/workspace/your_files/
 muse7agency capsule export --json
 
-# Opsional: enkripsi dengan kata sandi (lewat variabel lingkungan) atau samarkan token sensitif
+# Opsional: enkripsi dengan kata sandi lewat variabel lingkungan, atau samarkan token sensitif
 MUSE7_CAPSULE_PASSPHRASE="kata-sandi-anda" muse7agency capsule export --encrypt --redact-secrets --json
 
 # Di akun Muse AI baru setelah Muse7-Agency terpasang, cek isi lalu pulihkan:
@@ -147,8 +187,8 @@ muse7agency capsule import ~/workspace/your_files/muse7_capsule_YYYYMMDD_HHMMSS.
 
 Gunakan `--mode dry-run` untuk melihat ringkasan sebelum menerapkan, atau `--mode merge` jika ingin menggabungkan data tanpa menimpa karakter yang sudah ada.
 
-## Dokumentasi Teknis dan Lisensi
+## Dokumentasi teknis
 
-Rincian struktur kode, alur kerja FFmpeg, aturan kualitas naskah, skema basis data SQLite, pemulihan saat update gagal, dan jadwal pembersihan berkala tersedia di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Daftar sumber rujukan dan lisensi tercatat di [docs/REFERENCE-LEDGER.md](docs/REFERENCE-LEDGER.md).
+Rincian struktur kode, alur kerja FFmpeg, aturan kualitas naskah, skema basis data SQLite, pemulihan saat update gagal, dan jadwal pembersihan berkala tersedia di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Daftar sumber rujukan tercatat di [docs/REFERENCE-LEDGER.md](docs/REFERENCE-LEDGER.md).
 
-Lisensi MIT. Copyright (c) 2026 fahmi0812.
+Copyright (c) 2026 fahmi0812.
