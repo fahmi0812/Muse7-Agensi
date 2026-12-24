@@ -118,7 +118,7 @@ All 15 rules in `studio/linter.py` default to `ERROR` severity, with targeted no
 ### 7.1 Self-Update Flow (`muse7update`)
 - **Check**: `muse7update --check --json` inspects `origin` fast-forward status without mutating `$MUSE7_HOME`.
 - **Dry-run**: `muse7update --dry-run --json` simulates the fast-forward update, skill sync, and post-update verification checks.
-- **Apply**: `muse7update --json` performs a fast-forward update, runs `wire_home_files` / `sync_workspace_skills`, and verifies `doctor` and unit tests (`FactGate`-ready).
+- **Apply**: `muse7update --json` performs a fast-forward update, runs `wire_home_files` / `sync_workspace_skills`, and verifies `doctor` and unit tests (`FactGate`-ready). Repo-bundled workspace skills previously marked preexisting are adopted (backup first when the workspace copy differs); user-only skills stay untouched. `doctor --fix` repairs the same unmanaged bundled-skill state.
 - **Rollback**: `muse7update --rollback --json` restores the pre-update commit and re-runs home wiring.
 
 ### 7.2 Handling `exit code 4` (`NEEDS_ADAPTATION`)

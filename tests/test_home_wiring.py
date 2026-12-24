@@ -20,6 +20,7 @@ from tools.home_wiring import (
     MAX_TOTAL_BYTES,
     build_wiring_blocks,
     extract_outside_marker_sections,
+    inspect_workspace_skills,
     install_command_shim,
     strip_managed_blocks,
     sync_workspace_skills,
@@ -351,7 +352,13 @@ class TestHomeWiring(unittest.TestCase):
             self.assertIn("OK", res_unwire.stdout)
 
     def test_typing_get_type_hints_py312(self):
-        for fn in (build_wiring_blocks, wire_home_files, install_command_shim, sync_workspace_skills):
+        for fn in (
+            build_wiring_blocks,
+            wire_home_files,
+            install_command_shim,
+            sync_workspace_skills,
+            inspect_workspace_skills,
+        ):
             hints = typing.get_type_hints(fn)
             self.assertIn("return", hints)
 
@@ -520,30 +527,28 @@ class TestHomeWiring(unittest.TestCase):
             ws_skills = root / "ws_skills"
             manifest = root / "workspace_skills_manifest.json"
 
-            # Repo has two skills: managed-one and user-owned
             (repo_skills / "managed-one").mkdir(parents=True)
             (repo_skills / "managed-one" / "SKILL.md").write_text("# Managed v1\n", encoding="utf-8")
-            (repo_skills / "user-owned").mkdir(parents=True)
-            (repo_skills / "user-owned" / "SKILL.md").write_text("# Repo Overwrite Attempt\n", encoding="utf-8")
 
-            # User already authored user-owned before sync
-            (ws_skills / "user-owned").mkdir(parents=True)
-            (ws_skills / "user-owned" / "SKILL.md").write_text("# My Preexisting Skill\n", encoding="utf-8")
+            # Genuine user-only skill: present in workspace, absent from repo custom-skills
+            (ws_skills / "my-user-skill").mkdir(parents=True)
+            (ws_skills / "my-user-skill" / "SKILL.md").write_text("# My User Skill\n", encoding="utf-8")
 
             res1 = sync_workspace_skills(repo_skills, ws_skills, manifest)
             self.assertEqual(res1["status"], "OK")
             self.assertIn("managed-one", res1["installed"])
-            self.assertIn("user-owned", res1["skipped_preexisting"])
+            self.assertIn("my-user-skill", res1["user_only"])
+            self.assertNotIn("my-user-skill", res1["adopted"])
 
             managed_dst = ws_skills / "managed-one" / "SKILL.md"
             self.assertTrue(managed_dst.is_file() and not managed_dst.is_symlink())
             self.assertEqual(
-                (ws_skills / "user-owned" / "SKILL.md").read_text(encoding="utf-8"),
-                "# My Preexisting Skill\n",
+                (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                "# My User Skill\n",
             )
             mf_data = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertFalse(mf_data["managed-one"]["preexisting"])
-            self.assertTrue(mf_data["user-owned"]["preexisting"])
+            self.assertNotIn("my-user-skill", mf_data)
 
             # User edits managed-one -> future sync must NOT overwrite it
             managed_dst.write_text("# User Modified Managed\n", encoding="utf-8")
@@ -551,8 +556,12 @@ class TestHomeWiring(unittest.TestCase):
             res2 = sync_workspace_skills(repo_skills, ws_skills, manifest)
             self.assertIn("managed-one", res2["skipped_modified"])
             self.assertEqual(managed_dst.read_text(encoding="utf-8"), "# User Modified Managed\n")
+            self.assertEqual(
+                (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                "# My User Skill\n",
+            )
 
-            # Add an unmodified managed-two, then rollback_only -> removes managed-two, keeps user-owned & modified managed-one
+            # Add an unmodified managed-two, then rollback_only -> removes managed-two, keeps user-only & modified managed-one
             (repo_skills / "managed-two").mkdir(parents=True)
             (repo_skills / "managed-two" / "SKILL.md").write_text("# Managed Two\n", encoding="utf-8")
             sync_workspace_skills(repo_skills, ws_skills, manifest)
@@ -561,10 +570,104 @@ class TestHomeWiring(unittest.TestCase):
             res_rb = sync_workspace_skills(repo_skills, ws_skills, manifest, rollback_only=True)
             self.assertIn("managed-two", res_rb["removed"])
             self.assertIn("managed-one", res_rb["skipped_modified"])
-            self.assertIn("user-owned", res_rb["skipped_preexisting"])
             self.assertFalse((ws_skills / "managed-two" / "SKILL.md").exists())
             self.assertTrue(managed_dst.is_file())
-            self.assertTrue((ws_skills / "user-owned" / "SKILL.md").is_file())
+            self.assertTrue((ws_skills / "my-user-skill" / "SKILL.md").is_file())
+            self.assertEqual(
+                (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                "# My User Skill\n",
+            )
+
+    def test_sync_adopts_matching_preexisting_bundled_skills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_skills = root / "repo_skills"
+            ws_skills = root / "ws_skills"
+            manifest = root / "workspace_skills_manifest.json"
+            bundled = {
+                "muse7-social-agent": "# Social Agent v2 radar distro\n",
+                "muse7-manhwa-comic": "# Manhwa Comic v2\n",
+            }
+            manifest_data = {}
+            for slug, body in bundled.items():
+                (repo_skills / slug).mkdir(parents=True)
+                (repo_skills / slug / "SKILL.md").write_text(body, encoding="utf-8")
+                (ws_skills / slug).mkdir(parents=True)
+                (ws_skills / slug / "SKILL.md").write_text(body, encoding="utf-8")
+                manifest_data[slug] = {"sha256": "old", "preexisting": True}
+            manifest.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+            inspect_before = inspect_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertEqual(sorted(inspect_before["unmanaged_bundled"]), sorted(bundled))
+
+            res = sync_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertEqual(res["status"], "OK")
+            self.assertEqual(sorted(res["adopted"]), sorted(bundled))
+            self.assertEqual(res["backed_up"], [])
+            mf_data = json.loads(manifest.read_text(encoding="utf-8"))
+            for slug, body in bundled.items():
+                self.assertFalse(mf_data[slug]["preexisting"])
+                self.assertTrue(mf_data[slug]["adopted"])
+                self.assertEqual((ws_skills / slug / "SKILL.md").read_text(encoding="utf-8"), body)
+
+            inspect_after = inspect_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertEqual(inspect_after["unmanaged_bundled"], [])
+            self.assertFalse(inspect_after["needs_adopt"])
+
+            (repo_skills / "muse7-social-agent" / "SKILL.md").write_text("# Social Agent v3\n", encoding="utf-8")
+            res2 = sync_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertIn("muse7-social-agent", res2["updated"])
+            self.assertEqual(
+                (ws_skills / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+                "# Social Agent v3\n",
+            )
+
+    def test_sync_backs_up_then_adopts_stale_preexisting_bundled_skills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_skills = root / "repo_skills"
+            ws_skills = root / "ws_skills"
+            data_dir = root / "data"
+            data_dir.mkdir()
+            manifest = data_dir / "workspace_skills_manifest.json"
+
+            stale = {
+                "muse7-social-agent": ("# Social Agent v1\n", "# Social Agent v2 radar distro\n"),
+                "muse7-manhwa-comic": ("# Manhwa Comic v1\n", "# Manhwa Comic v2\n"),
+            }
+            manifest_data = {}
+            for slug, (old_body, new_body) in stale.items():
+                (repo_skills / slug).mkdir(parents=True)
+                (repo_skills / slug / "SKILL.md").write_text(new_body, encoding="utf-8")
+                (ws_skills / slug).mkdir(parents=True)
+                (ws_skills / slug / "SKILL.md").write_text(old_body, encoding="utf-8")
+                manifest_data[slug] = {"sha256": "stale", "preexisting": True}
+            (ws_skills / "my-user-skill").mkdir(parents=True)
+            (ws_skills / "my-user-skill" / "SKILL.md").write_text("# Keep User Skill\n", encoding="utf-8")
+            manifest.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+
+            res = sync_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertEqual(res["status"], "OK")
+            self.assertEqual(sorted(res["adopted"]), sorted(stale))
+            self.assertEqual(sorted(res["backed_up"]), sorted(stale))
+            self.assertTrue(res["backup_dir"])
+            backup_root = Path(res["backup_dir"])
+            for slug, (old_body, new_body) in stale.items():
+                self.assertEqual((backup_root / slug / "SKILL.md").read_text(encoding="utf-8"), old_body)
+                self.assertEqual((ws_skills / slug / "SKILL.md").read_text(encoding="utf-8"), new_body)
+            self.assertEqual(
+                (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                "# Keep User Skill\n",
+            )
+            mf_data = json.loads(manifest.read_text(encoding="utf-8"))
+            for slug in stale:
+                self.assertFalse(mf_data[slug]["preexisting"])
+                self.assertTrue(mf_data[slug]["adopted"])
+
+            res_rb = sync_workspace_skills(repo_skills, ws_skills, manifest, rollback_only=True)
+            self.assertEqual(sorted(res_rb["skipped_preexisting"]), sorted(stale))
+            for slug, (_old_body, new_body) in stale.items():
+                self.assertEqual((ws_skills / slug / "SKILL.md").read_text(encoding="utf-8"), new_body)
 
     def test_install_command_shim_installs_muse7update_and_muse7agency(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -636,6 +739,126 @@ class TestHomeWiring(unittest.TestCase):
                     os.environ.pop("MUSE7_DATA_DIR", None)
                 else:
                     os.environ["MUSE7_DATA_DIR"] = old_val
+
+    def test_sync_adopts_untracked_bundled_skill_already_in_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_skills = root / "repo_skills"
+            ws_skills = root / "ws_skills"
+            data_dir = root / "data"
+            data_dir.mkdir()
+            manifest = data_dir / "workspace_skills_manifest.json"
+
+            (repo_skills / "muse7-social-agent").mkdir(parents=True)
+            (repo_skills / "muse7-social-agent" / "SKILL.md").write_text("# Social v2\n", encoding="utf-8")
+            (ws_skills / "muse7-social-agent").mkdir(parents=True)
+            (ws_skills / "muse7-social-agent" / "SKILL.md").write_text("# Social v1\n", encoding="utf-8")
+
+            res = sync_workspace_skills(repo_skills, ws_skills, manifest)
+            self.assertIn("muse7-social-agent", res["adopted"])
+            self.assertIn("muse7-social-agent", res["backed_up"])
+            self.assertEqual(
+                (ws_skills / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+                "# Social v2\n",
+            )
+            backup_root = Path(res["backup_dir"])
+            self.assertEqual(
+                (backup_root / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+                "# Social v1\n",
+            )
+            mf_data = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertFalse(mf_data["muse7-social-agent"]["preexisting"])
+            self.assertTrue(mf_data["muse7-social-agent"]["adopted"])
+
+    def test_doctor_fix_adopts_unmanaged_bundled_workspace_skills(self):
+        from unittest.mock import patch
+
+        from core.resource_governor import GovDecision
+        from tools.doctor import run_doctor
+
+        repo_root = Path(__file__).resolve().parent.parent
+        decision = GovDecision(
+            action="SERIAL_ONLY",
+            concurrency=1,
+            reason="mock healthy",
+            mem_available_mib=1024.0,
+            psi_some_avg10=0.0,
+            swap_usage_pct=0.0,
+            self_rss_mib=12.0,
+        )
+        social_repo = (repo_root / "custom-skills" / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8")
+        manhwa_repo = (repo_root / "custom-skills" / "muse7-manhwa-comic" / "SKILL.md").read_text(encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            ws_skills = root / "workspace_skills"
+            data_dir.mkdir()
+            ws_skills.mkdir()
+            (ws_skills / "muse7-social-agent").mkdir()
+            (ws_skills / "muse7-social-agent" / "SKILL.md").write_text("# stale social skill\n", encoding="utf-8")
+            (ws_skills / "muse7-manhwa-comic").mkdir()
+            (ws_skills / "muse7-manhwa-comic" / "SKILL.md").write_text(manhwa_repo, encoding="utf-8")
+            (ws_skills / "my-user-skill").mkdir()
+            (ws_skills / "my-user-skill" / "SKILL.md").write_text("# Keep User Skill\n", encoding="utf-8")
+            manifest = data_dir / "workspace_skills_manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "muse7-social-agent": {"sha256": "stale", "preexisting": True},
+                        "muse7-manhwa-comic": {"sha256": "match", "preexisting": True},
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            env = {
+                "MUSE7_HOME": str(repo_root),
+                "MUSE7_DATA_DIR": str(data_dir),
+                "MUSE7_SKILLS_DIR": str(repo_root / "custom-skills"),
+                "MUSE7_WORKSPACE_SKILLS_DIR": str(ws_skills),
+            }
+            with patch.dict(os.environ, env):
+                with patch("tools.doctor.ResourceGovernor.evaluate", return_value=decision):
+                    cfg = Muse7Config()
+                    report_ro = run_doctor(cfg=cfg, fix=False)
+                    ws_ro = report_ro["checks"]["workspace_skills"]
+                    self.assertEqual(ws_ro["status"], "DEGRADED", ws_ro)
+                    self.assertIn("muse7-social-agent", ws_ro["unmanaged_bundled"])
+                    self.assertIn("muse7-manhwa-comic", ws_ro["unmanaged_bundled"])
+                    self.assertIn("my-user-skill", ws_ro["user_only"])
+                    self.assertEqual(
+                        (ws_skills / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+                        "# stale social skill\n",
+                    )
+
+                    report_fix = run_doctor(cfg=cfg, fix=True)
+                    ws_fix = report_fix["checks"]["workspace_skills"]
+                    self.assertEqual(ws_fix["status"], "OK", ws_fix)
+                    self.assertEqual(ws_fix["unmanaged_bundled"], [])
+                    self.assertTrue(
+                        any("Adopted and synced repo-bundled workspace skills" in a for a in report_fix["actions_taken"])
+                    )
+
+            self.assertEqual(
+                (ws_skills / "muse7-social-agent" / "SKILL.md").read_text(encoding="utf-8"),
+                social_repo,
+            )
+            self.assertEqual(
+                (ws_skills / "muse7-manhwa-comic" / "SKILL.md").read_text(encoding="utf-8"),
+                manhwa_repo,
+            )
+            self.assertEqual(
+                (ws_skills / "my-user-skill" / "SKILL.md").read_text(encoding="utf-8"),
+                "# Keep User Skill\n",
+            )
+            mf_data = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertFalse(mf_data["muse7-social-agent"]["preexisting"])
+            self.assertFalse(mf_data["muse7-manhwa-comic"]["preexisting"])
+            backups = list((data_dir / "backups").glob("workspace_skills_*/muse7-social-agent/SKILL.md"))
+            self.assertTrue(backups)
+            self.assertEqual(backups[0].read_text(encoding="utf-8"), "# stale social skill\n")
 
 
 if __name__ == "__main__":

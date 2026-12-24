@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -238,8 +239,16 @@ class TestSkillAcquirer(unittest.TestCase):
         if importlib.util.find_spec("tools.doctor") is not None:
             from tools.doctor import run_doctor
 
-            cfg = load_config()
-            doc_res = run_doctor(cfg, fix=True)
+            old_ws = os.environ.get("MUSE7_WORKSPACE_SKILLS_DIR")
+            os.environ["MUSE7_WORKSPACE_SKILLS_DIR"] = str(self.data_dir / "workspace_skills")
+            try:
+                cfg = load_config()
+                doc_res = run_doctor(cfg, fix=True)
+            finally:
+                if old_ws is None:
+                    os.environ.pop("MUSE7_WORKSPACE_SKILLS_DIR", None)
+                else:
+                    os.environ["MUSE7_WORKSPACE_SKILLS_DIR"] = old_ws
             self.assertIn(doc_res["overall_status"], ["HEALTHY", "DEGRADED", "UNHEALTHY"])
 
         rem_res = remove_skill(

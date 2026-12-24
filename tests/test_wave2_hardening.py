@@ -79,7 +79,13 @@ class TestWave2Hardening(unittest.TestCase):
             self_rss_mib=12.0,
         )
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.dict(os.environ, {"MUSE7_DATA_DIR": tmpdir}):
+            with patch.dict(
+                os.environ,
+                {
+                    "MUSE7_DATA_DIR": tmpdir,
+                    "MUSE7_WORKSPACE_SKILLS_DIR": str(Path(tmpdir) / "workspace_skills"),
+                },
+            ):
                 with patch.object(ResourceGovernor, "evaluate", return_value=fake_decision):
                     cfg = Muse7Config()
                     report_fix = run_doctor(cfg=cfg, fix=True)

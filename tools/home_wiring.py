@@ -487,6 +487,85 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _load_skills_manifest(mf_path: Path) -> Dict[str, Dict[str, Any]]:
+    manifest: Dict[str, Dict[str, Any]] = {}
+    if mf_path.is_file():
+        try:
+            loaded = json.loads(mf_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                manifest = {
+                    str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)
+                }
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            manifest = {}
+    return manifest
+
+
+def _repo_skill_slugs(src_root: Path) -> List[str]:
+    slugs: List[str] = []
+    if not src_root.is_dir():
+        return slugs
+    for entry in sorted(src_root.iterdir()):
+        if entry.is_dir() and (entry / "SKILL.md").is_file():
+            slugs.append(entry.name)
+    return slugs
+
+
+def _user_only_skill_slugs(src_root: Path, dst_root: Path) -> List[str]:
+    repo_slugs = set(_repo_skill_slugs(src_root))
+    found: List[str] = []
+    if not dst_root.is_dir():
+        return found
+    for entry in sorted(dst_root.iterdir()):
+        if entry.is_dir() and (entry / "SKILL.md").is_file() and entry.name not in repo_slugs:
+            found.append(entry.name)
+    return found
+
+
+def inspect_workspace_skills(
+    repo_skills_dir: Path,
+    workspace_skills_dir: Path,
+    manifest_path: Path,
+) -> Dict[str, Any]:
+    """Report repo-bundled workspace skills that are unmanaged, stale, or user-only."""
+    src_root = Path(repo_skills_dir).resolve()
+    dst_root = Path(workspace_skills_dir).resolve()
+    mf_path = Path(manifest_path).resolve()
+    manifest = _load_skills_manifest(mf_path)
+
+    unmanaged_bundled: List[str] = []
+    stale_bundled: List[str] = []
+    managed_modified: List[str] = []
+    for slug in _repo_skill_slugs(src_root):
+        src_skill = src_root / slug / "SKILL.md"
+        dst_skill = dst_root / slug / "SKILL.md"
+        rec = manifest.get(slug)
+        dst_present = dst_skill.exists() or dst_skill.is_symlink()
+        if not dst_present:
+            continue
+        unmanaged = rec is None or bool(rec.get("preexisting", False))
+        if unmanaged:
+            unmanaged_bundled.append(slug)
+        src_sha = _file_sha256(src_skill)
+        cur_sha = _file_sha256(dst_skill) if dst_skill.is_file() else ""
+        if cur_sha != src_sha:
+            stale_bundled.append(slug)
+            if rec is not None and not rec.get("preexisting", False) and cur_sha != rec.get("sha256"):
+                managed_modified.append(slug)
+
+    user_only = _user_only_skill_slugs(src_root, dst_root)
+    workspace_present = dst_root.is_dir()
+    return {
+        "workspace_present": workspace_present,
+        "unmanaged_bundled": unmanaged_bundled,
+        "stale_bundled": stale_bundled,
+        "managed_modified": managed_modified,
+        "user_only": user_only,
+        "manifest_path": str(mf_path),
+        "needs_adopt": bool(unmanaged_bundled),
+    }
+
+
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = target.parent / f".{target.name}.{os.getpid()}.tmp"
@@ -509,21 +588,16 @@ def sync_workspace_skills(
     dry_run: bool = False,
     rollback_only: bool = False,
 ) -> Dict[str, Any]:
-    """Copy custom-skills/<slug>/SKILL.md as regular files with manifest ownership protection."""
+    """Copy custom-skills/<slug>/SKILL.md as regular files with manifest ownership protection.
+
+    Repo-bundled skills that were marked preexisting/unmanaged are adopted: matching copies
+    flip to managed, differing copies are backed up then replaced with the repo version.
+    Workspace skills that do not exist in the repo stay untouched.
+    """
     src_root = Path(repo_skills_dir).resolve()
     dst_root = Path(workspace_skills_dir).resolve()
     mf_path = Path(manifest_path).resolve()
-
-    manifest: Dict[str, Dict[str, Any]] = {}
-    if mf_path.is_file():
-        try:
-            loaded = json.loads(mf_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                manifest = {
-                    str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)
-                }
-        except Exception:
-            manifest = {}
+    manifest = _load_skills_manifest(mf_path)
 
     installed: List[str] = []
     updated: List[str] = []
@@ -531,11 +605,57 @@ def sync_workspace_skills(
     skipped_preexisting: List[str] = []
     skipped_modified: List[str] = []
     removed: List[str] = []
+    adopted: List[str] = []
+    backed_up: List[str] = []
+    backup_dir: Optional[Path] = None
+    backup_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+    def _empty_result(status: str, reason: Optional[str] = None) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "status": status,
+            "rollback_only": rollback_only,
+            "installed": installed,
+            "updated": updated,
+            "unchanged": unchanged,
+            "skipped_preexisting": skipped_preexisting,
+            "skipped_modified": skipped_modified,
+            "removed": removed,
+            "adopted": adopted,
+            "backed_up": backed_up,
+            "user_only": _user_only_skill_slugs(src_root, dst_root),
+            "backup_dir": str(backup_dir) if backup_dir is not None and not dry_run else None,
+            "manifest_path": str(mf_path),
+        }
+        if reason is not None:
+            payload["reason"] = reason
+        return payload
+
+    def _backup_workspace_skill(slug: str, dst_skill: Path) -> None:
+        nonlocal backup_dir
+        if not dst_skill.is_file():
+            return
+        backed_up.append(slug)
+        if dry_run:
+            return
+        if backup_dir is None:
+            backup_dir = mf_path.parent / "backups" / f"workspace_skills_{backup_stamp}"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+        dest = backup_dir / slug / "SKILL.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(dst_skill, dest)
+
+    def _write_managed_skill(dst_skill: Path, src_bytes: bytes) -> None:
+        if dry_run:
+            return
+        if dst_skill.is_symlink():
+            dst_skill.unlink()
+        _atomic_write_bytes(dst_skill, src_bytes)
+        os.chmod(dst_skill, 0o644)
 
     if rollback_only:
         for slug in sorted(list(manifest.keys())):
             rec = manifest[slug]
-            if rec.get("preexisting", True):
+            if rec.get("preexisting", True) or rec.get("adopted", False):
                 skipped_preexisting.append(slug)
                 continue
             dst_skill = dst_root / slug / "SKILL.md"
@@ -558,53 +678,33 @@ def sync_workspace_skills(
         if not dry_run and (mf_path.exists() or removed):
             _atomic_write_bytes(mf_path, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
-        return {
-            "status": "DRY_RUN" if dry_run else "OK",
-            "rollback_only": True,
-            "installed": installed,
-            "updated": updated,
-            "unchanged": unchanged,
-            "skipped_preexisting": skipped_preexisting,
-            "skipped_modified": skipped_modified,
-            "removed": removed,
-            "manifest_path": str(mf_path),
-        }
+        return _empty_result("DRY_RUN" if dry_run else "OK")
 
     if not src_root.is_dir():
-        return {
-            "status": "SKIPPED",
-            "reason": f"Source skills directory missing: {src_root}",
-            "rollback_only": False,
-            "installed": installed,
-            "updated": updated,
-            "unchanged": unchanged,
-            "skipped_preexisting": skipped_preexisting,
-            "skipped_modified": skipped_modified,
-            "removed": removed,
-            "manifest_path": str(mf_path),
-        }
+        return _empty_result("SKIPPED", reason=f"Source skills directory missing: {src_root}")
 
-    for entry in sorted(src_root.iterdir()):
-        if not entry.is_dir():
-            continue
-        src_skill = entry / "SKILL.md"
-        if not src_skill.is_file():
-            continue
-        slug = entry.name
+    for slug in _repo_skill_slugs(src_root):
+        src_skill = src_root / slug / "SKILL.md"
         src_bytes = src_skill.read_bytes()
         src_sha = hashlib.sha256(src_bytes).hexdigest()
 
         dst_skill = dst_root / slug / "SKILL.md"
         rec = manifest.get(slug)
+        dst_present = dst_skill.exists() or dst_skill.is_symlink()
+        unmanaged = (rec is not None and rec.get("preexisting", False)) or (rec is None and dst_present)
 
-        if rec is not None and rec.get("preexisting", False):
-            skipped_preexisting.append(slug)
-            continue
-
-        if rec is None and (dst_skill.exists() or dst_skill.is_symlink()):
-            pre_sha = _file_sha256(dst_skill) if dst_skill.is_file() else ""
-            manifest[slug] = {"sha256": pre_sha, "preexisting": True}
-            skipped_preexisting.append(slug)
+        if unmanaged:
+            dst_is_regular = dst_skill.is_file() and not dst_skill.is_symlink()
+            cur_sha = _file_sha256(dst_skill) if dst_skill.is_file() else ""
+            matches_repo = dst_is_regular and cur_sha == src_sha
+            if matches_repo:
+                unchanged.append(slug)
+            else:
+                _backup_workspace_skill(slug, dst_skill)
+                _write_managed_skill(dst_skill, src_bytes)
+                updated.append(slug)
+            manifest[slug] = {"sha256": src_sha, "preexisting": False, "adopted": True}
+            adopted.append(slug)
             continue
 
         if rec is not None:
@@ -616,34 +716,21 @@ def sync_workspace_skills(
                 if cur_sha == src_sha:
                     unchanged.append(slug)
                     continue
-            if not dry_run:
-                if dst_skill.is_symlink():
-                    dst_skill.unlink()
-                _atomic_write_bytes(dst_skill, src_bytes)
-                os.chmod(dst_skill, 0o644)
-            manifest[slug] = {"sha256": src_sha, "preexisting": False}
+            _write_managed_skill(dst_skill, src_bytes)
+            next_rec: Dict[str, Any] = {"sha256": src_sha, "preexisting": False}
+            if rec.get("adopted", False):
+                next_rec["adopted"] = True
+            manifest[slug] = next_rec
             updated.append(slug)
         else:
-            if not dry_run:
-                _atomic_write_bytes(dst_skill, src_bytes)
-                os.chmod(dst_skill, 0o644)
+            _write_managed_skill(dst_skill, src_bytes)
             manifest[slug] = {"sha256": src_sha, "preexisting": False}
             installed.append(slug)
 
     if not dry_run:
         _atomic_write_bytes(mf_path, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
-    return {
-        "status": "DRY_RUN" if dry_run else "OK",
-        "rollback_only": False,
-        "installed": installed,
-        "updated": updated,
-        "unchanged": unchanged,
-        "skipped_preexisting": skipped_preexisting,
-        "skipped_modified": skipped_modified,
-        "removed": removed,
-        "manifest_path": str(mf_path),
-    }
+    return _empty_result("DRY_RUN" if dry_run else "OK")
 
 
 def wire_home_files(

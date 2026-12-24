@@ -18,6 +18,7 @@ class TestPhase2bSuite(unittest.TestCase):
         self.home_dir = Path(__file__).resolve().parent.parent
         self.env = os.environ.copy()
         self.env["MUSE7_DATA_DIR"] = str(self.data_dir)
+        self.env["MUSE7_WORKSPACE_SKILLS_DIR"] = str(self.data_dir / "workspace_skills")
         self.ctl_path = self.home_dir / "cli" / "muse7_ctl.py"
 
     def tearDown(self):
