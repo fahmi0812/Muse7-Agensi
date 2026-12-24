@@ -203,3 +203,16 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 - Bind one objective (`follows|replies|leads|clicks|watch_complete|saves`) via `studio brief --objective` or `studio critic --objective`.
 - `CRITIC-01..06` flag a missing objective, competing CTAs, generic safe first-draft templates, over-polished AI copy without spoken voice, weak hooks, and repeated learned rules.
 - Default critic findings are `WARN`; `--strict` / `studio brief --strict-critic` promotes them to `ERROR`.
+
+---
+
+## 11. Multi-Social Ops (`tools/social_ops.py`, `muse7agency sosmed`)
+
+Draft-only workflows for Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn, and Facebook. Zero auto-post/comment/DM/email. `SCHEMA_VERSION` stays `3`; tables are additive `CREATE TABLE IF NOT EXISTS` in `memory/schema.sql` and `ensure_social_tables()` for existing v3 databases.
+
+- `social_queue`: distro calendar (`draft|approved|scheduled|posted_manual|skipped`).
+- `social_leads` + `social_touches`: cuan sequencer, cadence Day 0/3/7, loop closer for unclosed follow-ups.
+- CLI: `muse7agency sosmed radar|distro|queue|desk|cuan|proof --json`. Chat: `/sosmed`.
+- `radar` returns `QUIET` when no signal clears the bar. `proof` keeps missing metrics as `{{angka}}`.
+- `desk` packages timestamps, captions, and alt-text for `9:16`, `1:1`, and `16:9`; render stays on `studio clip` / `studio render`.
+- Growth loop (`tools/social_growth.py`): 1 coordinator `sosmed brief`; tracker views `posts_log`, `daily_growth` (`rest_day` is a normal row), `peer_benchmarks`, `draft_bank`; CSV export; first-hour manual ritual; milestone formatter reads SQLite only. Alias `youtube_shorts` maps to `youtube`.

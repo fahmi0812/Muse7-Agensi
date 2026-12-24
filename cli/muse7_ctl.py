@@ -2169,6 +2169,87 @@ def cmd_onboard(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_sosmed(args: argparse.Namespace) -> None:
+    from tools.social_agent import caption_lint, detect, hookscore, humanize
+    from tools import social_ops as ops
+
+    db = Path(args.db) if getattr(args, "db", None) else None
+    raw = args.text or ""
+    if not raw and getattr(args, "input", None):
+        raw = Path(args.input).read_text(encoding="utf-8")
+    try:
+        if args.action == "menu":
+            res: Any = {
+                "trigger": "/sosmed",
+                "platforms": list(ops.ALL_PLATFORMS),
+                "modes": [
+                    "radar", "distro", "queue", "desk", "cuan", "proof",
+                    "brief", "track", "ritual", "milestone", "export",
+                    "caption", "humanize", "detect", "hookscore",
+                    "short-video", "plan", "audit",
+                ],
+                "a5": ops.A5_NOTE,
+            }
+        elif args.action == "radar":
+            kws = [k.strip() for k in (args.keywords or "").split(",") if k.strip()]
+            res = ops.radar(ops.parse_signal_rows(raw), bar=args.bar, keywords=kws)
+        elif args.action == "distro":
+            plats = [p.strip() for p in (args.platforms or "").split(",") if p.strip()] or None
+            res = (ops.distro_enqueue(raw, db_path=db, platforms=plats) if args.enqueue
+                   else ops.distro(raw, platforms=plats))
+        elif args.action == "queue":
+            if args.op == "add":
+                if not args.platform:
+                    raise ValueError("--platform wajib untuk queue add")
+                res = ops.queue_add(raw, args.platform, db_path=db)
+            elif args.op == "due":
+                res = ops.queue_list(due_only=True, db_path=db)
+            elif args.op == "set":
+                res = ops.queue_set_status(args.id, args.status, db_path=db)
+            else:
+                res = ops.queue_list(status=args.status or None, db_path=db)
+        elif args.action == "desk":
+            res = ops.desk_pack(raw, aspect=args.aspect, caption=args.caption,
+                                alt_text=args.alt_text, title=args.title)
+        elif args.action == "cuan":
+            if args.op == "add":
+                res = ops.cuan_add(args.name or raw, args.channel, intent=args.intent,
+                                   notes=raw, db_path=db)
+            elif args.op == "draft":
+                res = ops.cuan_draft(args.id, db_path=db)
+            elif args.op == "advance":
+                res = ops.cuan_advance(args.id, db_path=db)
+            elif args.op == "close":
+                res = ops.cuan_close(args.id, status=args.status or "closed", db_path=db)
+            elif args.op == "due":
+                res = ops.cuan_due(db_path=db)
+            else:
+                res = ops.cuan_list(db_path=db)
+        elif args.action == "proof":
+            metrics = json.loads(args.metrics) if args.metrics else {}
+            res = ops.proof_draft(raw, metrics=metrics, client=args.client)
+        elif args.action in ("brief", "track", "ritual", "milestone", "export"):
+            from tools import social_growth as growth
+            if not getattr(args, "text", None):
+                args.text = raw
+            res = growth.dispatch(args.action, args, db_path=db)
+        elif args.action == "caption":
+            res = caption_lint(raw, platform=args.platform or "instagram")
+        elif args.action == "humanize":
+            res = humanize(raw)
+        elif args.action == "detect":
+            res = detect(raw)
+        elif args.action == "hookscore":
+            res = hookscore(raw.splitlines() or [raw])
+        else:
+            raise ValueError("unknown sosmed action: %s" % args.action)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(json.dumps({"status": "ERROR", "error": str(exc)}, ensure_ascii=False))
+        sys.exit(2)
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    sys.exit(0)
+
+
 def cmd_ugc(args: argparse.Namespace) -> None:
     from core.config import load_config
     from studio.onboarding import build_ugc_hub, build_ugc_setup_entry
@@ -2599,6 +2680,54 @@ def main() -> None:
     ugc_parser.add_argument("--redact-secrets", action="store_true", help="Redact detected secret tokens in backup copy")
     ugc_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    sosmed_parser = subparsers.add_parser(
+        "sosmed",
+        help="Multi-social drafts and growth loop (/sosmed)",
+    )
+    sosmed_parser.add_argument(
+        "action",
+        nargs="?",
+        default="menu",
+        choices=["menu", "radar", "distro", "queue", "desk", "cuan", "proof",
+                 "brief", "track", "ritual", "milestone", "export",
+                 "caption", "humanize", "detect", "hookscore"],
+    )
+    sosmed_parser.add_argument("--text", type=str, default=None)
+    sosmed_parser.add_argument("--input", type=str, default=None)
+    sosmed_parser.add_argument("--platform", type=str, default="")
+    sosmed_parser.add_argument("--platforms", type=str, default="")
+    sosmed_parser.add_argument("--keywords", type=str, default="")
+    sosmed_parser.add_argument("--bar", type=float, default=55.0)
+    sosmed_parser.add_argument("--aspect", type=str, default="9:16",
+                               choices=["9:16", "1:1", "16:9"])
+    sosmed_parser.add_argument("--caption", type=str, default="")
+    sosmed_parser.add_argument("--alt-text", type=str, default="")
+    sosmed_parser.add_argument("--title", type=str, default="")
+    sosmed_parser.add_argument("--enqueue", action="store_true")
+    sosmed_parser.add_argument("--op", type=str, default="list",
+                               help="queue/cuan sub-action: add|list|due|set|draft|advance|close")
+    sosmed_parser.add_argument("--id", type=str, default="")
+    sosmed_parser.add_argument("--status", type=str, default="")
+    sosmed_parser.add_argument("--channel", type=str, default="email")
+    sosmed_parser.add_argument("--intent", type=str, default="unknown")
+    sosmed_parser.add_argument("--name", type=str, default="")
+    sosmed_parser.add_argument("--client", type=str, default="")
+    sosmed_parser.add_argument("--metrics", type=str, default="")
+    sosmed_parser.add_argument("--db", type=str, default=None)
+    sosmed_parser.add_argument("--day", type=str, default="")
+    sosmed_parser.add_argument("--url", type=str, default="")
+    sosmed_parser.add_argument("--hook", type=str, default="")
+    sosmed_parser.add_argument("--format", type=str, default="")
+    sosmed_parser.add_argument("--view", type=str, default="posts_log")
+    sosmed_parser.add_argument("--priority", type=int, default=50)
+    sosmed_parser.add_argument("--followers", type=int, default=0)
+    sosmed_parser.add_argument("--delta", type=int, default=0)
+    sosmed_parser.add_argument("--replies", type=int, default=0)
+    sosmed_parser.add_argument("--rest-day", action="store_true")
+    sosmed_parser.add_argument("--account", type=str, default="")
+    sosmed_parser.add_argument("--out", type=str, default=None)
+    sosmed_parser.add_argument("--json", action="store_true")
+
     _build_studio_parser(subparsers)
 
     args = parser.parse_args()
@@ -2766,6 +2895,8 @@ def main() -> None:
         cmd_ugc(args)
     elif args.subcommand == "studio":
         cmd_studio(args)
+    elif args.subcommand == "sosmed":
+        cmd_sosmed(args)
 
 
 if __name__ == "__main__":

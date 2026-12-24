@@ -111,13 +111,23 @@ Di terminal setara dengan: `muse7agency komik setup`, `muse7agency komik new --t
 
 ### Perintah Cepat `/sosmed` di Chat (Semua Sosmed)
 
-Skill `muse7-social-agent` untuk Instagram, TikTok, YouTube, X, Threads, dan Facebook:
+Skill `muse7-social-agent` untuk Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn, dan Facebook:
 
-- `/sosmed` — buka menu 13 mode (short-video, viral-research, caption, carousel, story, profile, plan, humanize, comment, reply, dm, repurpose, audit)
-- `/sosmed <mode> ...` — jalankan satu mode, mis. `/sosmed caption tiktok ...` atau `/sosmed plan semua platform`
+- `/sosmed` — buka menu mode (termasuk radar, distro, queue, desk, cuan, proof, brief, track)
+- `/sosmed <mode> ...` — jalankan satu mode, mis. `/sosmed caption tiktok ...` atau `/sosmed distro semua platform`
 - `/auditsosmed [platform]` — jalan pintas audit akun/konten + profil; tanpa platform berarti semua sosmed
+- `/sosmed radar` — triase sinyal lintas platform; diam jika tidak ada yang lolos ambang
+- `/sosmed distro` — satu ide jadi draft native 7 platform + antrean SQLite
+- `/sosmed desk` — paket klip/still/thumbnail 9:16, 1:1, 16:9
+- `/sosmed cuan` — pelacak lead + follow-up Day 0/3/7, draft saja
+- `/sosmed proof` — studi kasus dari catatan/metrik terverifikasi
+- `/sosmed brief` — satu brief pagi lintas 7 platform
+- `/sosmed track` — catat posts_log, daily_growth (termasuk rest day), peer_benchmarks, draft_bank
+- `/sosmed ritual` — sudut komentar/balasan 60 menit pertama; manusia yang menulis dan mengirim
+- `/sosmed milestone` — cerita progres dari angka SQLite, tanpa metrik karangan
+- `/sosmed export --view posts_log` — CSV untuk Google Sheets
 
-Semua hasil berupa draft: posting/komentar/DM hanya sesudah persetujuan eksplisit pengguna. Alat lokal offline: `python3 tools/social_agent.py <hookscore|beats|caption|humanize|detect|swipe>`.
+Semua hasil berupa draft: posting/komentar/DM/email hanya sesudah persetujuan eksplisit pengguna. CLI: `muse7agency sosmed <radar|distro|queue|desk|cuan|proof|brief|track|ritual|milestone|export> --json`. Alat lokal: `python3 tools/social_agent.py`, `python3 tools/social_ops.py`, dan `python3 tools/social_growth.py`.
 
 ## Backup & Pindah Akun
 

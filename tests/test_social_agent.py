@@ -34,7 +34,7 @@ class TestSocialAgent(unittest.TestCase):
         self.assertGreater(result["total_seconds"], 5)
 
     def test_caption_lint_non_instagram_platforms(self):
-        for platform in ("tiktok", "youtube", "x", "threads", "facebook"):
+        for platform in ("tiktok", "youtube", "x", "threads", "linkedin", "facebook"):
             result = sa.caption_lint(
                 "3 hook komik yang bekerja. Simpan ini. #komik #fyp",
                 platform=platform, keywords=["komik"])
@@ -55,6 +55,8 @@ class TestSocialAgent(unittest.TestCase):
         self.assertNotIn("\u200b", result["text"])
         self.assertGreaterEqual(result["invisible_removed"], 1)
         self.assertIn("leverage", result["phrases_replaced"])
+        self.assertTrue(result["change_notes"])
+        self.assertTrue(result["facts_preserved"])
 
     def test_detect_flags_slop_and_fingerprint(self):
         bad = sa.detect("In today's fast-paced world — seamless leverage …")
@@ -93,8 +95,11 @@ class TestSocialAgent(unittest.TestCase):
         skill = REPO_ROOT / "custom-skills" / "muse7-social-agent" / "SKILL.md"
         raw = skill.read_text(encoding="utf-8")
         self.assertLess(skill.stat().st_size, 6144)
-        for name in ("Instagram", "TikTok", "YouTube", "Threads", "Facebook"):
+        for name in ("Instagram", "TikTok", "YouTube", "Threads", "LinkedIn", "Facebook"):
             self.assertIn(name, raw)
+        self.assertIn("X, Threads", raw)
+        for mode in ("radar", "distro", "desk", "cuan", "proof"):
+            self.assertIn(mode, raw)
 
 
 if __name__ == "__main__":

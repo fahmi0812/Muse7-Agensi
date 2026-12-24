@@ -61,7 +61,7 @@ def _atomic_stage_text(content: str, dst_path: Path) -> Path:
 
 
 def compile_publish_pack(episode: Dict[str, Any]) -> str:
-    """Compile a 6-platform publish_pack.md draft validated against QA-01, QA-06, QA-10, QA-14, and QA-15."""
+    """Compile a 7-platform publish_pack.md draft validated against QA-01, QA-06, QA-10, QA-14, and QA-15."""
     ep_id = str(episode.get("episode_id") or "episode")
     title = str(episode.get("title") or ep_id)
     topic = str(episode.get("topic") or title)
@@ -99,26 +99,29 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
                 f"- Pembuka: {hook}",
                 f"- Inti Solusi: {payoff}",
                 "",
-                "## Draf 6 Platform",
+                "## Draf 7 Platform",
                 "",
                 "### 1. YouTube Shorts",
                 f"- Judul: {title}",
                 f"- Deskripsi: {hook} {payoff} #Shorts #Edukasi #Teknologi",
                 "",
                 "### 2. TikTok",
-                f"- Keterangan: {hook} Simak detail pada topik {topic}. #FYP #Belajar #Sistem",
+                f"- Keterangan: {hook} Simak detail pada topik {topic}. #Belajar #Sistem",
                 "",
                 "### 3. Instagram Reels",
                 f"- Keterangan: {hook} {payoff} Simpan catatan ini untuk rujukan teknis.",
                 "",
                 "### 4. Facebook Reels",
-                f"- Keterangan: {title} — {payoff}",
+                f"- Keterangan: {title}. {payoff}",
                 "",
                 "### 5. X",
                 f"- Utas Pendek: {hook} {payoff}",
                 "",
                 "### 6. LinkedIn",
                 f"- Catatan Profesional: Studi singkat mengenai {topic}. {payoff}",
+                "",
+                "### 7. Threads",
+                f"- Utas: {hook} {payoff}",
                 "",
             ]
         )
@@ -147,7 +150,7 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
                 f"- Hook: {hook}",
                 f"- Takeaway: {payoff}",
                 "",
-                "## 6-Platform Drafts",
+                "## 7-Platform Drafts",
                 "",
                 "### 1. YouTube Shorts",
                 f"- Title: {title}",
@@ -160,13 +163,16 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
                 f"- Caption: {hook} {payoff} Save this technical breakdown for later.",
                 "",
                 "### 4. Facebook Reels",
-                f"- Caption: {title} — {payoff}",
+                f"- Caption: {title}. {payoff}",
                 "",
                 "### 5. X",
                 f"- Post: {hook} {payoff}",
                 "",
                 "### 6. LinkedIn",
                 f"- Post: Concise technical breakdown of {topic}. {payoff}",
+                "",
+                "### 7. Threads",
+                f"- Post: {hook} {payoff}",
                 "",
             ]
         )

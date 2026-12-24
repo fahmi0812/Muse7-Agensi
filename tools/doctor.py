@@ -63,6 +63,10 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
             store.init_schema()
             actions_taken.append("Initialized MemoryStore schema and WAL mode")
 
+            from tools.social_ops import ensure_social_tables
+            ensure_social_tables(db_path)
+            actions_taken.append("Ensured social queue, leads, and growth tracker tables")
+
             router = SkillRouter(db_path, cfg.synonyms_path)
             router.build_index(cfg.skills_dir, cfg.user_skills_dir, cfg.catalog_path)
             actions_taken.append("Rebuilt SkillRouter index")
@@ -151,6 +155,14 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
                 if name not in tables
             ]
             sqlite_details["missing_creator_tables"] = missing_creator
+            sqlite_details["missing_social_tables"] = [
+                name
+                for name in (
+                    "social_queue", "social_leads", "social_touches",
+                    "posts_log", "daily_growth", "peer_benchmarks", "draft_bank",
+                )
+                if name not in tables
+            ]
             if str(ic).lower() != "ok" or str(jm).lower() != "wal":
                 sqlite_ok = False
             if int(user_ver or 0) < int(SCHEMA_VERSION) or missing_creator:

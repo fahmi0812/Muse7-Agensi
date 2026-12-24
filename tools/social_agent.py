@@ -28,9 +28,14 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
     "youtube": {"label": "YouTube", "limit": 5000, "preview": 100, "hashtags": 15},
     "x": {"label": "X", "limit": 280, "preview": 280, "hashtags": 2},
     "threads": {"label": "Threads", "limit": 500, "preview": 500, "hashtags": 1},
+    "linkedin": {"label": "LinkedIn", "limit": 3000, "preview": 140, "hashtags": 5},
     "facebook": {"label": "Facebook", "limit": 5000, "preview": 250, "hashtags": 5},
 }
-ALIASES = {"ig": "instagram", "yt": "youtube", "twitter": "x", "fb": "facebook"}
+ALIASES = {
+    "ig": "instagram", "yt": "youtube", "twitter": "x", "fb": "facebook",
+    "li": "linkedin", "shorts": "youtube", "youtube_shorts": "youtube",
+    "ytshorts": "youtube",
+}
 
 WORD_RE = re.compile(r"[A-Za-z0-9À-ÿ$%'’\-]+")
 NUMBER_RE = re.compile(r"\d[\d.,]*")
@@ -74,6 +79,11 @@ SLOP = {
     "perlu diingat bahwa": "ingat", "pada dasarnya": "",
     "sangat penting untuk": "penting untuk", "dalam rangka": "untuk",
     "melakukan pembelian": "membeli", "memberikan dampak": "berdampak",
+    "it's important to note": "", "it is important to note": "",
+    "i hope this helps": "", "let me know if": "",
+    "semoga membantu": "", "jangan ragu untuk": "",
+    "in conclusion": "", "kesimpulannya": "",
+    "delve": "bahas", "landscape": "bidang", "robust solution": "solusi kuat",
 }
 URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+\.\S+")
 
@@ -195,32 +205,71 @@ def caption_lint(text: str, platform: str = "instagram",
 
 def humanize(text: str) -> Dict[str, Any]:
     found: List[str] = []
+    notes: List[str] = []
 
     def protect(m: "re.Match[str]") -> str:
         found.append(m.group(0))
         return "\x00%d\x00" % (len(found) - 1)
 
+    facts_before = NUMBER_RE.findall(text)
     out = URL_RE.sub(protect, text)
     before = out
     out = out.translate(INVISIBLE)
     invisible = len(before) - len(out)
+    if invisible:
+        notes.append("hapus %d karakter tak terlihat" % invisible)
     typo = {"—": ", ", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'",
             "…": "...", "\u00a0": " "}
     typo_count = sum(out.count(k) for k in typo)
     for k, v in typo.items():
         out = out.replace(k, v)
+    if typo_count:
+        notes.append("rapikan %d tanda tipografi" % typo_count)
     replaced: List[str] = []
     for phrase, repl in SLOP.items():
         pattern = re.compile(re.escape(phrase), re.IGNORECASE)
         if pattern.search(out):
             replaced.append(phrase)
             out = pattern.sub(repl, out)
+            notes.append("ganti %r -> %r" % (phrase, repl or "(hapus)"))
+    flagged: List[str] = []
+    for label, pattern in (
+        ("not_just", re.compile(
+            r"\b(?:not just|not only|tidak hanya|bukan cuma|bukan hanya)\b",
+            re.IGNORECASE)),
+        ("vague_attr", re.compile(
+            r"\b(?:experts believe|studies show|para ahli percaya)\b",
+            re.IGNORECASE)),
+    ):
+        if pattern.search(out):
+            flagged.append(label)
+            notes.append("tandai %s; tulis ulang manual tanpa mengubah fakta" % label)
     out = re.sub(r"[ \t]{2,}", " ", out)
-    out = re.sub(r" ,", ",", out).strip()
+    out = re.sub(r" ,", ",", out)
+    out = re.sub(r"\n{3,}", "\n\n", out).strip()
     for i, url in enumerate(found):
         out = out.replace("\x00%d\x00" % i, url)
+    facts_after = NUMBER_RE.findall(out)
+    if facts_before != facts_after:
+        missing = [n for n in facts_before if n not in facts_after]
+        if missing:
+            notes.append("angka sumber hilang dicegah: %s" % ", ".join(missing[:6]))
+            out = text.translate(INVISIBLE)
+            notes.append("kembali ke teks sumber setelah gagal jaga angka")
+    unslop_ids: List[str] = []
+    try:
+        from tools.unslop import scan_unslop_summary
+        summary = scan_unslop_summary(out, severity="WARN")
+        unslop_ids = list(summary.get("rule_ids") or [])
+        if unslop_ids:
+            notes.append("unslop sisa: %s" % ", ".join(unslop_ids[:8]))
+    except Exception:
+        unslop_ids = []
     return {"text": out, "invisible_removed": invisible,
-            "typographic_fixed": typo_count, "phrases_replaced": replaced}
+            "typographic_fixed": typo_count, "phrases_replaced": replaced,
+            "flagged": flagged, "change_notes": notes[:12],
+            "unslop_rule_ids": unslop_ids,
+            "facts_preserved": facts_before == NUMBER_RE.findall(out)}
 
 
 def detect(text: str) -> Dict[str, Any]:
@@ -237,10 +286,17 @@ def detect(text: str) -> Dict[str, Any]:
     toks = words(text)
     voice = clamp(45 + 12 * sum(1 for t in toks if t in ADDRESS)
                   + (15 if re.search(r"\b\w+'(?:s|t|re|ve|ll|d|m)\b", lower) else 0))
+    unslop_hits = 0
+    try:
+        from tools.unslop import scan_unslop
+        unslop_hits = len(scan_unslop(text, severity="WARN"))
+    except Exception:
+        unslop_hits = 0
+    unslop = clamp(100 - 12 * unslop_hits)
     checks = {"burstiness": burst, "specificity": spec, "slop": slop,
-              "fingerprint": fingerprint, "voice": voice}
+              "fingerprint": fingerprint, "voice": voice, "unslop": unslop}
     score = clamp(sum(checks.values()) / len(checks))
-    return {"score": score, "checks": checks,
+    return {"score": score, "checks": checks, "unslop_hits": unslop_hits,
             "verdict": "PASS" if score >= 65 else "FLAGGED",
             "note": "Heuristik lokal ID+EN, bukan detektor AI resmi."}
 

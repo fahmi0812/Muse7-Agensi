@@ -133,3 +133,93 @@ CREATE TABLE IF NOT EXISTS content_versions (
     notes TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS social_queue (
+    item_id TEXT PRIMARY KEY,
+    idea TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    format TEXT NOT NULL DEFAULT '',
+    draft TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    due_at REAL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_leads (
+    lead_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    intent TEXT NOT NULL DEFAULT 'unknown',
+    status TEXT NOT NULL DEFAULT 'open',
+    notes TEXT NOT NULL DEFAULT '',
+    last_touch_at REAL,
+    next_due_at REAL,
+    cadence_step INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_touches (
+    touch_id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL,
+    day_offset INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at REAL NOT NULL,
+    FOREIGN KEY (lead_id) REFERENCES social_leads(lead_id)
+);
+
+CREATE TABLE IF NOT EXISTS posts_log (
+    post_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    impressions INTEGER NOT NULL DEFAULT 0,
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments_replies INTEGER NOT NULL DEFAULT 0,
+    saves_bookmarks INTEGER NOT NULL DEFAULT 0,
+    profile_visits INTEGER NOT NULL DEFAULT 0,
+    new_followers INTEGER NOT NULL DEFAULT 0,
+    published_at REAL,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_growth (
+    row_id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    followers INTEGER NOT NULL DEFAULT 0,
+    net_delta INTEGER NOT NULL DEFAULT 0,
+    manual_replies INTEGER NOT NULL DEFAULT 0,
+    rest_day INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    UNIQUE(day, platform)
+);
+
+CREATE TABLE IF NOT EXISTS peer_benchmarks (
+    bench_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    account TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    impressions INTEGER NOT NULL DEFAULT 0,
+    comments_replies INTEGER NOT NULL DEFAULT 0,
+    comment_ratio REAL NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    recorded_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS draft_bank (
+    draft_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    format TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 50,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);

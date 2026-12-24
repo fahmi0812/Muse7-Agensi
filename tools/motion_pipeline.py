@@ -84,11 +84,12 @@ def generate_motion_plan(
 
     distribution_pack = {
         "youtube_shorts": {"format": "1080x1920", "max_duration": 60, "tags": ["#shorts", "#tech", "#code"]},
-        "tiktok": {"format": "1080x1920", "max_duration": 60, "tags": ["#fyp", "#dev", "#motion"]},
+        "tiktok": {"format": "1080x1920", "max_duration": 60, "tags": ["#dev", "#motion"]},
         "instagram_reels": {"format": "1080x1920", "max_duration": 90, "tags": ["#reels", "#design", "#creative"]},
         "x_twitter": {"format": "1280x720", "max_duration": 140, "tags": ["#buildinpublic", "#ai"]},
         "linkedin": {"format": "1200x627", "max_duration": 600, "tags": ["#softwareengineering", "#innovation"]},
         "threads": {"format": "1080x1080", "max_duration": 60, "tags": ["#tech", "#devlife"]},
+        "facebook": {"format": "1080x1920", "max_duration": 90, "tags": ["#reels", "#community"]},
     }
 
     capability_note = {

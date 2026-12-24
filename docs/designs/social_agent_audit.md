@@ -71,7 +71,8 @@ round sebagai kewajiban, dan klaim batas platform sebagai permanen.
 | ig-repurpose | repurpose (turunan per platform) |
 | ig-audit | audit (outlier + sends/shares per reach) |
 
-Platform: Instagram, TikTok, YouTube, X, Threads, Facebook. Satu ide
-inti ditulis ulang per platform; lihat matriks di
+Platform: Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn, Facebook.
+Satu ide inti ditulis ulang per platform; lihat matriks di
 `custom-skills/muse7-social-agent/SKILL.md` dan alat
-`tools/social_agent.py`.
+`tools/social_agent.py` + `tools/social_ops.py` (`radar`, `distro`,
+`queue`, `desk`, `cuan`, `proof`).
