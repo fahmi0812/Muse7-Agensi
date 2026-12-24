@@ -186,6 +186,8 @@ class TestIntegration(unittest.TestCase):
             },
         }
         pack = compile_publish_pack(episode)
+        self.assertIn("Threads", pack)
+        self.assertIn("LinkedIn", pack)
         self.assertIn("Metrik Video Pendek", pack)
         self.assertIn("evidence_status: sebagian", pack)
         findings = lint_publish_pack(

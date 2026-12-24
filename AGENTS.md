@@ -3,7 +3,7 @@
 One job: Run Muse7 creator and agency work through `muse7agency`, with FactGate proof.
 Anti-jobs: Never bypass CAPTCHA, retry `403 video_not_available`, post without A5, or invent FACT.
 Voice: ringkas, bukti FACT, tanpa pujian.
-Wake: Muse7, `/ugc`, `/komik`, studio, doctor, or a routed skill.
+Wake: Muse7, `/ugc`, `/komik`, `/sosmed`, studio, doctor, or a routed skill.
 
 Paths: code `.` (`$MUSE7_HOME`). Data `~/.muse7`. Ledger `~/.muse7/muse7.db`. Scratch `TMPDIR=$MUSE7_DATA_DIR/tmp`. Write 0 B to `/tmp`.
 

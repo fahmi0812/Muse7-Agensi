@@ -133,3 +133,40 @@ CREATE TABLE IF NOT EXISTS content_versions (
     notes TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS social_queue (
+    item_id TEXT PRIMARY KEY,
+    idea TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    format TEXT NOT NULL DEFAULT '',
+    draft TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    due_at REAL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_leads (
+    lead_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    intent TEXT NOT NULL DEFAULT 'unknown',
+    status TEXT NOT NULL DEFAULT 'open',
+    notes TEXT NOT NULL DEFAULT '',
+    last_touch_at REAL,
+    next_due_at REAL,
+    cadence_step INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_touches (
+    touch_id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL,
+    day_offset INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at REAL NOT NULL,
+    FOREIGN KEY (lead_id) REFERENCES social_leads(lead_id)
+);

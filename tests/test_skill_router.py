@@ -131,6 +131,7 @@ class TestSkillRouter(unittest.TestCase):
             ("caption tiktok hook reels semua sosmed", "muse7-social-agent"),
             ("instagram carousel caption audit", "muse7-social-agent"),
             ("youtube threads facebook social caption plan", "muse7-social-agent"),
+            ("linkedin distro radar cuan semua sosmed", "muse7-social-agent"),
         ]
 
         for query, expected_skill in creator_queries:
