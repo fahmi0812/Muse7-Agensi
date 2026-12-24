@@ -1,17 +1,22 @@
 ---
-name: UI/UX Anti-Slop Audit
+name: UI/UX anti-slop audit
 domain: ui_ux_design
-description: Audit static HTML, CSS, and DESIGN.md against anti-slop rules, semantic landmarks, headings, and accessibility.
+description: Audit static HTML, CSS, and DESIGN.md with muse7agency ui-audit for landmarks, headings, and marketing slop.
 ---
 
-## When to Use
-Use when reviewing frontend UI components, landing pages, and stylesheets to ensure high design engineering quality, semantic integrity, and zero AI slop.
+## One job
+Run `muse7agency ui-audit` on the target and report the score plus each issue.
 
-## Execution Steps
-1. Parse target HTML/CSS/DESIGN.md files using static AST inspection.
-2. Verify semantic landmarks (`<main>`, `<header>`, `<nav>`, `<footer>`), heading hierarchy, viewport tags, and lang attributes.
-3. Check for `:root` design token usage and inspect against AI marketing buzzword slop.
-4. Output structured audit score, issues list, and visual QA checklist.
+## Anti-jobs
+Do not redesign the page unless asked. Do not claim WCAG proof the CLI did not measure.
 
-## Verification & Safety
-Guarantees WCAG compliance, accessible touch targets, responsive viewports, and clean modular CSS.
+## Voice
+Issue, file, fix.
+
+## Wake
+Use for HTML, CSS, DESIGN.md, or landing-page slop review. Stay quiet for video QC.
+
+## Steps
+1. Run `muse7agency ui-audit <path> --json`.
+2. Report missing landmarks, heading gaps, images without alt, and slop phrases the tool named.
+3. If the user asked for a fix, change only those issues and re-run the audit.

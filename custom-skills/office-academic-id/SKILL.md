@@ -1,13 +1,22 @@
 ---
 name: office-academic-id
 domain: documents_office
-description: Extract and analyze DOCX, PPTX, XLSX, and PDF text to compute AI-tell patterns and readability metrics.
+description: Extract DOCX, PPTX, XLSX, and PDF text, then run humanize metrics and numbered unslop findings.
 ---
 
-# Office Academic ID Skill
+## One job
+Extract office text and report humanize metrics plus unslop findings.
 
-Parse structured document XML streams and evaluate writing naturalness, vocabulary variety (TTR), and AI tell scores for English and Indonesian texts.
+## Anti-jobs
+Do not rewrite the document unless the user asked. Do not change numbers.
 
-## Guidelines
-- Extract raw text cleanly using standard library zipfile and XML parsing.
-- Highlight repetitive transition phrases and structural clichés.
+## Voice
+Counts, rule IDs, matched spans.
+
+## Wake
+Use for skripsi, laporan, DOCX, PPTX, XLSX, or PDF review. Stay quiet for video work.
+
+## Steps
+1. Run `muse7agency humanize <file> --json`.
+2. Report `word_count`, `ai_tell_score`, and each finding's `rule_id` plus `matched_span`.
+3. If extraction fails, report the tool error. Do not guess the document body.

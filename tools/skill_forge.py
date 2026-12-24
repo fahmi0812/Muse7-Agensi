@@ -291,14 +291,20 @@ domain: {domain}
 description: {description}
 ---
 
-## When to Use
-Use when working on {name.lower()} tasks, {description.lower()}.
+## One job
+{description}
 
-## Execution Steps
+## Anti-jobs
+Do not invent facts, bypass Muse7 gates, or expand into adjacent skills.
+
+## Voice
+Direct, concrete, no filler.
+
+## Wake
+Use when the user asks for {name.lower()} work.
+
+## Steps
 {instructions}
-
-## Verification & Safety
-Verify execution output and ensure compliance with Muse7-Agency taint guards and resource limits.
 """
     skill_bytes = skill_content.encode("utf-8")
     if len(skill_bytes) > MAX_SKILL_BYTES:

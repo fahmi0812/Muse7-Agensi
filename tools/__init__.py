@@ -4,6 +4,7 @@ __all__ = [
     "security_scanner",
     "media_qa",
     "office_humanizer",
+    "unslop",
     "cloud_offload",
     "doctor",
     "skill_forge",
