@@ -1,7 +1,7 @@
 ---
 name: Muse7 EDL Clipper
 domain: creator_studio
-description: Score and extract top 5D EDL vertical 9:16 Shorts from long-form videos in ~/workspace/ with media_qa verification and FactGate attestation.
+description: Score and extract 5D EDL vertical 9:16 Shorts from long-form videos in ~/workspace/ with media_qa verification and FactGate attestation.
 ---
 
 # Muse7 EDL Clipper

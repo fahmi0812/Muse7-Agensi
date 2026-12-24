@@ -1,4 +1,4 @@
-"""Tests for SkillRouter, Synonym Expansion, and all 26 Muse7-Agency Custom Skills."""
+"""Tests for SkillRouter, Synonym Expansion, and all 27 Muse7-Agency Custom Skills."""
 import shutil
 import sys
 import tempfile
@@ -108,10 +108,10 @@ class TestSkillRouter(unittest.TestCase):
                 if r["skill_id"] == expected_skill:
                     self.assertEqual(r["status"], "AVAILABLE")
 
-    def test_26_skills_count_and_3_new_creator_skills_routed(self):
+    def test_27_skills_count_and_creator_social_skills_routed(self):
         custom_skills_dir = REPO_ROOT / "custom-skills"
         skill_files = sorted(custom_skills_dir.glob("*/SKILL.md"))
-        self.assertEqual(len(skill_files), 26)
+        self.assertEqual(len(skill_files), 27)
 
         self.router.build_index(
             custom_skills_dir=custom_skills_dir,
@@ -125,6 +125,9 @@ class TestSkillRouter(unittest.TestCase):
             ("riset tren hook video niche", "muse7-trend-research"),
             ("5D EDL clip long-form shorts 9:16", "muse7-edl-clipper"),
             ("potong video panjang jadi shorts klip edl", "muse7-edl-clipper"),
+            ("caption tiktok hook reels semua sosmed", "muse7-social-agent"),
+            ("instagram carousel caption audit", "muse7-social-agent"),
+            ("youtube threads facebook social caption plan", "muse7-social-agent"),
         ]
 
         for query, expected_skill in creator_queries:

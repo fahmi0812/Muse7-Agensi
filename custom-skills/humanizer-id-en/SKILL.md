@@ -1,7 +1,7 @@
 ---
 name: Humanizer Prose Editor (ID & EN)
 domain: documents_office
-description: Rewrite AI-sounding Indonesian and English prose into natural EYD V writing without altering facts or numbers.
+description: Rewrite AI-sounding Indonesian and English prose into EYD V writing without altering facts or numbers.
 ---
 
 # Humanizer Prose Editor (ID & EN)

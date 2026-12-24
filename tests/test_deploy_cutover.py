@@ -191,12 +191,12 @@ class TestDeployCutoverAndRollback(unittest.TestCase):
         self.assertIn(DEFAULT_IDENTITY_ROLE, id_after)
         self.assertNotIn(LEGACY_IDENTITY_ROLE, id_after)
 
-        # Custom skills: user skill intact + 26 regular-file managed skills installed
+        # Custom skills: user skill intact + 27 regular-file managed skills installed
         self.assertTrue(self.user_skill.is_file())
         self.assertIn("Keep me.", self.user_skill.read_text(encoding="utf-8"))
         ws_skills = self.home / "workspace" / "custom-skills"
         managed_dirs = [p for p in ws_skills.iterdir() if p.is_dir() and p.name != "my-user-skill"]
-        self.assertEqual(len(managed_dirs), 26)
+        self.assertEqual(len(managed_dirs), 27)
         for md in managed_dirs:
             sk_file = md / "SKILL.md"
             self.assertTrue(sk_file.is_file() and not sk_file.is_symlink())
@@ -258,7 +258,7 @@ class TestDeployCutoverAndRollback(unittest.TestCase):
         self.assertFalse(agency_shim.exists() or agency_shim.is_symlink())
         self.assertEqual(update_shim.resolve(), (self.legacy_muse / "scripts" / "muse7update").resolve())
 
-        # User skill preserved; 26 unmodified managed skills removed
+        # User skill preserved; 27 unmodified managed skills removed
         self.assertTrue(self.user_skill.is_file())
         remaining_managed = [p for p in ws_skills.iterdir() if p.is_dir() and p.name != "my-user-skill"]
         self.assertEqual(remaining_managed, [])

@@ -1,7 +1,7 @@
 ---
 name: Muse7 Video Agency
 domain: creator_studio
-description: Orchestrate end-to-end Shorts and MP4 video production via muse7agency studio brief, S00 HOST_SYSCALL_BATCH, FFmpeg render, and verified delivery.
+description: Orchestrate Shorts and MP4 video production via muse7agency studio brief, S00 HOST_SYSCALL_BATCH, FFmpeg render, and delivery.
 ---
 
 # Muse7 Video Agency

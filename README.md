@@ -109,6 +109,16 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 
 Di terminal setara dengan: `muse7agency komik setup`, `muse7agency komik new --title "Judul Baru"`, `muse7agency komik list`.
 
+### Perintah Cepat `/sosmed` di Chat (Semua Sosmed)
+
+Skill `muse7-social-agent` untuk Instagram, TikTok, YouTube, X, Threads, dan Facebook:
+
+- `/sosmed` — buka menu 13 mode (short-video, viral-research, caption, carousel, story, profile, plan, humanize, comment, reply, dm, repurpose, audit)
+- `/sosmed <mode> ...` — jalankan satu mode, mis. `/sosmed caption tiktok ...` atau `/sosmed plan semua platform`
+- `/auditsosmed [platform]` — jalan pintas audit akun/konten + profil; tanpa platform berarti semua sosmed
+
+Semua hasil berupa draft: posting/komentar/DM hanya sesudah persetujuan eksplisit pengguna. Alat lokal offline: `python3 tools/social_agent.py <hookscore|beats|caption|humanize|detect|swipe>`.
+
 ## Backup & Pindah Akun
 
 Untuk mencadangkan karakter, foto rujukan, catatan memori, dan gaya buatan sendiri ke akun Muse AI yang baru:

@@ -70,5 +70,9 @@
   "pentest_osint": {
     "en": ["pentest", "osint", "recon", "scanner", "hardening", "cve", "exploit", "compliance"],
     "id": ["uji", "penetrasi", "intelijen", "pemindaian", "penguatan", "keamanan"]
+  },
+  "social": {
+    "en": ["social", "instagram", "tiktok", "youtube", "threads", "facebook", "caption", "carousel", "hook", "reels", "sosmed", "audit", "plan", "profile", "story", "comment", "reply", "repurpose", "/sosmed", "auditsosmed", "/auditsosmed"],
+    "id": ["sosmed", "instagram", "tiktok", "youtube", "threads", "facebook", "caption", "carousel", "hook", "reels", "audit", "rencana", "profil", "story", "komentar", "balasan", "tagar", "unggahan", "/sosmed", "auditsosmed", "/auditsosmed"]
   }
 }

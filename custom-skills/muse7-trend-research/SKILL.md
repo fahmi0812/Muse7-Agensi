@@ -1,7 +1,7 @@
 ---
 name: Muse7 Trend Research
 domain: deep_research
-description: Research recent niche video hooks, halt on CAPTCHA, sanitize via research-ingest, retrieve via mem-search, and feed studio brief --spec-file.
+description: Research niche video hooks, halt on CAPTCHA, sanitize via research-ingest, retrieve via mem-search, feed studio brief --spec-file.
 ---
 
 # Muse7 Trend Research

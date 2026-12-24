@@ -1,7 +1,7 @@
 ---
 name: Creative Code-Motion Pipeline
 domain: creative_motion
-description: Build headless programmatic motion-graphics videos via muse7agency studio brief, FFmpeg micro-renderer, and 6-platform publish_pack.md.
+description: Build programmatic motion-graphics videos via muse7agency studio brief, FFmpeg micro-renderer, and 6-platform publish_pack.md.
 ---
 
 # Creative Code-Motion Pipeline
