@@ -215,3 +215,4 @@ Draft-only workflows for Instagram, TikTok, YouTube Shorts, X, Threads, LinkedIn
 - CLI: `muse7agency sosmed radar|distro|queue|desk|cuan|proof --json`. Chat: `/sosmed`.
 - `radar` returns `QUIET` when no signal clears the bar. `proof` keeps missing metrics as `{{angka}}`.
 - `desk` packages timestamps, captions, and alt-text for `9:16`, `1:1`, and `16:9`; render stays on `studio clip` / `studio render`.
+- Growth loop (`tools/social_growth.py`): 1 coordinator `sosmed brief`; tracker views `posts_log`, `daily_growth` (`rest_day` is a normal row), `peer_benchmarks`, `draft_bank`; CSV export; first-hour manual ritual; milestone formatter reads SQLite only. Alias `youtube_shorts` maps to `youtube`.

@@ -65,7 +65,7 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
 
             from tools.social_ops import ensure_social_tables
             ensure_social_tables(db_path)
-            actions_taken.append("Ensured social_queue/social_leads/social_touches tables")
+            actions_taken.append("Ensured social queue, leads, and growth tracker tables")
 
             router = SkillRouter(db_path, cfg.synonyms_path)
             router.build_index(cfg.skills_dir, cfg.user_skills_dir, cfg.catalog_path)
@@ -157,7 +157,10 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
             sqlite_details["missing_creator_tables"] = missing_creator
             sqlite_details["missing_social_tables"] = [
                 name
-                for name in ("social_queue", "social_leads", "social_touches")
+                for name in (
+                    "social_queue", "social_leads", "social_touches",
+                    "posts_log", "daily_growth", "peer_benchmarks", "draft_bank",
+                )
                 if name not in tables
             ]
             if str(ic).lower() != "ok" or str(jm).lower() != "wal":

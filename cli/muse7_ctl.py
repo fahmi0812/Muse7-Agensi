@@ -2184,6 +2184,7 @@ def cmd_sosmed(args: argparse.Namespace) -> None:
                 "platforms": list(ops.ALL_PLATFORMS),
                 "modes": [
                     "radar", "distro", "queue", "desk", "cuan", "proof",
+                    "brief", "track", "ritual", "milestone", "export",
                     "caption", "humanize", "detect", "hookscore",
                     "short-video", "plan", "audit",
                 ],
@@ -2227,6 +2228,11 @@ def cmd_sosmed(args: argparse.Namespace) -> None:
         elif args.action == "proof":
             metrics = json.loads(args.metrics) if args.metrics else {}
             res = ops.proof_draft(raw, metrics=metrics, client=args.client)
+        elif args.action in ("brief", "track", "ritual", "milestone", "export"):
+            from tools import social_growth as growth
+            if not getattr(args, "text", None):
+                args.text = raw
+            res = growth.dispatch(args.action, args, db_path=db)
         elif args.action == "caption":
             res = caption_lint(raw, platform=args.platform or "instagram")
         elif args.action == "humanize":
@@ -2676,13 +2682,14 @@ def main() -> None:
 
     sosmed_parser = subparsers.add_parser(
         "sosmed",
-        help="Multi-social drafts: radar, distro, queue, desk, cuan, proof (/sosmed)",
+        help="Multi-social drafts and growth loop (/sosmed)",
     )
     sosmed_parser.add_argument(
         "action",
         nargs="?",
         default="menu",
         choices=["menu", "radar", "distro", "queue", "desk", "cuan", "proof",
+                 "brief", "track", "ritual", "milestone", "export",
                  "caption", "humanize", "detect", "hookscore"],
     )
     sosmed_parser.add_argument("--text", type=str, default=None)
@@ -2707,6 +2714,18 @@ def main() -> None:
     sosmed_parser.add_argument("--client", type=str, default="")
     sosmed_parser.add_argument("--metrics", type=str, default="")
     sosmed_parser.add_argument("--db", type=str, default=None)
+    sosmed_parser.add_argument("--day", type=str, default="")
+    sosmed_parser.add_argument("--url", type=str, default="")
+    sosmed_parser.add_argument("--hook", type=str, default="")
+    sosmed_parser.add_argument("--format", type=str, default="")
+    sosmed_parser.add_argument("--view", type=str, default="posts_log")
+    sosmed_parser.add_argument("--priority", type=int, default=50)
+    sosmed_parser.add_argument("--followers", type=int, default=0)
+    sosmed_parser.add_argument("--delta", type=int, default=0)
+    sosmed_parser.add_argument("--replies", type=int, default=0)
+    sosmed_parser.add_argument("--rest-day", action="store_true")
+    sosmed_parser.add_argument("--account", type=str, default="")
+    sosmed_parser.add_argument("--out", type=str, default=None)
     sosmed_parser.add_argument("--json", action="store_true")
 
     _build_studio_parser(subparsers)

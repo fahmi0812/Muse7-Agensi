@@ -33,7 +33,8 @@ PLATFORMS: Dict[str, Dict[str, Any]] = {
 }
 ALIASES = {
     "ig": "instagram", "yt": "youtube", "twitter": "x", "fb": "facebook",
-    "li": "linkedin", "shorts": "youtube",
+    "li": "linkedin", "shorts": "youtube", "youtube_shorts": "youtube",
+    "ytshorts": "youtube",
 }
 
 WORD_RE = re.compile(r"[A-Za-z0-9À-ÿ$%'’\-]+")

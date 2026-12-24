@@ -97,6 +97,55 @@ CREATE TABLE IF NOT EXISTS social_touches (
     created_at REAL NOT NULL,
     FOREIGN KEY (lead_id) REFERENCES social_leads(lead_id)
 );
+CREATE TABLE IF NOT EXISTS posts_log (
+    post_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    impressions INTEGER NOT NULL DEFAULT 0,
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments_replies INTEGER NOT NULL DEFAULT 0,
+    saves_bookmarks INTEGER NOT NULL DEFAULT 0,
+    profile_visits INTEGER NOT NULL DEFAULT 0,
+    new_followers INTEGER NOT NULL DEFAULT 0,
+    published_at REAL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS daily_growth (
+    row_id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    followers INTEGER NOT NULL DEFAULT 0,
+    net_delta INTEGER NOT NULL DEFAULT 0,
+    manual_replies INTEGER NOT NULL DEFAULT 0,
+    rest_day INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    UNIQUE(day, platform)
+);
+CREATE TABLE IF NOT EXISTS peer_benchmarks (
+    bench_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    account TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    impressions INTEGER NOT NULL DEFAULT 0,
+    comments_replies INTEGER NOT NULL DEFAULT 0,
+    comment_ratio REAL NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    recorded_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS draft_bank (
+    draft_id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    format TEXT NOT NULL DEFAULT '',
+    hook TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 50,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 QUEUE_STATUSES = ("draft", "approved", "scheduled", "posted_manual", "skipped")
 LEAD_STATUSES = ("open", "waiting", "won", "lost", "closed")
