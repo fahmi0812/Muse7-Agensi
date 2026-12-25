@@ -49,6 +49,36 @@
             "claim": "Format hibrida > familiar dan gaya bebas/persona > skrip ketat; tetapkan lewat eksperimen berpasangan 15-25 pasang.",
             "id": "SF-10",
             "status": "hipotesis"
+        },
+        {
+            "claim": "SFX desain itu bumbu, bukan mesin viral: 37% (211/569) video punya >=1 SFX, median SFX/detik = 0. YT JP Top 34% (17/50) vs Under 40% (12/30); KR Top 38% vs 43%; X JP finalis 32% (7/22) vs non-finalis terbawah 75% (15/20).",
+            "id": "SF-11",
+            "status": "terverifikasi",
+            "source": "TrendRadar Stage C K01, n=569"
+        },
+        {
+            "claim": "Kalau ada SFX di JP Top, yang menang bell_chime/ding: 53% (36/68) event YT JP Top vs 29% (8/28) Under. KR Top didominasi natural/other 65% (50/77). whoosh/glitch/bass_drop = 8/7/3 dari 781 event.",
+            "id": "SF-12",
+            "status": "terverifikasi",
+            "source": "TrendRadar Stage C K02, n=569"
+        },
+        {
+            "claim": "Cut-on-beat tidak memisahkan pemenang: 12.309 cut di 489 video, 32,3% ±80ms dari beat vs ~30,4% acak (lift 1,06x). Hanya 6% (28/489) signifikan. KR Under lift 1,22x > KR Top 1,09x.",
+            "id": "SF-13",
+            "status": "terverifikasi",
+            "source": "TrendRadar Stage C K03, n=489"
+        },
+        {
+            "claim": "Classy JP/KR buka dengan zoom/push-in di 3 detik pertama: YT JP Top 84% (42/50) vs Under 60% (18/30); KR Top 92% (46/50) vs Under 80% (24/30). Nol gerak (tanpa zoom maupun shake): JP Under 4/30, KR Under 4/30, JP Top 0/50.",
+            "id": "SF-14",
+            "status": "terverifikasi",
+            "source": "TrendRadar Stage C K04, n=110 visual"
+        },
+        {
+            "claim": "Lomba AI JP (X #AIWINTERMAGIC): median VFX 115,9 event/menit finalis vs 46,2 non-finalis terbawah; shake <3s 86% (19/22) vs 30% (6/20). 0/22 finalis di bawah 30 event/menit vs 7/20 terbawah. Angka VFX relatif antar grup, bukan hitungan edit manual. AudD rawan salah (146/293 cocok, 16x QKThr false positive).",
+            "id": "SF-15",
+            "status": "terverifikasi",
+            "source": "TrendRadar Stage C K05, n=42 contest + 569 AudD"
         }
     ],
     "decision_rules": {
@@ -126,8 +156,27 @@
         {
             "id": "QA-SF08",
             "rule": "Uji persona mencatat beban kreator 1-10 pasca-syuting."
+        },
+        {
+            "id": "QA-SF09",
+            "rule": "0-3s kamera: zoom/push-in untuk classy JP/KR; shake/handheld untuk lomba AI. Nol gerak = pola Under (JP Top 0/50)."
+        },
+        {
+            "id": "QA-SF10",
+            "rule": "SFX hemat dan bersih (bell_chime/ding), bukan spam whoosh/glitch/bass drop. SFX bumbu, bukan mesin viral (median SFX/detik = 0)."
+        },
+        {
+            "id": "QA-SF11",
+            "rule": "Jangan paksa cut-on-beat. Pooled lift 1,06x vs acak (~30,4%); hanya 6% video signifikan di atas random."
         }
     ],
-    "rules_version": "2026-12-22",
-    "source": "Audit Ilmiah Klaim Konten Pendek (Versi Bersih)"
+    "rules_version": "2026-12-25",
+    "source": "Audit Ilmiah Klaim Konten Pendek (Versi Bersih) + TrendRadar Stage C 569 videos",
+    "trendradar_stage_c": {
+        "generated_at": "2026-12-25T18:34:38Z",
+        "sample_videos": 569,
+        "visual_tagged": 110,
+        "formula_fields": ["sfx_per_sec", "beat_sync_pct", "vfx_patterns", "sound_design"],
+        "findings": ["K01", "K02", "K03", "K04", "K05"]
+    }
 }

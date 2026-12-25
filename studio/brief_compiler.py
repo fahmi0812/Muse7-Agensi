@@ -424,6 +424,10 @@ def compile_from_spec(
         visual_prompt = _CLEAN_QUOTE_RE.sub("", _scrub(guard, rs.get("visual_prompt") or f"{style_data['prompt_modifier']}, {topic}"))
         if context_fragment and context_fragment not in visual_prompt:
             visual_prompt = f"{visual_prompt}, {context_fragment}"
+        if idx == 0 and formula_overrides and formula_overrides.get("opening_directive"):
+            extra = str(formula_overrides["opening_directive"])
+            if extra and extra.lower() not in visual_prompt.lower():
+                visual_prompt = f"{visual_prompt}, {extra}"
         card_headline = _scrub(guard, rs.get("card_headline") or sid)
         card_subtext = _scrub(guard, rs.get("card_subtext") or narration[:64])
         v_src = str(rs.get("visual_source") or ("local_card" if asset_mode == AssetMode.PROGRAMMATIC else "host_image"))
@@ -431,7 +435,8 @@ def compile_from_spec(
             v_src = "local_card"
 
         cam_in = rs.get("camera")
-        if isinstance(cam_in, dict) and cam_in.get("motion") and str(cam_in["motion"]) != prev_motion:
+        user_cam = isinstance(cam_in, dict) and bool(cam_in.get("motion"))
+        if user_cam and str(cam_in["motion"]) != prev_motion:
             motion_key = str(cam_in["motion"])
             merged_cam: Dict[str, Any] = {}
             if motion_key in grammar and isinstance(grammar[motion_key], dict):
@@ -439,9 +444,13 @@ def compile_from_spec(
             merged_cam.update({k: v for k, v in cam_in.items() if v is not None})
             cam_spec = CameraSpec.from_dict(merged_cam)
         else:
-            cam_spec = cam_cycle[idx % len(cam_cycle)]
-            if cam_spec.motion == prev_motion and len(cam_cycle) > 1:
-                cam_spec = cam_cycle[(idx + 1) % len(cam_cycle)]
+            open_key = str((formula_overrides or {}).get("opening_camera") or "")
+            if idx == 0 and open_key in grammar and isinstance(grammar[open_key], dict):
+                cam_spec = CameraSpec.from_dict(grammar[open_key])
+            else:
+                cam_spec = cam_cycle[idx % len(cam_cycle)]
+                if cam_spec.motion == prev_motion and len(cam_cycle) > 1:
+                    cam_spec = cam_cycle[(idx + 1) % len(cam_cycle)]
         prev_motion = cam_spec.motion
 
         compiled_scenes.append(
@@ -791,13 +800,19 @@ def compile_from_prompt(
         if idx == 0:
             v_directive = str(hook_entry.get("visual_directive") or "high-contrast opening focal detail")
             if formula_overrides and formula_overrides.get("motion_by_0_2s"):
-                v_directive = f"real motion in the first 0.2s, {v_directive}"
+                extra = str(formula_overrides.get("opening_directive") or "real motion in the first 0.2s")
+                v_directive = f"real motion in the first 0.2s, {extra}, {v_directive}"
             base_v = f"{char_prefix}{style_data['prompt_modifier']}, {v_directive}, subject {short_topic}"
         else:
             base_v = f"{char_prefix}{style_data['prompt_modifier']}, {headline.lower()} visual for {short_topic}, clean composition"
         v_prompt = f"{base_v}, {context_fragment}, {aspect_ratio} framing" if context_fragment else f"{base_v}, {aspect_ratio} framing"
         v_prompt = _CLEAN_QUOTE_RE.sub("", v_prompt)
         v_src = "local_card" if asset_mode == AssetMode.PROGRAMMATIC else "host_image"
+        cam_spec = cam_cycle[idx % len(cam_cycle)]
+        if idx == 0 and formula_overrides:
+            open_key = str(formula_overrides.get("opening_camera") or "")
+            if open_key in grammar and isinstance(grammar[open_key], dict):
+                cam_spec = CameraSpec.from_dict(grammar[open_key])
         scenes.append(
             SceneSpec(
                 scene_id=sid,
@@ -807,7 +822,7 @@ def compile_from_prompt(
                 visual_source=v_src,
                 card_headline=headline,
                 card_subtext=narr[:64],
-                camera=cam_cycle[idx % len(cam_cycle)],
+                camera=cam_spec,
                 captions=[],
                 target_frames=0,
             )

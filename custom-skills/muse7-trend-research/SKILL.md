@@ -49,6 +49,6 @@ Ask one by one; empty skips that adapter. `APIFY_ENABLED` stays empty unless the
 ## Bedah ulang bulanan
 When `~/.muse7/trend_bedah_ready.json` has `needs_muse: true` (cron 1st 07:00 WIB, no LLM in cron):
 1. Read `<library>/bedah/report.json` and look at `<library>/bedah/sheets/*.jpg`. Compare top vs under and old vs new medians per platform × country; every `n` comes from that report or `metrics.csv`.
-2. Write ~12 formulas (`evergreen_upgrade` / `current` / `out_of_box`) to `formulas.json`. Every number traces to report.json/metrics.csv. Do not invent values. Schema: TrendRadar `docs/BEDAH.md`.
+2. Write ~12 formulas (`evergreen_upgrade` / `current` / `out_of_box`) to `formulas.json`. Every number traces to report.json/metrics.csv. Do not invent values. Schema: TrendRadar `docs/BEDAH.md`. Optional Stage C keys (older files still validate): `sfx_per_sec`, `beat_sync_pct`, `vfx_patterns`, `sound_design`. Encode K01-K05: SFX seasoning (JP Top `bell_chime`, skip whoosh/glitch/bass drop); do not force cut-on-beat; JP/KR zoom/push-in <3s; AI contest shake + dense visual motion. VFX counts are relative; Douyin CN has no audio/VFX (login wall); AudD IDs are noisy.
 3. `"$HOME/TrendRadar/.venv/bin/python" -m trendradar formulas validate FILE` then `formulas publish FILE`. Then `muse7agency trend sync --json`.
 4. Set `needs_muse` false on the flag. Formulas that later earn follows/leads via `studio publish record --formula` rank higher on the next brief.
