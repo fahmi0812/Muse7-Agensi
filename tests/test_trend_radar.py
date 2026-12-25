@@ -16,6 +16,7 @@ from core.db import SCHEMA_VERSION, connect_db, ensure_schema
 from studio.brief_compiler import compile_from_prompt
 from studio.contracts import AssetMode
 from studio.hooks import load_hooks
+from studio.analytics import record_publish_metrics
 from studio.trend import (
     DEFAULT_TREND_URL,
     LOCAL_TREND_URL,
@@ -32,7 +33,12 @@ from studio.trend import (
     validate_formulas_payload,
 )
 from tools.doctor import run_doctor
-from tools.trend_host import ENV_KEY_NAMES, probe_trendradar
+from tools.trend_host import (
+    ENV_KEY_NAMES,
+    finish_monthly_bedah,
+    probe_bedah_deps,
+    probe_trendradar,
+)
 
 FIXTURE = REPO_ROOT / "tests" / "fixtures" / "formulas.json"
 
@@ -141,6 +147,21 @@ class TestTrendRadarContract(unittest.TestCase):
         self.assertEqual(forced["id"], "F03")
         self.assertEqual(forced["hook_id"], "H24")
 
+    def test_select_ranks_formulas_with_follows_or_leads_higher(self) -> None:
+        sync_trend_radar(data_dir=self.data_dir, input_path=FIXTURE)
+        record_publish_metrics(
+            "H29",
+            "9:16",
+            views=100,
+            follows=12,
+            leads=3,
+            formula_id="F08",
+            data_dir=self.data_dir,
+        )
+        picked = select_formula(market="JP", aspect="9:16", data_dir=self.data_dir)
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked["id"], "F08")
+
     def test_brief_uses_formula_id_and_research_hooks(self) -> None:
         sync_trend_radar(data_dir=self.data_dir, input_path=FIXTURE)
         studio_dir = self.data_dir / "studio"
@@ -211,6 +232,10 @@ class TestTrendRadarDoctor(unittest.TestCase):
             self.assertNotIn("abc", dumped)
             for name in ENV_KEY_NAMES:
                 self.assertIsInstance(probe["keys"][name], bool)
+            self.assertIn("bedah", probe)
+            self.assertIsInstance(probe["bedah"]["ready"], bool)
+            for key, value in probe["bedah"]["deps"].items():
+                self.assertIsInstance(value, bool, key)
 
     def test_doctor_json_includes_trendradar_without_secrets(self) -> None:
         secret = "doctor_must_not_print_this_token"
@@ -250,6 +275,12 @@ class TestTrendRadarDoctor(unittest.TestCase):
             blob = json.dumps(report)
             self.assertNotIn(secret, blob)
             self.assertNotEqual(report["overall_status"], "UNHEALTHY")
+            bedah = tr["bedah"]
+            self.assertIsInstance(bedah["ready"], bool)
+            self.assertIsInstance(bedah["deps"]["ffmpeg"], bool)
+            self.assertIsInstance(bedah["deps"]["tesseract"], bool)
+            self.assertIsInstance(bedah["deps"]["requirements_bedah"], bool)
+            self.assertTrue(bedah["last_bedah_date"] is None or isinstance(bedah["last_bedah_date"], str))
 
     def test_missing_install_is_skip_not_unhealthy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -258,6 +289,56 @@ class TestTrendRadarDoctor(unittest.TestCase):
             self.assertFalse(probe["installed"])
             self.assertEqual(probe["status"], "SKIP")
             self.assertFalse(any(probe["keys"].values()))
+
+    def test_bedah_deps_and_monthly_flag_without_leaking_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "TrendRadar"
+            home.mkdir()
+            (home / "requirements-bedah.txt").write_text("pillow\n", encoding="utf-8")
+            data_dir = Path(tmp) / "muse7"
+            lib_root = Path(tmp) / "trend-library"
+            old = lib_root / "2026-01"
+            latest = lib_root / "2026-12"
+            (old / "clips").mkdir(parents=True)
+            (latest / "bedah" / "sheets").mkdir(parents=True)
+            (old / "clips" / "old.mp4").write_bytes(b"old")
+            (old / "keep.csv").write_text("id\n", encoding="utf-8")
+            (latest / "clips").mkdir(parents=True)
+            (latest / "clips" / "new.mp4").write_bytes(b"new")
+            (latest / "bedah" / "report.json").write_text("{}", encoding="utf-8")
+            deps = probe_bedah_deps(
+                radar_home=home,
+                which=lambda name: "/bin/true" if name in ("ffmpeg", "tesseract") else None,
+                tesseract_langs=lambda _bin: {"jpn", "kor", "ind"},
+            )
+            self.assertTrue(deps["ready"])
+            self.assertTrue(deps["ffmpeg"])
+            self.assertTrue(deps["requirements_bedah"])
+            result = finish_monthly_bedah(
+                library_dir=latest,
+                data_dir=data_dir,
+                library_root=lib_root,
+                prune=True,
+                status="READY",
+            )
+            self.assertEqual(result["pruned_mp4s"], 1)
+            self.assertFalse((old / "clips" / "old.mp4").exists())
+            self.assertTrue((old / "keep.csv").exists())
+            self.assertTrue((latest / "clips" / "new.mp4").exists())
+            flag = json.loads((data_dir / "trend_bedah_ready.json").read_text(encoding="utf-8"))
+            self.assertTrue(flag["needs_muse"])
+            self.assertEqual(flag["status"], "READY")
+            probe = probe_trendradar(
+                radar_home=home,
+                data_dir=data_dir,
+                library_root=lib_root,
+                fetcher=lambda url: (_ for _ in ()).throw(OSError("down")),
+                which=lambda name: "/bin/true" if name in ("ffmpeg", "tesseract") else None,
+                tesseract_langs=lambda _bin: {"jpn", "kor", "ind"},
+            )
+            self.assertTrue(probe["bedah"]["ready"])
+            self.assertEqual(probe["bedah"]["last_bedah_date"], flag["last_bedah_date"])
+            self.assertNotIn("pillow", json.dumps(probe))
 
 
 if __name__ == "__main__":

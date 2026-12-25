@@ -56,6 +56,9 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    Pertama kali: "$HOME/TrendRadar/.venv/bin/python" -m trendradar backfill lalu python -m trendradar export.
    Cron 06:00 WIB: CRON_TZ=Asia/Jakarta 0 6 * * * cd "$HOME/TrendRadar" && .venv/bin/python -m trendradar daily && .venv/bin/python -m trendradar export
    Serve di 127.0.0.1:8000. Formula: lokal http://127.0.0.1:8000/data/formulas.json jika hidup, else hosted, else cache.
+   Jika pengguna mau bedah ulang bulanan: "$HOME/TrendRadar/.venv/bin/pip" install -r "$HOME/TrendRadar/requirements-bedah.txt". apt (sudo bila perlu): ffmpeg tesseract-ocr tesseract-ocr-jpn tesseract-ocr-kor tesseract-ocr-ind. Rincian: TrendRadar docs/BEDAH.md.
+   Cron 1 tiap bulan 07:00 WIB: CRON_TZ=Asia/Jakarta 0 7 1 * * bash "$HOME/Muse7-Agency/scripts/trend_bedah_monthly.sh"
+   (videos lalu bedah ke ~/trend-library, hapus mp4 library lama, tulis ~/.muse7/trend_bedah_ready.json. Tanpa LLM.)
 ```
 
 ### Prompt Update
@@ -86,6 +89,7 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    Jika ~/TrendRadar sudah ada: git -C "$HOME/TrendRadar" pull. Jika belum: clone https://github.com/fahmi0812/TrendRadar.git ke ~/TrendRadar.
    Perbarui venv + pip install -r requirements.txt. Tanya kunci satu per satu (kosong = skip; jangan echo): YOUTUBE_API_KEY, APIFY_TOKEN, KEENABLE_API_KEY, TREND_RADAR_ADMIN_TOKEN (generate: openssl rand -hex 32; tulis juga ADMIN_TOKEN). APIFY_ENABLED tetap kosong kecuali pengguna minta.
    Tulis ~/TrendRadar/.env, chmod 600. Jika baru clone: python -m trendradar backfill lalu export. Cron 06:00 WIB daily && export. Serve 127.0.0.1:8000.
+   Jika pengguna mau bedah ulang: pip install -r requirements-bedah.txt; apt ffmpeg + tesseract-ocr jpn/kor/ind. Cron 1 tiap bulan 07:00 WIB: bash "$HOME/Muse7-Agency/scripts/trend_bedah_monthly.sh"
 ```
 
 ## Pemakaian lewat terminal

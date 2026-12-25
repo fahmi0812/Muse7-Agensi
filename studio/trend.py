@@ -734,6 +734,47 @@ def get_formula(
     raise TrendValidationError(f"Unknown formula id {formula_id!r} (sync TrendRadar first)")
 
 
+def formula_outcome_boosts(
+    db_path: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
+) -> Dict[str, int]:
+    """follows+leads per formula_id from studio publish record. Empty on missing tables."""
+    path = resolve_db_path(data_dir=data_dir, db_path=db_path)
+    if not path.is_file():
+        return {}
+    try:
+        ensure_trend_tables(db_path=path)
+    except Exception:
+        return {}
+    boosts: Dict[str, int] = {}
+    with closing(connect_db(path)) as conn:
+        tables = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        if "publish_metrics" not in tables:
+            return {}
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(publish_metrics);").fetchall()}
+        if "formula_id" not in cols:
+            return {}
+        rows = conn.execute(
+            """
+            SELECT formula_id, SUM(follows) AS follows, SUM(leads) AS leads
+            FROM publish_metrics
+            WHERE formula_id != ''
+            GROUP BY formula_id;
+            """
+        ).fetchall()
+    for row in rows:
+        fid = str(row["formula_id"] or "").strip().upper()
+        if not _FORMULA_ID_RE.fullmatch(fid):
+            continue
+        won = int(row["follows"] or 0) + int(row["leads"] or 0)
+        if won > 0:
+            boosts[fid] = won
+    return boosts
+
+
 def _evidence_n(formula: Dict[str, Any]) -> int:
     total = 0
     for item in formula.get("evidence") or []:
@@ -774,6 +815,7 @@ def select_formula(
     }
     wanted_type = type_bonus.get(obj, "current")
     type_rank = {"current": 3, "evergreen_upgrade": 2, "out_of_box": 1}
+    outcomes = formula_outcome_boosts(db_path=db_path, data_dir=data_dir)
 
     def _score(formula: Dict[str, Any]) -> Tuple[int, int, str]:
         score = 0
@@ -788,7 +830,10 @@ def select_formula(
         if ftype == wanted_type:
             score += 6
         score += type_rank.get(ftype, 0)
-        return (score, _evidence_n(formula), str(formula.get("id") or ""))
+        fid = str(formula.get("id") or "").upper()
+        if outcomes.get(fid, 0) > 0:
+            score += 32
+        return (score, _evidence_n(formula), fid)
 
     ranked = sorted(candidates, key=_score, reverse=True)
     return ranked[0]

@@ -45,3 +45,10 @@ Ask one by one; empty skips that adapter. `APIFY_ENABLED` stays empty unless the
 | `APIFY_TOKEN` | console.apify.com → Settings → API & Integrations |
 | `KEENABLE_API_KEY` | keenable.ai dashboard |
 | `TREND_RADAR_ADMIN_TOKEN` | on the VM: `openssl rand -hex 32` (also write `ADMIN_TOKEN`) |
+
+## Bedah ulang bulanan
+When `~/.muse7/trend_bedah_ready.json` has `needs_muse: true` (cron 1st 07:00 WIB, no LLM in cron):
+1. Read `<library>/bedah/report.json` and look at `<library>/bedah/sheets/*.jpg`. Compare top vs under and old vs new medians per platform × country; every `n` comes from that report or `metrics.csv`.
+2. Write ~12 formulas (`evergreen_upgrade` / `current` / `out_of_box`) to `formulas.json`. Every number traces to report.json/metrics.csv. Do not invent values. Schema: TrendRadar `docs/BEDAH.md`.
+3. `"$HOME/TrendRadar/.venv/bin/python" -m trendradar formulas validate FILE` then `formulas publish FILE`. Then `muse7agency trend sync --json`.
+4. Set `needs_muse` false on the flag. Formulas that later earn follows/leads via `studio publish record --formula` rank higher on the next brief.
