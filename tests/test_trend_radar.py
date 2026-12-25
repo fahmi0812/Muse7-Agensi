@@ -20,14 +20,20 @@ from studio.analytics import record_publish_metrics
 from studio.trend import (
     DEFAULT_TREND_URL,
     LOCAL_TREND_URL,
+    OPENING_CAMERA_SHAKE,
+    OPENING_CAMERA_ZOOM,
+    STAGE_C_FORMULA_KEYS,
     TrendFetchError,
     TrendValidationError,
     fetch_formulas_json,
+    formula_brief_overrides,
     hook_id_for_formula,
     list_formulas,
     map_audio_plan,
+    opening_camera_for_formula,
     parse_formulas_bytes,
     select_formula,
+    stage_c_audio_vfx,
     sync_trend_radar,
     trend_source_urls,
     validate_formulas_payload,
@@ -65,6 +71,57 @@ class TestTrendRadarContract(unittest.TestCase):
         voice = map_audio_plan({"audio": "voiceover", "narration": True})
         self.assertEqual(voice["engine_mode"], "mix")
         self.assertEqual(voice["audio_mode"], "tts")
+        finding_ids = [item["id"] for item in clean["findings"]]
+        self.assertEqual(finding_ids, ["K01", "K02", "K03", "K04", "K05"])
+        f01 = clean["formulas"][0]
+        self.assertEqual(f01["id"], "F01")
+        self.assertAlmostEqual(f01["sfx_per_sec"], 0.165)
+        self.assertAlmostEqual(f01["beat_sync_pct"], 32.26)
+        self.assertTrue(any("zoom/push-in" in p for p in f01["vfx_patterns"]))
+        self.assertIn("bell", f01["sound_design"])
+
+    def test_stage_c_fields_optional_on_older_formulas(self) -> None:
+        legacy = json.loads(self.raw.decode("utf-8"))
+        for formula in legacy["formulas"]:
+            for key in STAGE_C_FORMULA_KEYS:
+                formula.pop(key, None)
+        clean = validate_formulas_payload(legacy)
+        self.assertEqual(len(clean["formulas"]), 12)
+        for formula in clean["formulas"]:
+            for key in STAGE_C_FORMULA_KEYS:
+                self.assertNotIn(key, formula)
+        stage = stage_c_audio_vfx(clean["formulas"][0])
+        self.assertIsNone(stage["sfx_per_sec"])
+        self.assertIsNone(stage["beat_sync_pct"])
+        self.assertEqual(stage["vfx_patterns"], [])
+        self.assertEqual(stage["sound_design"], "")
+        self.assertEqual(stage["opening_camera"], OPENING_CAMERA_ZOOM)
+
+    def test_stage_c_invalid_ranges_rejected(self) -> None:
+        bad_sfx = json.loads(self.raw.decode("utf-8"))
+        bad_sfx["formulas"][0]["sfx_per_sec"] = -0.1
+        with self.assertRaises(TrendValidationError):
+            validate_formulas_payload(bad_sfx)
+        bad_beat = json.loads(self.raw.decode("utf-8"))
+        bad_beat["formulas"][0]["beat_sync_pct"] = 101
+        with self.assertRaises(TrendValidationError):
+            validate_formulas_payload(bad_beat)
+
+    def test_stage_c_opening_camera_and_brief_overrides(self) -> None:
+        clean = validate_formulas_payload(self.payload)
+        by_id = {item["id"]: item for item in clean["formulas"]}
+        self.assertEqual(opening_camera_for_formula(by_id["F01"]), OPENING_CAMERA_ZOOM)
+        self.assertEqual(opening_camera_for_formula(by_id["F03"]), OPENING_CAMERA_ZOOM)
+        self.assertEqual(opening_camera_for_formula(by_id["F10"]), OPENING_CAMERA_SHAKE)
+        self.assertEqual(opening_camera_for_formula(by_id["F12"]), OPENING_CAMERA_SHAKE)
+        overrides = formula_brief_overrides(by_id["F01"])
+        self.assertAlmostEqual(overrides["sfx_per_sec"], 0.165)
+        self.assertAlmostEqual(overrides["beat_sync_pct"], 32.26)
+        self.assertEqual(overrides["opening_camera"], OPENING_CAMERA_ZOOM)
+        self.assertIn("zoom/push-in", overrides["opening_directive"])
+        contest = formula_brief_overrides(by_id["F10"])
+        self.assertEqual(contest["opening_camera"], OPENING_CAMERA_SHAKE)
+        self.assertIn("shake", contest["opening_directive"])
 
     def test_schema_version_true_is_rejected(self) -> None:
         bad = dict(self.payload)
@@ -146,6 +203,10 @@ class TestTrendRadarContract(unittest.TestCase):
         forced = select_formula(formula_id="F03", data_dir=self.data_dir)
         self.assertEqual(forced["id"], "F03")
         self.assertEqual(forced["hook_id"], "H24")
+        self.assertAlmostEqual(forced["sfx_per_sec"], 0.0)
+        self.assertIn("stage_c", forced)
+        self.assertEqual(forced["stage_c"]["opening_camera"], OPENING_CAMERA_ZOOM)
+        self.assertTrue(any("zoom/push-in" in p for p in forced["vfx_patterns"]))
 
     def test_select_ranks_formulas_with_follows_or_leads_higher(self) -> None:
         sync_trend_radar(data_dir=self.data_dir, input_path=FIXTURE)
@@ -180,6 +241,23 @@ class TestTrendRadarContract(unittest.TestCase):
         self.assertEqual(ep["hook_id"], "H22")
         self.assertEqual(ep["audio_mode"], "lavfi_ambient")
         self.assertTrue(ep["qa_summary"]["passed"])
+        s01 = ep["scenes"][0]
+        self.assertEqual(s01["camera"]["motion"], OPENING_CAMERA_ZOOM)
+        self.assertIn("zoom/push-in", s01["visual_prompt"])
+        contest_ep = compile_from_prompt(
+            "Kucing transformasi opening anime 90an di galaksi",
+            episode_id="trd-f10-brief",
+            style_preset="line-diagram",
+            asset_mode=AssetMode.PROGRAMMATIC,
+            target_duration_sec=20,
+            studio_dir=studio_dir,
+            data_dir=self.data_dir,
+            formula_id="F10",
+            market="JP",
+        )
+        self.assertEqual(contest_ep["formula_id"], "F10")
+        self.assertEqual(contest_ep["scenes"][0]["camera"]["motion"], OPENING_CAMERA_SHAKE)
+        self.assertIn("shake", contest_ep["scenes"][0]["visual_prompt"])
         hooks = load_hooks()
         self.assertEqual(len(hooks), 33)
 

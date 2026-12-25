@@ -22,6 +22,16 @@ VALID_MARKETS: Tuple[str, ...] = ("JP", "KR", "ID", "US", "CN", "GLOBAL")
 VALID_ASPECTS: Tuple[str, ...] = ("9:16", "16:9")
 VALID_AUDIO: Tuple[str, ...] = ("music_sfx", "voiceover", "mixed")
 VALID_ENGINE_MODES: Tuple[str, ...] = ("full_muse", "mix", "full_elevenlabs")
+STAGE_C_FORMULA_KEYS: Tuple[str, ...] = (
+    "sfx_per_sec",
+    "beat_sync_pct",
+    "vfx_patterns",
+    "sound_design",
+)
+CLASSY_ZOOM_MARKETS: frozenset = frozenset({"JP", "KR"})
+CONTEST_SHAKE_FORMULAS: frozenset = frozenset({"F10", "F11", "F12"})
+OPENING_CAMERA_ZOOM = "push_in_subtle"
+OPENING_CAMERA_SHAKE = "subtle_handheld"
 MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
 MAX_JSON_DEPTH = 16
 FETCH_TIMEOUT_S = 15.0
@@ -157,6 +167,55 @@ def map_audio_plan(formula: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def opening_camera_for_formula(formula: Optional[Dict[str, Any]]) -> str:
+    """K04 classy JP/KR = zoom/push-in; K05 AI contest = handheld shake. Never static."""
+    if not isinstance(formula, dict):
+        return OPENING_CAMERA_ZOOM
+    fid = str(formula.get("id") or "").strip().upper()
+    blob = " ".join(
+        [
+            str(formula.get("sound_design") or ""),
+            str(formula.get("ai_production") or ""),
+            " ".join(str(x) for x in (formula.get("vfx_patterns") or [])),
+        ]
+    ).lower()
+    contest = fid in CONTEST_SHAKE_FORMULAS or "aiwinter" in blob or "lomba ai" in blob
+    if contest:
+        return OPENING_CAMERA_SHAKE
+    return OPENING_CAMERA_ZOOM
+
+
+def opening_directive_for_formula(formula: Optional[Dict[str, Any]]) -> str:
+    """Plain-language 0-3s camera rule for briefs and S01 visual prompts."""
+    cam = opening_camera_for_formula(formula)
+    markets = {
+        str(item).strip().upper()
+        for item in ((formula or {}).get("markets") or [])
+        if str(item).strip()
+    }
+    if cam == OPENING_CAMERA_SHAKE:
+        return "handheld camera shake in the first 3s, never static"
+    if markets & CLASSY_ZOOM_MARKETS:
+        return "zoom/push-in in the first 3s, never static"
+    return "camera motion in the first 3s, never static"
+
+
+def stage_c_audio_vfx(formula: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Surface optional Stage C fields plus derived opening camera. Missing keys stay None."""
+    raw = formula if isinstance(formula, dict) else {}
+    sfx = raw.get("sfx_per_sec")
+    beat = raw.get("beat_sync_pct")
+    patterns = raw.get("vfx_patterns")
+    return {
+        "sfx_per_sec": float(sfx) if isinstance(sfx, (int, float)) and not isinstance(sfx, bool) else None,
+        "beat_sync_pct": float(beat) if isinstance(beat, (int, float)) and not isinstance(beat, bool) else None,
+        "vfx_patterns": [str(item) for item in patterns] if isinstance(patterns, list) else [],
+        "sound_design": str(raw.get("sound_design") or ""),
+        "opening_camera": opening_camera_for_formula(raw),
+        "opening_directive": opening_directive_for_formula(raw),
+    }
+
+
 def _schema_path() -> Path:
     return Path(__file__).resolve().parent.parent / "memory" / "schema.sql"
 
@@ -245,6 +304,34 @@ def _validate_examples(raw: Any, field: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _validate_stage_c_fields(raw: Dict[str, Any], idx: int) -> Dict[str, Any]:
+    """Optional Stage C audio/VFX keys. Absent or null is valid (older formula files)."""
+    out: Dict[str, Any] = {}
+    if "sfx_per_sec" in raw and raw.get("sfx_per_sec") is not None:
+        sfx = _require_num(raw.get("sfx_per_sec"), f"formulas[{idx}].sfx_per_sec")
+        if sfx < 0:
+            raise TrendValidationError(f"formulas[{idx}].sfx_per_sec must be >= 0")
+        out["sfx_per_sec"] = sfx
+    if "beat_sync_pct" in raw and raw.get("beat_sync_pct") is not None:
+        beat = _require_num(raw.get("beat_sync_pct"), f"formulas[{idx}].beat_sync_pct")
+        if beat < 0 or beat > 100:
+            raise TrendValidationError(f"formulas[{idx}].beat_sync_pct must be 0..100")
+        out["beat_sync_pct"] = beat
+    if "vfx_patterns" in raw and raw.get("vfx_patterns") is not None:
+        patterns = raw.get("vfx_patterns")
+        if not isinstance(patterns, list):
+            raise TrendValidationError(f"formulas[{idx}].vfx_patterns must be a list")
+        out["vfx_patterns"] = [
+            _scrub_text(item, f"formulas[{idx}].vfx_patterns[{pi}]", 120)
+            for pi, item in enumerate(patterns)
+        ]
+    if "sound_design" in raw and raw.get("sound_design") is not None:
+        out["sound_design"] = _scrub_text(
+            raw.get("sound_design"), f"formulas[{idx}].sound_design", 500
+        )
+    return out
+
+
 def _validate_str_list(raw: Any, field: str, allowed: Optional[Sequence[str]] = None) -> List[str]:
     if not isinstance(raw, list) or not raw:
         raise TrendValidationError(f"{field} must be a non-empty list")
@@ -294,7 +381,7 @@ def _validate_formula(raw: Any, idx: int) -> Dict[str, Any]:
     if not isinstance(platforms, list) or not platforms:
         raise TrendValidationError(f"formulas[{idx}].platforms must be a non-empty list")
     plat_out = [_scrub_text(item, f"formulas[{idx}].platforms[{pi}]", 40) for pi, item in enumerate(platforms)]
-    return {
+    formula = {
         "id": fid,
         "name": _scrub_text(raw.get("name"), f"formulas[{idx}].name", 120),
         "type": ftype,
@@ -314,6 +401,8 @@ def _validate_formula(raw: Any, idx: int) -> Dict[str, Any]:
         "examples": _validate_examples(raw.get("examples"), f"formulas[{idx}].examples"),
         "ai_production": _scrub_text(raw.get("ai_production"), f"formulas[{idx}].ai_production", 400),
     }
+    formula.update(_validate_stage_c_fields(raw, idx))
+    return formula
 
 
 def validate_formulas_payload(data: Any) -> Dict[str, Any]:
@@ -342,7 +431,7 @@ def validate_formulas_payload(data: Any) -> Dict[str, Any]:
         findings.append(
             {
                 "id": kid,
-                "text": _scrub_text(item.get("text"), f"findings[{idx}].text", 500),
+                "text": _scrub_text(item.get("text"), f"findings[{idx}].text", 800),
                 "evidence": _validate_evidence(item.get("evidence"), f"findings[{idx}].evidence"),
             }
         )
@@ -380,7 +469,7 @@ def validate_formulas_payload(data: Any) -> Dict[str, Any]:
         "anti_patterns": [
             _scrub_text(item, f"anti_patterns[{idx}]", 400) for idx, item in enumerate(anti_raw)
         ],
-        "limits": [_scrub_text(item, f"limits[{idx}]", 400) for idx, item in enumerate(limits_raw)],
+        "limits": [_scrub_text(item, f"limits[{idx}]", 640) for idx, item in enumerate(limits_raw)],
     }
 
 
@@ -715,6 +804,7 @@ def list_formulas(
         item = dict(formula)
         item["hook_id"] = hook_id_for_formula(str(formula.get("id") or "F01"))
         item["audio_plan"] = map_audio_plan(formula)
+        item["stage_c"] = stage_c_audio_vfx(formula)
         out.append(item)
     out.sort(key=lambda item: str(item.get("id") or ""))
     return out
@@ -853,6 +943,7 @@ def formula_brief_overrides(formula: Dict[str, Any]) -> Dict[str, Any]:
     n_scenes = int(shots) if isinstance(shots, int) and shots >= 3 else max(3, round(target / 4.0))
     n_scenes = max(3, min(8, int(n_scenes)))
     plan = map_audio_plan(formula)
+    stage_c = stage_c_audio_vfx(formula)
     return {
         "formula_id": str(formula.get("id") or ""),
         "hook_id": hook_id_for_formula(str(formula.get("id") or "F01")),
@@ -867,4 +958,10 @@ def formula_brief_overrides(formula: Dict[str, Any]) -> Dict[str, Any]:
         "engine_mode": plan["engine_mode"],
         "voiceover": plan["voiceover"],
         "structure": list(formula.get("structure") or []),
+        "sfx_per_sec": stage_c["sfx_per_sec"],
+        "beat_sync_pct": stage_c["beat_sync_pct"],
+        "vfx_patterns": list(stage_c["vfx_patterns"]),
+        "sound_design": stage_c["sound_design"],
+        "opening_camera": stage_c["opening_camera"],
+        "opening_directive": stage_c["opening_directive"],
     }

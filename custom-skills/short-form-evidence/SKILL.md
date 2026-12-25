@@ -1,7 +1,7 @@
 ---
 name: Short-Form Evidence
 domain: growth_analytics
-description: Evidence-graded Shorts/Reels/TikTok retention and paired experiments; QA-SF myth gate, normalized metrics, Wilcoxon.
+description: Evidence-graded Shorts/Reels/TikTok retention and paired experiments; QA-SF myth gate, Stage C audio/VFX, Wilcoxon.
 ---
 
 # Short-Form Evidence
@@ -27,6 +27,18 @@ hypothesis as algorithm law.
   calibrated open loop > payoff-first, hybrid format > familiar,
   free/persona style > strict script. Open-loop basis is Ovsiankina
   resumption (67%), not Zeigarnik (recall ratio 0.99).
+- Terverifikasi TrendRadar Stage C (569 video): SFX bumbu bukan mesin
+  (37% punya >=1 SFX, median SFX/s=0); JP Top SFX = bell_chime/ding;
+  cut-on-beat bukan pembeda (32.3% vs ~30.4% acak, lift 1.06x);
+  classy JP/KR = zoom/push-in <3s; lomba AI = shake + gerak visual padat.
+
+## TrendRadar Stage C (K01-K05)
+Keep SFX sparse and clean (`bell_chime`), never spam whoosh/glitch/bass
+drop. Do not force cut-on-beat. Open 0-3s with zoom/push-in (JP/KR) or
+handheld shake (AI contest). Zero-motion is an Under pattern. Formula
+fields `sfx_per_sec`, `beat_sync_pct`, `vfx_patterns`, `sound_design`
+are optional (older files still validate). VFX counts are relative
+group metrics, not manual-edit counts. AudD song IDs are noisy.
 
 ## Brief schema
 Add to the studio brief: `evidence_status`, `platform_surface`,
@@ -36,12 +48,14 @@ Add to the studio brief: `evidence_status`, `platform_surface`,
 `novel_element` (max 1 for hybrid tests), `avoidance_risk`,
 `experiment` {id A|B|C, pair_id, arm A|B}.
 
-## QA-SF01..08
+## QA-SF01..11
 Premise readable <=3s; open loop only with salience+importance and payoff
 completed in the second half; zero myth claims; concrete share/save reason;
 on-screen text never forces rewatch; bucket-consistent duration, no padding
 or artificial loop; one experiment variable per pair; persona tests record
-creator load 1-10 after shooting.
+creator load 1-10 after shooting; 0-3s zoom/push-in (JP/KR) or shake
+(AI contest), never static; SFX sparse (`bell_chime`); never force
+cut-on-beat.
 
 Check: `muse7agency studio growth evidence --text "<copy>" --json`
 and/or `--spec-file brief.json`.

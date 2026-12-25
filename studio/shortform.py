@@ -101,7 +101,50 @@ _MYTH_PATTERNS: Tuple[Tuple[str, str, re.Pattern], ...] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "SF-MYTH-CUT-ON-BEAT",
+        "cut-on-beat as a viral/winner requirement",
+        re.compile(
+            r"(?:cut[\s-]?on[\s-]?beat|beat[\s-]?sync).{0,48}?(?:wajib|harus|selalu|menjamin|pasti|required|must|always|guarantees?).{0,32}?(?:viral|menang|winner|retensi|retention|fyp)?"
+            r"|(?:wajib|harus|required|must).{0,24}?(?:cut[\s-]?on[\s-]?beat|beat[\s-]?sync)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "SF-MYTH-SFX-ENGINE",
+        "SFX density as a viral engine",
+        re.compile(
+            r"(?:sfx|sound\s*effects?).{0,40}?(?:mesin\s+viral|membuat\s+viral|pasti\s+viral|guarantees?\s+viral|makes?\s+it\s+viral)"
+            r"|(?:spam|banjir|tumpuk).{0,24}?(?:whoosh|glitch|bass[\s-]?drop|sfx)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "SF-MYTH-SFX-CLICHE",
+        "whoosh/glitch/bass-drop as required edit SFX",
+        re.compile(
+            r"(?:whoosh|glitch|bass[\s-]?drop).{0,36}?(?:wajib|harus|required|must|selalu|spam|banyak).{0,24}?(?:sfx|viral|edit)?"
+            r"|(?:wajib|harus|required|must).{0,24}?(?:whoosh|glitch|bass[\s-]?drop)",
+            re.IGNORECASE,
+        ),
+    ),
 )
+
+_STATIC_OPENING_RE = re.compile(
+    r"\b(?:static(?:\s+lock[\s-]?off)?|lock[\s-]?off|zero[\s-]?motion|no[\s-]?motion|"
+    r"tanpa\s+gerak|nol\s+gerak|diam(?:\s+penuh)?)\b",
+    re.IGNORECASE,
+)
+_OPENING_MOTION_RE = re.compile(
+    r"\b(?:zoom|push[\s_-]?in|push_in_subtle|shake|handheld|subtle_handheld|gerak|motion|pan|dolly|orbit)\b",
+    re.IGNORECASE,
+)
+_SFX_CLICHE_RE = re.compile(r"\b(?:whoosh|glitch|bass[\s-]?drop)\b", re.IGNORECASE)
+_SFX_NEGATION_RE = re.compile(
+    r"\b(?:jangan|hindari|bukan|jarang|avoid|not|never|rare|skip)\b",
+    re.IGNORECASE,
+)
+_JP_KR_RE = re.compile(r"\b(?:JP|KR|JAPAN|KOREA|JEPANG|KOREA)\b", re.IGNORECASE)
 
 
 def load_shortform_rules(assets_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -362,6 +405,89 @@ def lint_shortform_brief(brief: Dict[str, Any]) -> Dict[str, Any]:
                     "Catat skor kelelahan/cemas 1-10 pasca-syuting sebagai outcome sekunder.",
                 )
             )
+
+    # QA-SF09: 0-3s camera — zoom/push-in (classy JP/KR) or shake (AI contest); never static.
+    opening_cam = _norm_text(
+        brief.get("opening_camera") or brief.get("camera_0_3s") or brief.get("opening_directive")
+    )
+    market_blob = " ".join(
+        _norm_text(v)
+        for v in (
+            brief.get("market"),
+            brief.get("markets"),
+            " ".join(str(x) for x in brief["markets"]) if isinstance(brief.get("markets"), list) else "",
+        )
+        if v
+    )
+    contest = bool(brief.get("ai_contest")) or bool(
+        re.search(r"\b(?:ai[\s-]?contest|aiwinter|lomba\s+ai)\b", _norm_text(brief.get("surface") or ""), re.I)
+    )
+    if opening_cam:
+        static_hit = bool(_STATIC_OPENING_RE.search(opening_cam))
+        has_motion = bool(_OPENING_MOTION_RE.search(opening_cam))
+        if static_hit:
+            findings.append(
+                _finding(
+                    "QA-SF09",
+                    "ERROR",
+                    "opening 0-3s tanpa gerak kamera (pola Under)",
+                    "Classy JP/KR: zoom/push-in di 3 detik pertama. Lomba AI: handheld shake. Nol gerak = Under.",
+                )
+            )
+        elif contest and not re.search(r"\b(?:shake|handheld|subtle_handheld)\b", opening_cam, re.I):
+            findings.append(
+                _finding(
+                    "QA-SF09",
+                    "WARN",
+                    "lomba AI tanpa shake/handheld di 3 detik pertama",
+                    "X JP AI contest: shake <3s 86% finalis vs 30% non-finalis terbawah (K05).",
+                )
+            )
+        elif _JP_KR_RE.search(market_blob) and not re.search(
+            r"\b(?:zoom|push[\s_-]?in|push_in_subtle)\b", opening_cam, re.I
+        ) and not has_motion:
+            findings.append(
+                _finding(
+                    "QA-SF09",
+                    "WARN",
+                    "pasar JP/KR tanpa zoom/push-in di 3 detik pertama",
+                    "YT JP Top 84% vs Under 60%; KR Top 92% vs Under 80% zoom/push-in <3s (K04).",
+                )
+            )
+
+    # QA-SF10: SFX is seasoning; keep sparse and clean (bell_chime), not whoosh/glitch/bass drop.
+    sfx_blob = _norm_text(brief.get("sfx_palette") or brief.get("sound_design") or "")
+    if sfx_blob:
+        cliches = _SFX_CLICHE_RE.findall(sfx_blob)
+        if cliches and not _SFX_NEGATION_RE.search(sfx_blob):
+            findings.append(
+                _finding(
+                    "QA-SF10",
+                    "WARN",
+                    f"SFX klise editor {sorted({c.lower() for c in cliches})} — bumbu, bukan mesin viral",
+                    "Hemat SFX; JP Top bell_chime 53% of SFX events. whoosh/glitch/bass drop = 8/7/3 dari 781 (K01-K02).",
+                )
+            )
+    if brief.get("sfx_spam") is True:
+        findings.append(
+            _finding(
+                "QA-SF10",
+                "ERROR",
+                "sfx_spam terdeteksi",
+                "Median SFX/detik = 0 pada 569 video; finalis X JP lebih hemat SFX (32% vs 75%).",
+            )
+        )
+
+    # QA-SF11: do not force cut-on-beat (pooled lift 1.06x vs random).
+    if brief.get("force_cut_on_beat") is True:
+        findings.append(
+            _finding(
+                "QA-SF11",
+                "ERROR",
+                "force_cut_on_beat tidak memisahkan pemenang",
+                "12.309 cut di 489 video: 32,3% vs baseline acak ~30,4% (lift 1,06x); hanya 6% signifikan (K03).",
+            )
+        )
 
     errors = sum(1 for f in findings if f["severity"] == "ERROR")
     return {

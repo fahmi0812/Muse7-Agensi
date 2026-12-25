@@ -57,6 +57,9 @@ class TestMythScan(unittest.TestCase):
             "Prediction error terbukti menaikkan retensi video pendek.",
             "Zeigarnik membuat open loop menahan retensi penonton.",
             "Open loop selalu membuat video viral.",
+            "Cut on beat wajib untuk viral.",
+            "SFX membuat viral di setiap video.",
+            "Whoosh wajib di setiap edit.",
         ]
         for text in cases:
             res = scan_myth_claims(text)
@@ -111,6 +114,39 @@ class TestBriefQA(unittest.TestCase):
         self.assertIn("QA-SF06", rules)
         self.assertIn("QA-SF04", rules)
 
+    def test_stage_c_audio_vfx_gates(self):
+        static = self._good_brief()
+        static["market"] = "JP"
+        static["opening_camera"] = "static lock-off"
+        res = lint_shortform_brief(static)
+        self.assertFalse(res["passed"])
+        self.assertTrue(any(f["rule_id"] == "QA-SF09" for f in res["findings"]))
+
+        zoom = self._good_brief()
+        zoom["market"] = "JP"
+        zoom["opening_camera"] = "push_in_subtle"
+        self.assertTrue(lint_shortform_brief(zoom)["passed"])
+
+        spam = self._good_brief()
+        spam["sfx_spam"] = True
+        spam["sfx_palette"] = "whoosh glitch bass drop"
+        res = lint_shortform_brief(spam)
+        self.assertFalse(res["passed"])
+        rules = {f["rule_id"] for f in res["findings"]}
+        self.assertIn("QA-SF10", rules)
+
+        beat = self._good_brief()
+        beat["force_cut_on_beat"] = True
+        res = lint_shortform_brief(beat)
+        self.assertFalse(res["passed"])
+        self.assertTrue(any(f["rule_id"] == "QA-SF11" for f in res["findings"]))
+
+        sparse = self._good_brief()
+        sparse["market"] = "JP"
+        sparse["opening_camera"] = "zoom/push-in"
+        sparse["sound_design"] = "hindari whoosh; pakai bell_chime hemat"
+        self.assertTrue(lint_shortform_brief(sparse)["passed"])
+
 
 class TestMetricsAndWilcoxon(unittest.TestCase):
     def test_normalized_metrics(self):
@@ -163,9 +199,14 @@ class TestExperimentDecisions(unittest.TestCase):
 class TestIntegration(unittest.TestCase):
     def test_rules_cartridge_and_skill_present(self):
         rules = load_shortform_rules()
-        self.assertEqual(rules["rules_version"], "2026-12-22")
+        self.assertEqual(rules["rules_version"], "2026-12-25")
         statuses = {c["status"] for c in rules["claims"]}
         self.assertEqual(statuses, {"terverifikasi", "sebagian", "hipotesis"})
+        claim_ids = {c["id"] for c in rules["claims"]}
+        self.assertTrue({"SF-11", "SF-12", "SF-13", "SF-14", "SF-15"} <= claim_ids)
+        qa_ids = {q["id"] for q in rules["qa_gates"]}
+        self.assertTrue({"QA-SF09", "QA-SF10", "QA-SF11"} <= qa_ids)
+        self.assertEqual(rules["trendradar_stage_c"]["sample_videos"], 569)
         skill = REPO_ROOT / "custom-skills" / "short-form-evidence" / "SKILL.md"
         self.assertTrue(skill.is_file())
         self.assertLess(skill.stat().st_size, 6144)

@@ -1,28 +1,57 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T00:00:00Z",
+  "generated_at": "2026-12-25T18:34:38Z",
   "source_page": "https://cursor.com/canvas/store-86c440cc-1c7b-4bdd-9d16-c83fca200e50/286d14ea-4d71-4976-8d57-62c9168e9bd9",
   "sample": {"videos": 569, "visual_tagged": 110},
   "findings": [
     {
       "id": "K01",
-      "text": "100% (40/40) sampel visual YT Top punya gerak di 0,2s vs 40% (8/20) YT Under.",
-      "evidence": [{"metric": "motion_by_0_2s_top", "value": "100%", "n": 40}]
+      "text": "SFX desain itu bumbu, bukan mesin viral: 211/569 (37%) punya >=1 SFX, median SFX/detik = 0. YT JP Top 34% (17/50) vs Under 40% (12/30); KR Top 38% (19/50) vs Under 43% (13/30). X JP finalis 32% (7/22) vs non-finalis terbawah 75% (15/20).",
+      "evidence": [
+        {"metric": "video dengan >=1 event SFX, seluruh sampel", "value": "37% (211/569)", "n": 569},
+        {"metric": "video dengan >=1 SFX YT JP Top vs Under", "value": "34% (17/50) vs 40% (12/30)", "n": 80},
+        {"metric": "video dengan >=1 SFX YT KR Top vs Under", "value": "38% (19/50) vs 43% (13/30)", "n": 80},
+        {"metric": "video dengan >=1 SFX X JP finalis vs non-finalis terbawah", "value": "32% (7/22) vs 75% (15/20)", "n": 42}
+      ]
     },
     {
       "id": "K02",
-      "text": "YT JP+KR Top 2025-26 memangkas cut pertama dari 3,40s jadi 2,17s.",
-      "evidence": [{"metric": "first_cut_s_jp_kr_new", "value": "2.17s", "n": 70}]
+      "text": "Kalau ada SFX di JP Top, yang paling sering bell_chime/ding: 53% (36/68) event YT JP Top vs 29% (8/28) Under. KR Top 'other' 65% (50/77). whoosh/glitch/bass drop = 8/7/3 dari 781 event.",
+      "evidence": [
+        {"metric": "porsi bell_chime dari event SFX YT JP Top", "value": "53% (36/68)", "n": 50},
+        {"metric": "porsi bell_chime dari event SFX YT JP Under", "value": "29% (8/28)", "n": 30},
+        {"metric": "porsi other dari event SFX YT KR Top", "value": "65% (50/77)", "n": 50},
+        {"metric": "event whoosh / glitch / bass drop seluruh sampel", "value": "8 / 7 / 3 dari 781", "n": 569}
+      ]
     },
     {
       "id": "K03",
-      "text": "Musik/SFX tanpa narasi lebih tinggi di Top (36,0% vs 21,7% Under).",
-      "evidence": [{"metric": "music_sfx_share_top", "value": "36.0%", "n": 200}]
+      "text": "Cut on beat bukan pembeda: 12.309 cut di 489 video, 32,3% jatuh ±80 ms dari beat vs ~30,4% acak (lift 1,06x). Hanya 6% (28/489) signifikan. KR Under lift 1,22x > KR Top 1,09x.",
+      "evidence": [
+        {"metric": "beat-sync ±80ms pooled vs baseline cut acak, 489 video", "value": "32,3% vs 30,4% (lift 1,06x)", "n": 489},
+        {"metric": "video dengan beat-sync signifikan di atas acak (p<0,05)", "value": "6% (28/489)", "n": 489},
+        {"metric": "lift beat-sync YT JP Top vs JP Under", "value": "1,10x vs 0,95x", "n": 70},
+        {"metric": "lift beat-sync YT KR Top vs KR Under", "value": "1,09x vs 1,22x", "n": 71}
+      ]
     },
     {
       "id": "K04",
-      "text": "Durasi optimal beda pasar: JP 36,2s, KR 31,1s, ID 17,5s, US 18,1s.",
-      "evidence": [{"metric": "median_duration_id_top", "value": "17.5s", "n": 50}]
+      "text": "Classy JP/KR: zoom/push-in mulai <3s di 84% (42/50) YT JP Top vs 60% (18/30) Under, dan 92% (46/50) KR Top vs 80% (24/30) Under. Tanpa zoom maupun shake: JP Under 4/30, KR Under 4/30, JP Top 0/50.",
+      "evidence": [
+        {"metric": "zoom/push-in mulai <3s YT JP Top vs Under", "value": "84% (42/50) vs 60% (18/30)", "n": 80},
+        {"metric": "zoom/push-in mulai <3s YT KR Top vs Under", "value": "92% (46/50) vs 80% (24/30)", "n": 80},
+        {"metric": "tanpa zoom maupun shake sepanjang video YT JP Under / KR Under / JP Top", "value": "4/30 / 4/30 / 0/50", "n": 110}
+      ]
+    },
+    {
+      "id": "K05",
+      "text": "Lomba AI JP (X #AIWINTERMAGIC): median VFX 115,9 event/menit finalis vs 46,2 non-finalis terbawah; 0/22 finalis <30 event/menit vs 7/20 terbawah. Shake <3s: 86% (19/22) vs 30% (6/20). AudD 146 cocok / 293 terjawab / 274 kuota; 16x QKThr false positive.",
+      "evidence": [
+        {"metric": "median kepadatan VFX X JP finalis vs non-finalis terbawah", "value": "115,9 vs 46,2 event/menit", "n": 42},
+        {"metric": "VFX <30 event/menit finalis vs non-finalis terbawah", "value": "0/22 vs 7/20", "n": 42},
+        {"metric": "shake mulai <3s finalis vs non-finalis terbawah", "value": "86% (19/22) vs 30% (6/20)", "n": 42},
+        {"metric": "AudD cocok / terjawab / error kuota", "value": "146 / 293 / 274", "n": 569}
+      ]
     }
   ],
   "formulas": [
@@ -42,9 +71,16 @@
       "audio": "music_sfx",
       "narration": false,
       "on_screen_text": "satu banner pendek",
-      "evidence": [{"metric": "views", "value": "48.4M", "n": 1}],
+      "evidence": [
+        {"metric": "views", "value": "48.4M", "n": 1},
+        {"metric": "median SFX/detik & beat-sync ±80ms contoh F01 (audio_vfx)", "value": "0.165 SFX/detik / 32.26%", "n": 3}
+      ],
       "examples": [{"url": "https://www.tiktok.com/@momokyaraben/video/7103425804599577858", "views": 48400000, "likes": null}],
-      "ai_production": "Render hasil akhir dulu, cut ke bahan mentah, 6-8 clip proses plus foley ASMR."
+      "ai_production": "Render hasil akhir dulu, cut ke bahan mentah, 6-8 clip proses plus foley ASMR.",
+      "sfx_per_sec": 0.165,
+      "beat_sync_pct": 32.26,
+      "vfx_patterns": ["zoom/push-in 39% (86 event)", "shake 37% (82 event)", "speed ramp 19% (41 event)", "color shift 5% (10 event)"],
+      "sound_design": "jarang SFX tapi ada aksen: median 0,165 SFX/detik, bell/chime 10 dari 13 event. beat-sync median 32,3% (sekitar baseline acak ~30%). kamera zoom/push-in + shake. [median 3 contoh]"
     },
     {
       "id": "F02",
@@ -64,7 +100,11 @@
       "on_screen_text": "nol teks",
       "evidence": [{"metric": "views", "value": "34.5M", "n": 1}],
       "examples": [{"url": "https://www.youtube.com/shorts/V7Q7AvkbIn4", "views": 34500000, "likes": null}],
-      "ai_production": "Dua shot kontras dengan karakter hewan konsisten, durasi 8-14s."
+      "ai_production": "Dua shot kontras dengan karakter hewan konsisten, durasi 8-14s.",
+      "sfx_per_sec": 0.909,
+      "beat_sync_pct": 0.0,
+      "vfx_patterns": ["zoom/push-in 38% (11 event)", "speed ramp 34% (10 event)", "shake 21% (6 event)", "color shift 7% (2 event)"],
+      "sound_design": "loop hewan: median 0,909 SFX/detik, semua 12 event kategori other (suara hewan). hampir tanpa cut, beat-sync 0% — jangan dipaksa cut on beat. [median 3 contoh]"
     },
     {
       "id": "F03",
@@ -84,7 +124,11 @@
       "on_screen_text": "deretan emoji",
       "evidence": [{"metric": "views", "value": "107.3M", "n": 3}],
       "examples": [{"url": "https://www.youtube.com/shorts/YEgjhzfM0lc", "views": 107300000, "likes": null}],
-      "ai_production": "Checklist emoji untuk objek surreal AI, foley crunchy -16 dB."
+      "ai_production": "Checklist emoji untuk objek surreal AI, foley crunchy -16 dB.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 26.67,
+      "vfx_patterns": ["zoom/push-in 48% (114 event)", "shake 28% (66 event)", "speed ramp 14% (33 event)", "color shift 11% (25 event)"],
+      "sound_design": "macro ASMR KR minim SFX (median 0; 2 dari 3 contoh nol SFX). beat-sync median 26,7%. visual: zoom/push-in lalu shake. [median 3 contoh]"
     },
     {
       "id": "F04",
@@ -104,7 +148,11 @@
       "on_screen_text": "satu kata kuning di bar hitam",
       "evidence": [{"metric": "views", "value": "16.4M", "n": 2}],
       "examples": [{"url": "https://www.youtube.com/shorts/_RBp5DAZBrc", "views": 16400000, "likes": null}],
-      "ai_production": "Demo 15 detik trik AI/UI, before-after di detik 1, bukan talking head."
+      "ai_production": "Demo 15 detik trik AI/UI, before-after di detik 1, bukan talking head.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 50.0,
+      "vfx_patterns": ["speed ramp 38% (48 event)", "zoom/push-in 27% (34 event)", "shake 27% (34 event)", "color shift 9% (11 event)"],
+      "sound_design": "hands-only hack tanpa SFX terdeteksi (0/detik). beat-sync median 50% dari sedikit cut. efek dominan speed ramp lalu zoom dan shake. [median 3 contoh]"
     },
     {
       "id": "F05",
@@ -124,7 +172,11 @@
       "on_screen_text": "nol teks",
       "evidence": [{"metric": "views", "value": "296.5M", "n": 3}],
       "examples": [{"url": "https://www.youtube.com/shorts/V9fNA72-mBA", "views": 296500000, "likes": null}],
-      "ai_production": "Kunci karakter 3D, storyboard 4-5 shot x 2 detik, SFX slapstick -15 dB."
+      "ai_production": "Kunci karakter 3D, storyboard 4-5 shot x 2 detik, SFX slapstick -15 dB.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 50.0,
+      "vfx_patterns": ["zoom/push-in 33% (25 event)", "shake 32% (24 event)", "speed ramp 30% (23 event)", "color shift 5% (4 event)"],
+      "sound_design": "3D AI animal slapstick: nol SFX terdeteksi, komedi dibawa musik + aksi. beat-sync median 50%. zoom, shake, speed ramp seimbang. [median 3 contoh]"
     },
     {
       "id": "F06",
@@ -144,7 +196,11 @@
       "on_screen_text": "1 label bahan",
       "evidence": [{"metric": "views", "value": "131.2M", "n": 1}],
       "examples": [{"url": "https://www.youtube.com/shorts/V0ALvVPHz-8", "views": 131200000, "likes": null}],
-      "ai_production": "Ubah konsep abstrak jadi kru miniatur 3D untuk kesehatan atau teknologi."
+      "ai_production": "Ubah konsep abstrak jadi kru miniatur 3D untuk kesehatan atau teknologi.",
+      "sfx_per_sec": 0.4,
+      "beat_sync_pct": 0.0,
+      "vfx_patterns": ["speed ramp 62% (33 event)", "zoom/push-in 23% (12 event)", "shake 15% (8 event)"],
+      "sound_design": "miniature explainer: 0,400 SFX/detik (impact 6, whoosh 2, other 4), tanpa cut sehingga beat-sync 0%. speed ramp dominan. [median 1 contoh]"
     },
     {
       "id": "F07",
@@ -164,7 +220,11 @@
       "on_screen_text": "nol teks",
       "evidence": [{"metric": "views", "value": "176.7M", "n": 1}],
       "examples": [{"url": "https://www.youtube.com/shorts/3bYx9XKbmQk", "views": 176700000, "likes": null}],
-      "ai_production": "Satu prompt template, ganti material tiap shot, layer foley SFX."
+      "ai_production": "Satu prompt template, ganti material tiap shot, layer foley SFX.",
+      "sfx_per_sec": 0.071,
+      "beat_sync_pct": 25.0,
+      "vfx_patterns": ["speed ramp 46% (26 event)", "zoom/push-in 35% (20 event)", "shake 18% (10 event)", "color shift 2% (1 event)"],
+      "sound_design": "impossible-material ASMR: SFX tipis 0,071/detik (1 bell_chime + 1 other), beat-sync 25%. speed ramp dan zoom/push-in dominan. [median 1 contoh]"
     },
     {
       "id": "F08",
@@ -184,7 +244,11 @@
       "on_screen_text": "banner 1 baris",
       "evidence": [{"metric": "views", "value": "47.9M", "n": 2}],
       "examples": [{"url": "https://www.youtube.com/shorts/nGQyPzkEy2s", "views": 47900000, "likes": null}],
-      "ai_production": "4-6 keyframe cel-shaded, lip-sync dan kamera shake, banner judul atas."
+      "ai_production": "4-6 keyframe cel-shaded, lip-sync dan kamera shake, banner judul atas.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 21.43,
+      "vfx_patterns": ["speed ramp 52% (24 event)", "shake 26% (12 event)", "zoom/push-in 20% (9 event)", "flash/whiteout 2% (1 event)"],
+      "sound_design": "short anime/manga JP: SFX median 0 (1 whoosh + 1 other). beat-sync median 21,4%. speed ramp dominan. [median 3 contoh]"
     },
     {
       "id": "F09",
@@ -204,7 +268,11 @@
       "on_screen_text": "ticker TV",
       "evidence": [{"metric": "likes", "value": "945k", "n": 1}],
       "examples": [{"url": "https://www.instagram.com/p/DhA02SMy9LE/", "views": null, "likes": 945000}],
-      "ai_production": "News desk 90an plus talking-animal lip-sync, tanpa tampil wajah manusia."
+      "ai_production": "News desk 90an plus talking-animal lip-sync, tanpa tampil wajah manusia.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 0.0,
+      "vfx_patterns": ["speed ramp 79% (19 event)", "zoom/push-in 17% (4 event)", "shake 4% (1 event)"],
+      "sound_design": "parody news desk: nol SFX, tanpa cut (beat-sync 0%). kamera tenang ala studio berita, shake nyaris nol. [median 1 contoh]"
     },
     {
       "id": "F10",
@@ -224,7 +292,11 @@
       "on_screen_text": "nol teks",
       "evidence": [{"metric": "likes", "value": "238k", "n": 1}],
       "examples": [{"url": "https://www.instagram.com/p/DdtGtx_yzf3/", "views": null, "likes": 238000}],
-      "ai_production": "Pola magical girl 90an plus image-to-video 2026, 0 dialog."
+      "ai_production": "Pola magical girl 90an plus image-to-video 2026, 0 dialog. Cocok lomba AI seperti #AIWINTERMAGIC.",
+      "sfx_per_sec": 0.255,
+      "beat_sync_pct": 43.48,
+      "vfx_patterns": ["zoom/push-in 38% (32 event)", "shake 31% (26 event)", "speed ramp 26% (22 event)", "color shift 5% (4 event)"],
+      "sound_design": "pet x nostalgia anime: median 0,255 SFX/detik, bell_chime 6 dari 8 event. beat-sync 43,5%. zoom lalu shake. lomba AI #AIWINTERMAGIC. [median 2 contoh]"
     },
     {
       "id": "F11",
@@ -244,7 +316,11 @@
       "on_screen_text": "satu kalimat atau nol",
       "evidence": [{"metric": "likes", "value": "1.17M", "n": 3}],
       "examples": [{"url": "https://www.instagram.com/p/DbJrtBnywf2/", "views": null, "likes": 1170000}],
-      "ai_production": "Estetika PS2/Frutiger Aero, fisika aneh, hindari render cantik standar."
+      "ai_production": "Estetika PS2/Frutiger Aero, fisika aneh, hindari render cantik standar.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 0.0,
+      "vfx_patterns": ["shake 30% (22 event)", "zoom/push-in 28% (21 event)", "speed ramp 22% (16 event)", "color shift 16% (12 event)", "flash/whiteout 4% (3 event)"],
+      "sound_design": "weirdcore micro-loop: SFX nyaris nol (median 0). beat-sync median 0%. flash/whiteout sebagai kejutan surreal. [median 3 contoh]"
     },
     {
       "id": "F12",
@@ -264,18 +340,26 @@
       "on_screen_text": "maksimal 2 kata",
       "evidence": [{"metric": "likes", "value": "4.25M", "n": 1}],
       "examples": [{"url": "https://www.instagram.com/p/DfexUaIINYV/", "views": null, "likes": 4250000}],
-      "ai_production": "Footage HP 2 detik lalu morph AI ke dunia sinematik di detik 2,5."
+      "ai_production": "Footage HP 2 detik lalu morph AI ke dunia sinematik di detik 2,5.",
+      "sfx_per_sec": 0.0,
+      "beat_sync_pct": 0.0,
+      "vfx_patterns": ["shake 34% (20 event)", "speed ramp 26% (15 event)", "zoom/push-in 24% (14 event)", "color shift 10% (6 event)", "flash/whiteout 5% (3 event)"],
+      "sound_design": "cinematic A-vs-B: nol SFX di contoh IG, nyaris tanpa cut (beat-sync 0-8%). shake, speed ramp, zoom; flash pada bait-and-switch. [median 3 contoh]"
     }
   ],
   "anti_patterns": [
     "slideshow AI atau template Canva statis tanpa gerak di detik 0",
     "narasi suara nonstop tanpa cut cepat",
     "wall-of-text penuh layar di 3 detik pertama",
-    "opening tanpa payoff jelas"
+    "opening tanpa payoff jelas",
+    "spam SFX whoosh/glitch/bass drop sebagai mesin viral",
+    "memaksa cut-on-beat padahal lift pooled hanya 1,06x vs acak"
   ],
   "limits": [
     "TikTok n=71 tidak dipakai untuk Top vs Under",
-    "Douyin CN n=48 metadata judul saja karena login wall",
-    "Instagram Reels n=96 hanya likes, tanpa kelompok under"
+    "Douyin CN n=48 metadata judul saja karena login wall; tidak ada data audio/VFX untuk CN",
+    "Instagram Reels n=96 hanya likes, tanpa kelompok under",
+    "Stage C (Demucs + YAMNet + librosa + VFX heuristik) 569/569 ok. SFX YAMNet konservatif (median 0). VFX heuristik sensitif, angka untuk banding antar grup, bukan hitungan edit manual.",
+    "AudD: 146 cocok, 147 tidak, 274 kuota habis; 16 kecocokan Aphex Twin QKThr kemungkinan false positive"
   ]
 }
