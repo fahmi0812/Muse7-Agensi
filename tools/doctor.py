@@ -207,7 +207,7 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
         overall_status = "UNHEALTHY"
 
     try:
-        trend_probe = probe_trendradar()
+        trend_probe = probe_trendradar(data_dir=cfg.data_dir)
     except Exception:
         trend_probe = {
             "status": "SKIP",
@@ -225,6 +225,18 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
     }
     for name in ENV_KEY_NAMES:
         keys_presence.setdefault(name, False)
+    raw_bedah = dict(trend_probe.get("bedah") or {})
+    raw_deps = dict(raw_bedah.get("deps") or {})
+    bedah_deps = {
+        "ffmpeg": bool(raw_deps.get("ffmpeg")),
+        "tesseract": bool(raw_deps.get("tesseract")),
+        "tesseract_jpn": bool(raw_deps.get("tesseract_jpn")),
+        "tesseract_kor": bool(raw_deps.get("tesseract_kor")),
+        "tesseract_ind": bool(raw_deps.get("tesseract_ind")),
+        "requirements_bedah": bool(raw_deps.get("requirements_bedah")),
+    }
+    last_bedah = raw_bedah.get("last_bedah_date")
+    last_bedah_date = str(last_bedah)[:10] if last_bedah else None
     checks["trendradar"] = {
         "status": str(trend_probe.get("status") or "SKIP"),
         "installed": bool(trend_probe.get("installed")),
@@ -233,6 +245,11 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
         "home": str(trend_probe.get("home") or ""),
         "formulas_url_local": str(trend_probe.get("formulas_url_local") or ""),
         "formulas_url_hosted": str(trend_probe.get("formulas_url_hosted") or ""),
+        "bedah": {
+            "ready": bool(raw_bedah.get("ready")),
+            "deps": bedah_deps,
+            "last_bedah_date": last_bedah_date,
+        },
     }
 
     dead_ends_ok = True

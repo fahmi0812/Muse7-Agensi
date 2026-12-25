@@ -147,7 +147,9 @@ When a pre/post-update check fails, `tools/self_updater.py` exits with code `4` 
 ```cron
 0 */6 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory >/dev/null 2>&1
 0 3 * * * MUSE7_DATA_DIR="$HOME/.muse7" $HOME/.local/bin/muse7agency reap --prune-memory --compact-sessions >/dev/null 2>&1
+0 7 1 * * CRON_TZ=Asia/Jakarta MUSE7_DATA_DIR="$HOME/.muse7" TMPDIR="$HOME/.muse7/tmp" bash $HOME/Muse7-Agency/scripts/trend_bedah_monthly.sh
 ```
+Optional monthly TrendRadar bedah (1st 07:00 WIB): `videos` then `bedah` into `~/trend-library/<YYYY-MM>`, prune older libraries' mp4s, write `~/.muse7/trend_bedah_ready.json` (`needs_muse=true`, no LLM). Muse follows `custom-skills/muse7-trend-research/SKILL.md` "Bedah ulang bulanan".
 
 ---
 
