@@ -15,6 +15,11 @@ from studio.episodes import (
     save_episode,
 )
 from studio.hooks import get_hook_formula, select_hooks
+from studio.trend import (
+    TrendValidationError,
+    formula_brief_overrides,
+    select_formula,
+)
 from studio.linter import ID_STOPWORDS, EN_STOPWORDS, lint_episode
 from studio.presets import (
     DEFAULT_STYLE_PRESET,
@@ -251,6 +256,30 @@ def _maybe_save_custom(save_custom: Any, data_dir: Optional[Path] = None) -> Non
         )
 
 
+def _resolve_trend_formula(
+    formula_id: Optional[str],
+    market: Optional[str],
+    aspect_ratio: str,
+    objective: Optional[str],
+    data_dir: Optional[Path],
+) -> Optional[Dict[str, Any]]:
+    explicit = str(formula_id or "").strip()
+    if data_dir is None and not explicit:
+        return None
+    try:
+        return select_formula(
+            market=market,
+            aspect=aspect_ratio,
+            objective=objective,
+            formula_id=explicit or None,
+            data_dir=data_dir,
+        )
+    except TrendValidationError:
+        if explicit:
+            raise
+        return None
+
+
 def _compute_pacing_wpm(scenes: Sequence[SceneSpec]) -> int:
     total_dur = sum(max(0.0, s.duration_sec) for s in scenes)
     total_words = sum(len(s.narration.split()) for s in scenes)
@@ -279,6 +308,9 @@ def compile_from_spec(
     seed: Optional[int] = None,
     save_custom: Optional[Dict[str, Any]] = None,
     data_dir: Optional[Path] = None,
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    objective: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Ingest host-LLM structured JSON spec, enforce studio invariants, lint, and persist episode.json."""
     if not isinstance(spec_data, dict):
@@ -301,6 +333,15 @@ def compile_from_spec(
     resolved_aspect = str(aspect_ratio or spec_data.get("aspect_ratio") or "9:16")
     if resolved_aspect not in ("9:16", "16:9"):
         raise ValueError(f"Invalid aspect_ratio {resolved_aspect!r}")
+
+    formula = _resolve_trend_formula(
+        formula_id if formula_id is not None else spec_data.get("formula_id"),
+        market if market is not None else spec_data.get("market"),
+        resolved_aspect,
+        objective if objective is not None else spec_data.get("objective"),
+        data_dir,
+    )
+    formula_overrides = formula_brief_overrides(formula) if formula else None
 
     brief_in = spec_data.get("brief_6slot") if isinstance(spec_data.get("brief_6slot"), dict) else {}
     resolved_style = str(style_preset or spec_data.get("style_preset") or brief_in.get("style_preset") or DEFAULT_STYLE_PRESET)
@@ -350,7 +391,12 @@ def compile_from_spec(
         context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
 
     ep_id = normalize_episode_id(episode_id or spec_data.get("episode_id"), seed_text=f"{title}:{topic}")
-    audio_mode = _resolve_audio_mode(audio_path, spec_data.get("audio_mode"))
+    requested_audio = spec_data.get("audio_mode")
+    if formula_overrides and not requested_audio:
+        requested_audio = formula_overrides["audio_mode"]
+    audio_mode = _resolve_audio_mode(audio_path, requested_audio)
+    if formula_overrides and formula_overrides["audio_mode"] == "lavfi_ambient" and audio_path is None:
+        audio_mode = "lavfi_ambient"
     max_wpm = _wpm_ceiling(audio_mode)
 
     grammar = load_camera_grammar(assets_dir=assets_dir)
@@ -368,7 +414,10 @@ def compile_from_spec(
         sid = str(rs.get("scene_id") or f"S{idx + 1:02d}")
         dur = float(rs.get("duration_sec") or (3.0 if idx == 0 else 4.0))
         if idx == 0:
-            dur = min(3.5, max(1.0, dur))
+            if formula_overrides:
+                dur = min(3.5, max(0.8, float(formula_overrides["s01_duration_sec"])))
+            else:
+                dur = min(3.5, max(1.0, dur))
         else:
             dur = max(1.5, dur)
         narration = _scrub(guard, rs.get("narration") or "")
@@ -457,6 +506,7 @@ def compile_from_spec(
         "asset_mode": asset_mode,
         "agency_state": EpisodeState.INIT,
         "hook_id": spec_data.get("hook_id"),
+        "formula_id": str((formula_overrides or {}).get("formula_id") or spec_data.get("formula_id") or ""),
         "target_duration_sec": total_duration,
         "locked_width": None,
         "locked_height": None,
@@ -502,6 +552,9 @@ def compile_from_spec_file(
     seed: Optional[int] = None,
     save_custom: Optional[Dict[str, Any]] = None,
     data_dir: Optional[Path] = None,
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    objective: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Load a host-LLM JSON spec file and compile it into a validated episode."""
     raw = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -525,6 +578,9 @@ def compile_from_spec_file(
         seed=seed,
         save_custom=save_custom,
         data_dir=data_dir,
+        formula_id=formula_id,
+        market=market,
+        objective=objective,
     )
 
 
@@ -565,6 +621,9 @@ def compile_from_prompt(
     seed: Optional[int] = None,
     save_custom: Optional[Dict[str, Any]] = None,
     data_dir: Optional[Path] = None,
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    objective: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Offline deterministic bilingual brief compiler from a plain prompt string."""
     if asset_mode not in AssetMode.ALL:
@@ -580,7 +639,12 @@ def compile_from_prompt(
         raise ValueError("Prompt must not be empty")
 
     detected_lang = lang if lang in ("id", "en") else detect_language(clean_prompt)
-    duration = max(6, min(60, int(target_duration_sec)))
+    formula = _resolve_trend_formula(formula_id, market, aspect_ratio, objective, data_dir)
+    formula_overrides = formula_brief_overrides(formula) if formula else None
+    if formula_overrides:
+        duration = max(6, min(60, int(formula_overrides["target_duration_sec"])))
+    else:
+        duration = max(6, min(60, int(target_duration_sec)))
     style_data = load_preset(style_preset, assets_dir=assets_dir, expected_kind="style")
     char_data: Optional[Dict[str, Any]] = None
     if character_preset:
@@ -619,6 +683,17 @@ def compile_from_prompt(
         conversion_scores = conversion_score_map(format_name=aspect_ratio, data_dir=data_dir) or None
     if hook_id:
         hook_entry = get_hook_formula(hook_id, assets_dir=assets_dir)
+    elif formula_overrides:
+        try:
+            hook_entry = get_hook_formula(str(formula_overrides["hook_id"]), assets_dir=assets_dir)
+        except ValueError:
+            hook_entry = select_hooks(
+                topic=clean_prompt,
+                lang=detected_lang,
+                limit=3,
+                assets_dir=assets_dir,
+                conversion_scores=conversion_scores,
+            )[0]
     else:
         hook_entry = select_hooks(
             topic=clean_prompt,
@@ -628,8 +703,12 @@ def compile_from_prompt(
             conversion_scores=conversion_scores,
         )[0]
 
-    n_scenes = max(3, round(duration / 4.0))
-    s01_dur = round(min(3.5, max(1.8, duration * 0.12)), 2)
+    if formula_overrides:
+        n_scenes = int(formula_overrides["n_scenes"])
+        s01_dur = float(formula_overrides["s01_duration_sec"])
+    else:
+        n_scenes = max(3, round(duration / 4.0))
+        s01_dur = round(min(3.5, max(1.8, duration * 0.12)), 2)
     rem_dur = max(float(n_scenes - 1), float(duration) - s01_dur)
     each_rem = round(rem_dur / float(n_scenes - 1), 2)
     durations: List[float] = [s01_dur] + [each_rem for _ in range(n_scenes - 1)]
@@ -641,12 +720,21 @@ def compile_from_prompt(
     title = _sanitize_title(clean_prompt, "Studio Brief")
     ep_id = normalize_episode_id(episode_id, seed_text=f"{clean_prompt}:{style_preset}:{detected_lang}")
 
-    audio_mode = _resolve_audio_mode(audio_path)
+    requested_audio = formula_overrides["audio_mode"] if formula_overrides else None
+    audio_mode = _resolve_audio_mode(audio_path, requested_audio)
+    if formula_overrides and formula_overrides["audio_mode"] == "lavfi_ambient" and audio_path is None:
+        audio_mode = "lavfi_ambient"
     max_wpm = _wpm_ceiling(audio_mode)
     safe_target_wpm = max(45, max_wpm - 10)
 
     if detected_lang == "id":
         hook_text = f"Cek celah penting pada {short_topic} ini."
+        if (
+            formula_overrides
+            and formula_overrides.get("hook_0_3s")
+            and formula_overrides.get("audio_mode") != "lavfi_ambient"
+        ):
+            hook_text = str(formula_overrides["hook_0_3s"])
         stakes_text = f"Banyak yang keliru saat menilai {short_topic} di awal."
         twist_text = f"Padahal pemicu utama {short_topic} ada pada batas sistem."
         proof_text = f"Bukti pengukuran menunjukkan lonjakan terjadi saat beban melewati batas."
@@ -702,6 +790,8 @@ def compile_from_prompt(
         narr = _fit_beat_text(raw_narr, word_budget)
         if idx == 0:
             v_directive = str(hook_entry.get("visual_directive") or "high-contrast opening focal detail")
+            if formula_overrides and formula_overrides.get("motion_by_0_2s"):
+                v_directive = f"real motion in the first 0.2s, {v_directive}"
             base_v = f"{char_prefix}{style_data['prompt_modifier']}, {v_directive}, subject {short_topic}"
         else:
             base_v = f"{char_prefix}{style_data['prompt_modifier']}, {headline.lower()} visual for {short_topic}, clean composition"
@@ -758,6 +848,7 @@ def compile_from_prompt(
         "asset_mode": asset_mode,
         "agency_state": EpisodeState.INIT,
         "hook_id": str(hook_entry.get("id") or "H01"),
+        "formula_id": str((formula_overrides or {}).get("formula_id") or ""),
         "target_duration_sec": round(sum(s.duration_sec for s in scenes), 2),
         "locked_width": None,
         "locked_height": None,

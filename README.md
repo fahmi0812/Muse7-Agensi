@@ -8,7 +8,7 @@
   Asisten kreator dan mesin produksi untuk UGC, komik bersuara, video FFmpeg, dan draft 7 platform sosial.
 </p>
 
-Muse7-Agency berjalan di server Linux kecil memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash pada CPU. Repo ini membawa 25 skill di `custom-skills/`. Skema SQLite saat ini `v3` (`15` tabel + `2` indeks FTS5).
+Muse7-Agency berjalan di server Linux kecil memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash pada CPU. Repo ini membawa 25 skill di `custom-skills/`. Skema SQLite saat ini `v3` (`17` tabel + `2` indeks FTS5).
 
 Berkas sementara ditaruh di `~/.muse7/tmp`. Hasil yang lolos pemeriksaan teknis disimpan ke `~/workspace/your_files/`. Skill repo disalin ke `~/workspace/custom-skills/` saat `--wire-home`, `muse7update`, atau `doctor --fix`.
 
@@ -48,6 +48,14 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
    Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
    Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
+7. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
+   Jika ~/TrendRadar sudah ada: git -C "$HOME/TrendRadar" pull. Jika belum: git clone https://github.com/fahmi0812/TrendRadar.git "$HOME/TrendRadar".
+   python3 -m venv "$HOME/TrendRadar/.venv" && "$HOME/TrendRadar/.venv/bin/pip" install -r "$HOME/TrendRadar/requirements.txt"
+   Tanya kunci satu per satu (kosong = skip adapter itu; jangan pernah echo nilai): YOUTUBE_API_KEY, APIFY_TOKEN, KEENABLE_API_KEY, TREND_RADAR_ADMIN_TOKEN (jika kosong: openssl rand -hex 32; tulis juga sebagai ADMIN_TOKEN). APIFY_ENABLED tetap kosong kecuali pengguna minta (anggaran Apify $10 bersama app hosted).
+   Tulis ke "$HOME/TrendRadar/.env", chmod 600, jangan commit.
+   Pertama kali: "$HOME/TrendRadar/.venv/bin/python" -m trendradar backfill lalu python -m trendradar export.
+   Cron 06:00 WIB: CRON_TZ=Asia/Jakarta 0 6 * * * cd "$HOME/TrendRadar" && .venv/bin/python -m trendradar daily && .venv/bin/python -m trendradar export
+   Serve di 127.0.0.1:8000. Formula: lokal http://127.0.0.1:8000/data/formulas.json jika hidup, else hosted, else cache.
 ```
 
 ### Prompt Update
@@ -74,6 +82,10 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
    Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
    Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
+8. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
+   Jika ~/TrendRadar sudah ada: git -C "$HOME/TrendRadar" pull. Jika belum: clone https://github.com/fahmi0812/TrendRadar.git ke ~/TrendRadar.
+   Perbarui venv + pip install -r requirements.txt. Tanya kunci satu per satu (kosong = skip; jangan echo): YOUTUBE_API_KEY, APIFY_TOKEN, KEENABLE_API_KEY, TREND_RADAR_ADMIN_TOKEN (generate: openssl rand -hex 32; tulis juga ADMIN_TOKEN). APIFY_ENABLED tetap kosong kecuali pengguna minta.
+   Tulis ~/TrendRadar/.env, chmod 600. Jika baru clone: python -m trendradar backfill lalu export. Cron 06:00 WIB daily && export. Serve 127.0.0.1:8000.
 ```
 
 ## Pemakaian lewat terminal
@@ -100,7 +112,9 @@ Perintah harian yang paling sering dipakai:
 ```bash
 muse7agency status
 muse7agency doctor --fix --json
-muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows
+muse7agency trend sync --json
+muse7agency trend formulas --market JP --json
+muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows --formula F03 --market JP
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
 muse7agency studio learn --source qa_miss --rule "Jangan buka hook dengan sapaan generik" --topic dns --json
 muse7agency studio publish record --hook H02 --format 9:16 --views 800 --empty-views 700 --follows 30 --json

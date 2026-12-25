@@ -22,20 +22,38 @@ _TIER_RANK: Dict[str, int] = {"S": 3, "A": 2, "B": 1}
 _TOKEN_RE = re.compile(r"[a-z0-9]{2,}")
 
 
-def _resolve_hooks_path(assets_dir: Optional[Path] = None) -> Path:
+def _resolve_hooks_dir(assets_dir: Optional[Path] = None) -> Path:
     root = Path(assets_dir).resolve() if assets_dir is not None else Muse7Config().assets_dir.resolve()
-    return (root / "hooks" / "hooks_21.json").resolve()
+    return (root / "hooks").resolve()
+
+
+def _load_hook_array(path: Path) -> List[Dict[str, Any]]:
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError(f"Invalid {path.name}: expected JSON array")
+    return [dict(item) for item in data if isinstance(item, dict)]
 
 
 def load_hooks(assets_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """Load the 21 hook formulas from `assets/hooks/hooks_21.json`."""
-    hooks_path = _resolve_hooks_path(assets_dir)
-    if not hooks_path.is_file():
-        raise FileNotFoundError(f"Hooks cartridge not found: {hooks_path}")
-    data = json.loads(hooks_path.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        raise ValueError("Invalid hooks_21.json: expected JSON array")
-    return [dict(item) for item in data if isinstance(item, dict)]
+    """Load H01..H21 plus additive TrendRadar hooks (H22+) without replacing existing IDs."""
+    hooks_dir = _resolve_hooks_dir(assets_dir)
+    core_path = hooks_dir / "hooks_21.json"
+    if not core_path.is_file():
+        raise FileNotFoundError(f"Hooks cartridge not found: {core_path}")
+    merged: List[Dict[str, Any]] = []
+    seen = set()
+    for path in (core_path, hooks_dir / "hooks_trend.json"):
+        for entry in _load_hook_array(path):
+            hid = str(entry.get("id", "")).upper()
+            if not hid or hid in seen:
+                continue
+            seen.add(hid)
+            out = dict(entry)
+            out["id"] = hid
+            merged.append(out)
+    return merged
 
 
 def get_hook_formula(hook_id: str, assets_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -46,7 +64,7 @@ def get_hook_formula(hook_id: str, assets_dir: Optional[Path] = None) -> Dict[st
     for entry in load_hooks(assets_dir=assets_dir):
         if str(entry.get("id", "")).upper() == clean_id:
             return entry
-    raise ValueError(f"Unknown hook formula ID {hook_id!r} (expected H01..H21)")
+    raise ValueError(f"Unknown hook formula ID {hook_id!r} (expected H01..H33)")
 
 
 def _keyword_overlap(topic_tokens: set, topic_lower: str, hook: Dict[str, Any]) -> int:

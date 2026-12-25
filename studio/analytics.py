@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.db import SCHEMA_VERSION, connect_db, ensure_schema
 from core.taint_guard import TaintGuard
 from studio.feedback import resolve_db_path
+from studio.trend import ensure_trend_tables
 
 VALID_OBJECTIVES: Tuple[str, ...] = (
     "follows",
@@ -27,6 +28,7 @@ def _schema_path() -> Path:
 
 def _ensure(db_path: Path) -> None:
     ensure_schema(db_path, _schema_path(), schema_version=SCHEMA_VERSION)
+    ensure_trend_tables(db_path=db_path)
 
 
 def _clean_token(value: Any, field: str, max_chars: int = _MAX_TEXT) -> str:
@@ -102,6 +104,7 @@ def record_publish_metrics(
     episode_id: str = "",
     platform: str = "",
     objective: str = "",
+    formula_id: str = "",
     post_id: Optional[str] = None,
     published_at: Optional[float] = None,
     data_dir: Optional[Path] = None,
@@ -119,6 +122,7 @@ def record_publish_metrics(
     clean_objective = _clean_token(objective, "objective", 32).lower()
     if clean_objective and clean_objective not in VALID_OBJECTIVES:
         raise ValueError(f"Unknown objective {objective!r} (expected {VALID_OBJECTIVES})")
+    clean_formula = _clean_token(formula_id, "formula_id", 8).upper()
 
     n_views = _nonneg_int(views, "views")
     n_follows = _nonneg_int(follows, "follows")
@@ -141,13 +145,14 @@ def record_publish_metrics(
         conn.execute(
             """
             INSERT INTO publish_metrics (
-                post_id, episode_id, hook_id, format, platform, objective,
+                post_id, episode_id, hook_id, formula_id, format, platform, objective,
                 views, empty_views, follows, meaningful_replies, leads, clicks,
                 published_at, recorded_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(post_id) DO UPDATE SET
                 episode_id=excluded.episode_id,
                 hook_id=excluded.hook_id,
+                formula_id=excluded.formula_id,
                 format=excluded.format,
                 platform=excluded.platform,
                 objective=excluded.objective,
@@ -164,6 +169,7 @@ def record_publish_metrics(
                 resolved_post,
                 clean_episode,
                 clean_hook,
+                clean_formula,
                 clean_format,
                 clean_platform,
                 clean_objective,
@@ -185,6 +191,7 @@ def record_publish_metrics(
             "post_id": resolved_post,
             "episode_id": clean_episode,
             "hook_id": clean_hook,
+            "formula_id": clean_formula,
             "format": clean_format,
             "platform": clean_platform,
             "objective": clean_objective,
@@ -207,6 +214,7 @@ def _row_breakdown(row: Any) -> Dict[str, Any]:
             "post_id": row["post_id"],
             "episode_id": row["episode_id"],
             "hook_id": row["hook_id"],
+            "formula_id": row["formula_id"] if "formula_id" in row.keys() else "",
             "format": row["format"],
             "platform": row["platform"],
             "objective": row["objective"],
@@ -239,7 +247,7 @@ def list_publish_metrics(
     with closing(connect_db(resolved_db)) as conn:
         rows = conn.execute(
             f"""
-            SELECT post_id, episode_id, hook_id, format, platform, objective,
+            SELECT post_id, episode_id, hook_id, formula_id, format, platform, objective,
                    views, empty_views, follows, meaningful_replies, leads, clicks,
                    published_at, recorded_at
             FROM publish_metrics

@@ -29,6 +29,7 @@ EPISODE_ROOT_KEYS: FrozenSet[str] = frozenset(
         "asset_mode",
         "agency_state",
         "hook_id",
+        "formula_id",
         "target_duration_sec",
         "locked_width",
         "locked_height",
@@ -168,17 +169,20 @@ def create_episode_workspace(episode_id: str, studio_dir: Optional[Path] = None)
 
 
 def validate_episode_schema(episode_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate an episode dict against the exact 22-key v3.1 schema contract."""
+    """Validate an episode dict against the v3.1 schema contract (formula_id optional on old files)."""
     if not isinstance(episode_data, dict):
         raise ValueError("Episode payload must be a JSON object")
 
     keys = set(episode_data.keys())
-    missing = sorted(EPISODE_ROOT_KEYS - keys)
+    required = EPISODE_ROOT_KEYS - {"formula_id"}
+    missing = sorted(required - keys)
     if missing:
         raise ValueError(f"Episode missing required keys: {', '.join(missing)}")
     extra = sorted(keys - EPISODE_ROOT_KEYS)
     if extra:
         raise ValueError(f"Episode contains unexpected keys: {', '.join(extra)}")
+    if "formula_id" not in episode_data:
+        episode_data["formula_id"] = ""
 
     if episode_data.get("schema_version") != EPISODE_SCHEMA_VERSION:
         raise ValueError(
@@ -208,6 +212,11 @@ def validate_episode_schema(episode_data: Dict[str, Any]) -> Dict[str, Any]:
     hook_id = episode_data.get("hook_id")
     if hook_id is not None and not isinstance(hook_id, str):
         raise ValueError("Episode 'hook_id' must be a string or null")
+    formula_id = episode_data.get("formula_id")
+    if formula_id is None:
+        episode_data["formula_id"] = ""
+    elif not isinstance(formula_id, str):
+        raise ValueError("Episode 'formula_id' must be a string")
 
     tdur = episode_data.get("target_duration_sec")
     if isinstance(tdur, bool) or not isinstance(tdur, (int, float)) or float(tdur) <= 0:

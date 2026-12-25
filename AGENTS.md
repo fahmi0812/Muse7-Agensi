@@ -9,7 +9,7 @@ Paths: code `.` (`$MUSE7_HOME`). Data `~/.muse7`. Ledger `~/.muse7/muse7.db`. Sc
 
 Runtime: `status`, `route`, `run-gated`, `verify [--diff --strict]`, `doctor --fix --json`, `wire-home`, `reap`, `mem-add`, `mem-search`, `mem-forget`, `dead-end-reset`, `scan-sec`, `forge-skill`, `acquire-skill`.
 
-Studio: `brief`, `lint`, `critic`, `iterate`, `learn`, `rules`, `publish`, `step` (exit 10, at most 4 S00 calls), `render`, `clip`, `verify-media`, `deliver`, `research`, `export-prompt`.
+Studio: `brief`, `lint`, `critic`, `iterate`, `learn`, `rules`, `publish`, `step` (exit 10, at most 4 S00 calls), `render`, `clip`, `verify-media`, `deliver`, `research`, `trend`, `export-prompt`.
 
 Hub: `/ugc <cmd>` maps to `muse7agency ugc <cmd> --json`. Komik skill: `custom-skills/muse7-manhwa-comic/SKILL.md`. Quote paid work first. Video AI stays OFF unless the user turns it on.
 

@@ -22,6 +22,49 @@ _EVIDENCE_LEDGER_ADDITIVE_COLS: Tuple[Tuple[str, str], ...] = (
 
 _JOURNAL_PRAGMA_RE = re.compile(r"(?im)^\s*PRAGMA\s+journal_mode\s*=[^;]*;\s*$")
 
+_TREND_TABLES_SQL = """
+CREATE TABLE IF NOT EXISTS trend_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    schema_version INTEGER NOT NULL,
+    generated_at TEXT NOT NULL,
+    source_page TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    sample_json TEXT NOT NULL DEFAULT '{}',
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    anti_patterns_json TEXT NOT NULL DEFAULT '[]',
+    limits_json TEXT NOT NULL DEFAULT '[]',
+    payload_json TEXT NOT NULL,
+    synced_at REAL NOT NULL,
+    is_current INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS trend_formulas (
+    formula_id TEXT PRIMARY KEY,
+    snapshot_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    markets_json TEXT NOT NULL,
+    platforms_json TEXT NOT NULL,
+    aspect TEXT NOT NULL,
+    duration_target REAL,
+    duration_min REAL,
+    duration_max REAL,
+    first_cut_s REAL,
+    shots INTEGER,
+    motion_by_0_2s INTEGER NOT NULL DEFAULT 1,
+    hook_0_3s TEXT NOT NULL DEFAULT '',
+    structure_json TEXT NOT NULL DEFAULT '[]',
+    audio TEXT NOT NULL DEFAULT '',
+    narration INTEGER NOT NULL DEFAULT 0,
+    on_screen_text TEXT NOT NULL DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    examples_json TEXT NOT NULL DEFAULT '[]',
+    ai_production TEXT NOT NULL DEFAULT '',
+    formula_json TEXT NOT NULL,
+    FOREIGN KEY (snapshot_id) REFERENCES trend_snapshots(snapshot_id)
+);
+"""
+_V3_FORMULA_ID_TABLES: Tuple[str, ...] = ("publish_metrics", "content_versions")
+
 
 def connect_db(db_path: Path, timeout: float = 10.0) -> sqlite3.Connection:
     """Open an SQLite connection with WAL mode, busy timeout, temp_store=FILE, and foreign_keys=ON."""
@@ -126,6 +169,22 @@ def _apply_additive_columns(conn: sqlite3.Connection, tables: Set[str]) -> None:
         raise
 
 
+def _apply_v3_additive(conn: sqlite3.Connection) -> None:
+    """Additive v3 tables/columns: TrendRadar cache and formula_id on publish/iterate rows."""
+    conn.executescript(_TREND_TABLES_SQL)
+    tables = {
+        row["name"]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+    }
+    for table in _V3_FORMULA_ID_TABLES:
+        if table not in tables:
+            continue
+        cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table});").fetchall()}
+        if "formula_id" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN formula_id TEXT NOT NULL DEFAULT '';")
+    conn.commit()
+
+
 def ensure_schema(
     db_path: Path,
     schema_path: Optional[Path] = None,
@@ -141,6 +200,7 @@ def ensure_schema(
             ver_row = check_conn.execute("PRAGMA user_version;").fetchone()
             ver = int(ver_row[0]) if ver_row and ver_row[0] is not None else 0
             if ver >= schema_version:
+                _apply_v3_additive(check_conn)
                 return
 
     existed_nonempty = resolved.exists() and resolved.stat().st_size > 0
@@ -183,5 +243,6 @@ def ensure_schema(
                 conn.executescript(cleaned_sql)
             conn.execute(f"PRAGMA user_version = {int(schema_version)};")
             conn.commit()
+        _apply_v3_additive(conn)
 
     _SCHEMA_INIT_CACHE.add(cache_key)

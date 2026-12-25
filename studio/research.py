@@ -105,7 +105,7 @@ _COMMENT_DEMAND_RE = re.compile(
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _TOKEN_ALNUM_RE = re.compile(r"[a-z0-9]+")
-_HOOK_ID_RE = re.compile(r"^H(?:0[1-9]|1[0-9]|2[01])$")
+_HOOK_ID_RE = re.compile(r"^H[0-9]{2}$")
 _DIGIT_RE = re.compile(r"\b\d+(?:[.,]\d+)?\b")
 _QUOTE_STRIP_RE = re.compile(r'["\'`]')
 _CONFLICTING_16_9_RE = re.compile(r"\b16\s*:\s*9\b")

@@ -74,7 +74,9 @@ class TestCartridgesAndLoaders(unittest.TestCase):
             self.assertEqual(loaded["id"], ch["id"])
 
         hooks = load_hooks(assets_dir=assets_dir)
-        self.assertEqual(len(hooks), 21)
+        self.assertEqual(len(hooks), 33)
+        self.assertEqual({h["id"] for h in hooks[:21]}, {f"H{i:02d}" for i in range(1, 22)})
+        self.assertEqual({h["id"] for h in hooks[21:]}, {f"H{i:02d}" for i in range(22, 34)})
         self.assertEqual({h["category"] for h in hooks}, set(HOOK_CATEGORIES))
         self.assertEqual({h["best_funnel"] for h in hooks}, set(VALID_FUNNELS))
 
