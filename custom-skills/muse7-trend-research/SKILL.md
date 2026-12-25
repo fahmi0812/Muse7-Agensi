@@ -23,6 +23,7 @@ Gather grounded niche video trends and hook mechanics without violating anti-bot
    - Use `--persist-memory` to store a 14-day (`336h`) FTS5 summary under `research:trend:<slug>`, and review the shell-safe `forge_skill_suggestion` if the niche deserves a dedicated playbook skill.
 4. **Retrieve & Feed Into Brief (`mem-search` -> `studio brief`)**:
    - Query stored patterns anytime via `muse7agency mem-search "trend <niche>" --json` and check proven hook structures via `muse7agency studio hooks --topic "<niche>" --json`.
+   - Sync numbered TrendRadar formulas first: `muse7agency trend sync --json`. List with `muse7agency trend formulas --market JP --json`. Pass `--formula F03` (or `--market JP`) into `studio brief`. Do not invent a hook outside the selected formula. Source URL: local `http://127.0.0.1:8000/data/formulas.json` if up, else hosted, else last cache.
    - Pass `--emit-spec` output directly to `muse7agency studio brief --spec-file <draft.json> --json`, keeping numbers and claims strictly grounded in retrieved evidence.
 5. **Growth Analytics & Trend Convergence (Offline)**:
    - Retention drop-offs: `muse7agency studio growth retention --csv <ret.csv> [--transcript <tr.json>] --json`
@@ -33,3 +34,14 @@ Gather grounded niche video trends and hook mechanics without violating anti-bot
      `muse7agency ugc testreview --prompt "<hook + offer>" --construct purchase_intent --lang id --json`
    - Score collected persona responses via `--responses-file <resp.json>` (flags DLR leakage and `anchor_match`, requires `age_band`/`income_tier`, blocks unreliable `gender`/`region`/`ethnicity` subgrouping, no fake `expected_rating`).
    - Optional Tier 1 exact-embedding SSR mode: pass `--embeddings-file <vec.json>` (`6x5xd`, `<= 2 MiB`, `<= 200` vectors) for PMF ranking and KS similarity. Always validate advisory findings with real human tests.
+
+## TrendRadar keys (`~/TrendRadar/.env`, `chmod 600`, never commit or echo)
+
+Ask one by one; empty skips that adapter. `APIFY_ENABLED` stays empty unless the user asks (shared $10 Apify budget).
+
+| Key | Where |
+| --- | --- |
+| `YOUTUBE_API_KEY` | Google Cloud Console → enable YouTube Data API v3 → Credentials → API key (free) |
+| `APIFY_TOKEN` | console.apify.com → Settings → API & Integrations |
+| `KEENABLE_API_KEY` | keenable.ai dashboard |
+| `TREND_RADAR_ADMIN_TOKEN` | on the VM: `openssl rand -hex 32` (also write `ADMIN_TOKEN`) |

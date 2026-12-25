@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS publish_metrics (
     post_id TEXT PRIMARY KEY,
     episode_id TEXT NOT NULL DEFAULT '',
     hook_id TEXT NOT NULL DEFAULT '',
+    formula_id TEXT NOT NULL DEFAULT '',
     format TEXT NOT NULL DEFAULT '',
     platform TEXT NOT NULL DEFAULT '',
     objective TEXT NOT NULL DEFAULT '',
@@ -129,6 +130,7 @@ CREATE TABLE IF NOT EXISTS content_versions (
     generation INTEGER NOT NULL DEFAULT 1,
     objective TEXT NOT NULL DEFAULT '',
     hook_id TEXT NOT NULL DEFAULT '',
+    formula_id TEXT NOT NULL DEFAULT '',
     format TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
@@ -222,4 +224,45 @@ CREATE TABLE IF NOT EXISTS draft_bank (
     status TEXT NOT NULL DEFAULT 'draft',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trend_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    schema_version INTEGER NOT NULL,
+    generated_at TEXT NOT NULL,
+    source_page TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    sample_json TEXT NOT NULL DEFAULT '{}',
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    anti_patterns_json TEXT NOT NULL DEFAULT '[]',
+    limits_json TEXT NOT NULL DEFAULT '[]',
+    payload_json TEXT NOT NULL,
+    synced_at REAL NOT NULL,
+    is_current INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS trend_formulas (
+    formula_id TEXT PRIMARY KEY,
+    snapshot_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    markets_json TEXT NOT NULL,
+    platforms_json TEXT NOT NULL,
+    aspect TEXT NOT NULL,
+    duration_target REAL,
+    duration_min REAL,
+    duration_max REAL,
+    first_cut_s REAL,
+    shots INTEGER,
+    motion_by_0_2s INTEGER NOT NULL DEFAULT 1,
+    hook_0_3s TEXT NOT NULL DEFAULT '',
+    structure_json TEXT NOT NULL DEFAULT '[]',
+    audio TEXT NOT NULL DEFAULT '',
+    narration INTEGER NOT NULL DEFAULT 0,
+    on_screen_text TEXT NOT NULL DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    examples_json TEXT NOT NULL DEFAULT '[]',
+    ai_production TEXT NOT NULL DEFAULT '',
+    formula_json TEXT NOT NULL,
+    FOREIGN KEY (snapshot_id) REFERENCES trend_snapshots(snapshot_id)
 );

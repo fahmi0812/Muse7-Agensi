@@ -16,6 +16,7 @@ from memory.ledger_fts5 import MemoryStore
 from registry.capability_registry import CapabilityRegistry, probe_ffmpeg_capabilities
 from registry.skill_router import SkillRouter
 from tools.home_wiring import inspect_workspace_skills, sync_workspace_skills
+from tools.trend_host import ENV_KEY_NAMES, probe_trendradar
 from tools.unslop import scan_unslop
 
 
@@ -185,6 +186,11 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
                 )
                 if name not in tables
             ]
+            sqlite_details["missing_trend_tables"] = [
+                name
+                for name in ("trend_snapshots", "trend_formulas")
+                if name not in tables
+            ]
             if str(ic).lower() != "ok" or str(jm).lower() != "wal":
                 sqlite_ok = False
             if int(user_ver or 0) < int(SCHEMA_VERSION) or missing_creator:
@@ -199,6 +205,35 @@ def run_doctor(cfg: Optional[Muse7Config] = None, fix: bool = False) -> Dict[str
     }
     if not sqlite_ok:
         overall_status = "UNHEALTHY"
+
+    try:
+        trend_probe = probe_trendradar()
+    except Exception:
+        trend_probe = {
+            "status": "SKIP",
+            "installed": False,
+            "serving": False,
+            "keys": {name: False for name in ENV_KEY_NAMES},
+            "home": "",
+            "formulas_url_local": "",
+            "formulas_url_hosted": "",
+        }
+    keys_presence = {
+        str(name): bool(value)
+        for name, value in dict(trend_probe.get("keys") or {}).items()
+        if str(name) in ENV_KEY_NAMES
+    }
+    for name in ENV_KEY_NAMES:
+        keys_presence.setdefault(name, False)
+    checks["trendradar"] = {
+        "status": str(trend_probe.get("status") or "SKIP"),
+        "installed": bool(trend_probe.get("installed")),
+        "serving": bool(trend_probe.get("serving")),
+        "keys": keys_presence,
+        "home": str(trend_probe.get("home") or ""),
+        "formulas_url_local": str(trend_probe.get("formulas_url_local") or ""),
+        "formulas_url_hosted": str(trend_probe.get("formulas_url_hosted") or ""),
+    }
 
     dead_ends_ok = True
     dead_ends_path = cfg.dead_ends_path

@@ -11,6 +11,7 @@ Produce verified `.mp4` videos (`9:16` Shorts or `16:9` landscape), 6-tile conta
 ## Workflow
 1. **Author Structured Brief (`--spec-file`)**:
    - Write a JSON spec with `title`, `language` (`id` or `en`), `aspect_ratio`, `style_preset`, `character_preset`, `brief_6slot` (`hook_tension`, `audience_stakes`, `core_twist`, `proof_evidence`, `payoff_loop`), and `scenes` (`narration`, `visual_prompt`, `card_headline`, `card_subtext`, `duration_sec`).
+   - Sync TrendRadar first (`muse7agency trend sync --json`) and pick a numbered formula (`--formula F03` or `--market JP`); do not invent a hook outside that formula. Local `http://127.0.0.1:8000/data/formulas.json` wins when up, else hosted, else last cache.
    - Run `muse7agency studio brief --spec-file <path> --mode hybrid_ai|programmatic --json` (or `--prompt "..."` for quick offline drafts). Fix any `QA-01..QA-15` errors until `exit 0`.
 2. **Greenlight Gate (1x Chat Confirmation)**:
    - Present the hook, scene breakdown, and asset mode to the user once for confirmation before spending image/render budget.

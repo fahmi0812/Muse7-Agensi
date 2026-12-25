@@ -833,6 +833,9 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             seed=getattr(args, "seed", None),
             save_custom=save_custom_payload,
             data_dir=cfg.data_dir,
+            formula_id=getattr(args, "formula", None),
+            market=getattr(args, "market", None),
+            objective=getattr(args, "objective", None),
         )
     else:
         eff_char = (
@@ -861,6 +864,9 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             seed=getattr(args, "seed", None),
             save_custom=save_custom_payload,
             data_dir=cfg.data_dir,
+            formula_id=getattr(args, "formula", None),
+            market=getattr(args, "market", None),
+            objective=getattr(args, "objective", None),
         )
 
     prompts_path: Optional[str] = None
@@ -895,10 +901,21 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
         generation=1,
         objective=bound_objective,
         hook_id=str(episode.get("hook_id") or ""),
+        formula_id=str(episode.get("formula_id") or ""),
         format_name=str(episode.get("aspect_ratio") or ""),
         notes="studio brief",
         data_dir=cfg.data_dir,
     )
+
+    engine_mode = None
+    fid = str(episode.get("formula_id") or "")
+    if fid:
+        try:
+            from studio.trend import get_formula, map_audio_plan
+
+            engine_mode = map_audio_plan(get_formula(fid, data_dir=cfg.data_dir)).get("engine_mode")
+        except (ValueError, KeyError):
+            engine_mode = None
 
     passed = episode.get("agency_state") == EpisodeState.BRIEF_LINTED
     if bool(getattr(args, "strict_critic", False)) and not critic_report.get("passed"):
@@ -924,6 +941,8 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             "asset_mode": episode["asset_mode"],
             "agency_state": episode["agency_state"],
             "hook_id": episode.get("hook_id"),
+            "formula_id": episode.get("formula_id") or "",
+            "engine_mode": engine_mode,
             "target_duration_sec": episode["target_duration_sec"],
             "audio_mode": episode["audio_mode"],
             "qa_summary": qa_sum,
@@ -1570,6 +1589,15 @@ def _studio_publish(args: argparse.Namespace, trace_id: str) -> int:
     action = getattr(args, "publish_cmd", None)
     if action == "record":
         empty_views = args.empty_views
+        formula_id = str(getattr(args, "formula", "") or "")
+        if not formula_id and args.episode:
+            try:
+                from studio.episodes import load_episode
+
+                ep = load_episode(args.episode, studio_dir=cfg.studio_dir)
+                formula_id = str(ep.get("formula_id") or "")
+            except (FileNotFoundError, ValueError):
+                formula_id = ""
         result = record_publish_metrics(
             hook_id=args.hook,
             format_name=args.format,
@@ -1582,6 +1610,7 @@ def _studio_publish(args: argparse.Namespace, trace_id: str) -> int:
             episode_id=args.episode or "",
             platform=args.platform or "",
             objective=args.objective or "",
+            formula_id=formula_id,
             post_id=args.post_id,
             data_dir=cfg.data_dir,
         )
@@ -1700,6 +1729,126 @@ def _studio_critic(args: argparse.Namespace, trace_id: str) -> int:
     )
     _emit_envelope(env, bool(args.json), label="Studio Critic")
     return int(ExitCode.OK if passed else ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+
+
+def cmd_trend(args: argparse.Namespace) -> None:
+    trace_id = _new_trace_id()
+    as_json = bool(getattr(args, "json", False))
+    sub = getattr(args, "trend_cmd", None)
+    try:
+        from core.config import load_config
+        from studio.trend import (
+            TrendFetchError,
+            TrendValidationError,
+            list_formulas,
+            sync_trend_radar,
+        )
+
+        cfg = load_config()
+        if sub == "sync":
+            input_path = Path(args.input) if getattr(args, "input", None) else None
+            result = sync_trend_radar(
+                data_dir=cfg.data_dir,
+                url=getattr(args, "url", None),
+                input_path=input_path,
+            )
+            ok = result.get("status") in ("SYNCED", "OFFLINE_FALLBACK")
+            env = CLIEnvelope(
+                ok=ok,
+                status=str(result.get("status") or "ERROR"),
+                error_code=None if ok else "TREND_SYNC_FAILED",
+                trace_id=trace_id,
+                message=(
+                    f"Synced {result.get('formula_count', 0)} TrendRadar formula(s)"
+                    if result.get("status") == "SYNCED"
+                    else f"Offline fallback: {result.get('formula_count', 0)} cached formula(s)"
+                ),
+                details=result,
+            )
+            _emit_envelope(env, as_json, label="Trend")
+            sys.exit(int(ExitCode.OK if ok else ExitCode.GENERAL_ERROR))
+        if sub == "formulas":
+            items = list_formulas(
+                market=getattr(args, "market", None),
+                formula_type=getattr(args, "type", None),
+                aspect=getattr(args, "aspect", None),
+                data_dir=cfg.data_dir,
+            )
+            env = CLIEnvelope(
+                ok=True,
+                status="OK",
+                error_code=None,
+                trace_id=trace_id,
+                message=f"Listed {len(items)} TrendRadar formula(s)",
+                details={"formulas": items, "count": len(items)},
+            )
+            _emit_envelope(env, as_json, label="Trend")
+            sys.exit(int(ExitCode.OK))
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="UNKNOWN_TREND_SUBCOMMAND",
+            trace_id=trace_id,
+            message=f"Unknown trend subcommand: {sub}",
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Trend")
+        sys.exit(int(ExitCode.CLI_OR_THROTTLE))
+    except TrendValidationError as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="TREND_INVALID",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Trend")
+        sys.exit(int(ExitCode.GENERAL_ERROR))
+    except TrendFetchError as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="TREND_UNAVAILABLE",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Trend")
+        sys.exit(int(ExitCode.GENERAL_ERROR))
+    except (FileNotFoundError, ValueError) as exc:
+        env = CLIEnvelope(
+            ok=False,
+            status="ERROR",
+            error_code="INVALID_INPUT_OR_NOT_FOUND",
+            trace_id=trace_id,
+            message=str(exc),
+            details={},
+        )
+        _emit_envelope(env, as_json, label="Trend")
+        sys.exit(int(ExitCode.GENERAL_ERROR))
+
+
+def _build_trend_parser(subparsers: Any) -> None:
+    tr_root = subparsers.add_parser("trend", help="Sync and list TrendRadar short-video formulas")
+    tr_sub = tr_root.add_subparsers(dest="trend_cmd", required=True)
+
+    p_sync = tr_sub.add_parser("sync", help="Fetch formulas.json into local SQLite (offline fallback)")
+    p_sync.add_argument("--url", type=str, default=None, help="Override TrendRadar formulas.json URL")
+    p_sync.add_argument("--input", type=str, default=None, help="Local formulas.json path (skip network)")
+    p_sync.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_list = tr_sub.add_parser("formulas", help="List cached TrendRadar formulas")
+    p_list.add_argument("--market", type=str, default=None, help="Market filter: JP, KR, ID, US, CN, GLOBAL")
+    p_list.add_argument(
+        "--type",
+        type=str,
+        default=None,
+        choices=["evergreen_upgrade", "current", "out_of_box"],
+        help="Formula type filter",
+    )
+    p_list.add_argument("--aspect", choices=["9:16", "16:9"], default=None, help="Aspect filter")
+    p_list.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
 
 def cmd_studio(args: argparse.Namespace) -> None:
@@ -1838,6 +1987,8 @@ def _build_studio_parser(subparsers: Any) -> None:
         help="Bind one measurable conversion objective",
     )
     p_brief.add_argument("--strict-critic", action="store_true", help="Fail brief when critic finds ERROR issues")
+    p_brief.add_argument("--formula", type=str, default=None, help="TrendRadar formula id, e.g. F03")
+    p_brief.add_argument("--market", type=str, default=None, help="TrendRadar market filter: JP, KR, ID, US, CN, GLOBAL")
     p_brief.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_lint = st_sub.add_parser("lint", help="Run QA-01..QA-15 lint on an existing episode")
@@ -2043,6 +2194,7 @@ def _build_studio_parser(subparsers: Any) -> None:
         help="Bound objective for this post",
     )
     p_pub_rec.add_argument("--post-id", type=str, default=None, help="Optional stable post ID")
+    p_pub_rec.add_argument("--formula", type=str, default="", help="TrendRadar formula id used on the post")
     p_pub_rec.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
     p_pub_top = pub_sub.add_parser("top", help="Rank hooks by conversion rate, ignoring empty-view vanity")
     p_pub_top.add_argument("--limit", type=int, default=5, help="Max hooks to return")
@@ -2729,6 +2881,7 @@ def main() -> None:
     sosmed_parser.add_argument("--json", action="store_true")
 
     _build_studio_parser(subparsers)
+    _build_trend_parser(subparsers)
 
     args = parser.parse_args()
 
@@ -2895,6 +3048,8 @@ def main() -> None:
         cmd_ugc(args)
     elif args.subcommand == "studio":
         cmd_studio(args)
+    elif args.subcommand == "trend":
+        cmd_trend(args)
     elif args.subcommand == "sosmed":
         cmd_sosmed(args)
 

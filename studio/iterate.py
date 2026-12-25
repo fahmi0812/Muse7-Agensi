@@ -11,6 +11,7 @@ from studio.critic import evaluate_critic, normalize_objective
 from studio.episodes import load_episode, normalize_episode_id
 from studio.feedback import relevant_rules_for_topic, resolve_db_path
 from studio.hooks import HOOK_CATEGORIES, get_hook_formula, load_hooks, select_hooks
+from studio.trend import ensure_trend_tables
 
 _GENERIC_REPLACEMENTS_ID = {
     "cek celah penting pada": "Yang biasanya kelewat di",
@@ -30,6 +31,7 @@ def _schema_path() -> Path:
 
 def _ensure(db_path: Path) -> None:
     ensure_schema(db_path, _schema_path(), schema_version=SCHEMA_VERSION)
+    ensure_trend_tables(db_path=db_path)
 
 
 def record_content_version(
@@ -38,6 +40,7 @@ def record_content_version(
     generation: int = 1,
     objective: str = "",
     hook_id: str = "",
+    formula_id: str = "",
     format_name: str = "",
     notes: str = "",
     data_dir: Optional[Path] = None,
@@ -56,13 +59,14 @@ def record_content_version(
             """
             INSERT INTO content_versions (
                 version_id, episode_id, parent_episode_id, generation,
-                objective, hook_id, format, notes, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                objective, hook_id, formula_id, format, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(version_id) DO UPDATE SET
                 parent_episode_id=excluded.parent_episode_id,
                 generation=excluded.generation,
                 objective=excluded.objective,
                 hook_id=excluded.hook_id,
+                formula_id=excluded.formula_id,
                 format=excluded.format,
                 notes=excluded.notes,
                 created_at=excluded.created_at;
@@ -74,6 +78,7 @@ def record_content_version(
                 int(generation),
                 str(objective or ""),
                 str(hook_id or ""),
+                str(formula_id or ""),
                 str(format_name or ""),
                 str(notes or "")[:400],
                 now,
@@ -87,6 +92,7 @@ def record_content_version(
         "generation": int(generation),
         "objective": str(objective or ""),
         "hook_id": str(hook_id or ""),
+        "formula_id": str(formula_id or ""),
         "format": str(format_name or ""),
         "notes": str(notes or "")[:400],
     }
@@ -259,6 +265,7 @@ def iterate_episode(
         "style_preset": parent.get("style_preset"),
         "character_preset": parent.get("character_preset"),
         "hook_id": hook_entry.get("id"),
+        "formula_id": parent.get("formula_id") or "",
         "audio_mode": parent.get("audio_mode"),
         "brief_6slot": {
             "hook_tension": _sharpen_text(str(brief.get("hook_tension") or scenes_in[0]["narration"]), language),
@@ -290,6 +297,7 @@ def iterate_episode(
         generation=generation,
         objective=bound,
         hook_id=str(child.get("hook_id") or hook_entry.get("id") or ""),
+        formula_id=str(child.get("formula_id") or parent.get("formula_id") or ""),
         format_name=str(child.get("aspect_ratio") or ""),
         notes=f"V{generation} from {parent_id}",
         data_dir=data_dir,
@@ -301,6 +309,7 @@ def iterate_episode(
             generation=1,
             objective=bound,
             hook_id=str(parent.get("hook_id") or ""),
+            formula_id=str(parent.get("formula_id") or ""),
             format_name=str(parent.get("aspect_ratio") or ""),
             notes="parent",
             data_dir=data_dir,

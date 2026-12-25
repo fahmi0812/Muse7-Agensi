@@ -35,7 +35,7 @@ Layer 0: core/config.py, core/db.py, studio/contracts.py  (stdlib only)
 ## 2. `episode.json` (`schema_version: "3.1"`) State Machine
 
 `studio/episodes.py` validates every `episode.json` against `EPISODE_ROOT_KEYS`:
-`schema_version`, `episode_id`, `title`, `topic`, `language`, `aspect_ratio`, `style_preset`, `character_preset`, `asset_mode`, `agency_state`, `hook_id`, `target_duration_sec`, `locked_width`, `locked_height`, `audio_mode`, `audio_duration_sec`, `brief_6slot`, `scenes`, `host_batch`, `qa_summary`, `deliverables`, `updated_at`.
+`schema_version`, `episode_id`, `title`, `topic`, `language`, `aspect_ratio`, `style_preset`, `character_preset`, `asset_mode`, `agency_state`, `hook_id`, `formula_id`, `target_duration_sec`, `locked_width`, `locked_height`, `audio_mode`, `audio_duration_sec`, `brief_6slot`, `scenes`, `host_batch`, `qa_summary`, `deliverables`, `updated_at`. `formula_id` is optional on older episode files (defaults to `""`).
 
 ```text
 [*] --> INIT (studio brief)
@@ -108,8 +108,9 @@ All 15 rules in `studio/linter.py` default to `ERROR` severity, with targeted no
 - `capabilities`: adds `locked INTEGER NOT NULL DEFAULT 0` (making `media.generate_video = BLOCKED_REGION` immutable across resets).
 - `memory_entries` + `memory_fts` (`unicode61`) & `skills_index` + `skills_fts` (`unicode61`): unchanged `v1` FTS5 tables and triggers, reused for `research:trend:*` ingestion and bilingual skill routing.
 - `learned_rules`: structured hook/QA/critic misses (`source_kind`, `rule_text`, `pattern`, `topic_tags`, `hit_count`) reused by `studio learn|rules` and surfaced during `studio brief`.
-- `publish_metrics`: per-post `views`, `empty_views`, `follows`, `meaningful_replies`, `leads`, `clicks` keyed by `hook_id` + `format`.
-- `content_versions`: parent/child episode lineage (`generation`, `objective`, `hook_id`) for `studio iterate`.
+- `publish_metrics`: per-post `views`, `empty_views`, `follows`, `meaningful_replies`, `leads`, `clicks` keyed by `hook_id` + `format`, plus optional `formula_id`.
+- `content_versions`: parent/child episode lineage (`generation`, `objective`, `hook_id`, `formula_id`) for `studio iterate`.
+- `trend_snapshots` + `trend_formulas`: cached TrendRadar `formulas.json` (additive `CREATE TABLE IF NOT EXISTS`; `SCHEMA_VERSION` stays `3`). Fetch prefers local `http://127.0.0.1:8000/data/formulas.json`, then `https://trend-radar-8cc6.apps.grok.bot/data/formulas.json`, then the last synced copy. `muse7agency doctor --json` reports `checks.trendradar` (`installed`, `serving`, key presence as booleans only).
 
 ---
 
