@@ -52,10 +52,121 @@ _PAYOFF_CUES_RE = re.compile(
 _DIGIT_RE = re.compile(r"\d")
 
 
+_CLIP_POLISH_RE = re.compile(
+    r"\b(?:furthermore|moreover|in conclusion|seamless(?:ly)?|elevate your|"
+    r"unlock(?:ing)? (?:the|your)|empower(?:s|ing)?|meticulously|utilize[sd]?)\b",
+    re.IGNORECASE,
+)
+_DEAD_AIR_RE = re.compile(r"\b(?:silence|dead air|\bum+\b|\buh+\b)\b", re.IGNORECASE)
+_REWRITE_DELIVERY_RE = re.compile(
+    r"(?:rewrite|over[- ]?polish|sanitize|textbook).{0,40}(?:speaker|delivery|raw|natural)"
+    r"|(?:speaker|delivery|raw|natural).{0,40}(?:rewrite|over[- ]?polish)",
+    re.IGNORECASE,
+)
+
+
 def _stage_c_clip_notes() -> Dict[str, str]:
     from studio.trend import STAGE_C_CLIP_NOTES
 
     return dict(STAGE_C_CLIP_NOTES)
+
+
+def clipper_title_angles(seed: str) -> List[Dict[str, str]]:
+    """2-3 opening text-hook / title angles. Light brainstorm, zero critique."""
+    base = " ".join(str(seed or "clip").split()).strip()[:80] or "clip"
+    return [
+        {"id": "H1", "kind": "question", "text": f"Kenapa {base}?"},
+        {"id": "H2", "kind": "stake", "text": f"3 detik: {base}"},
+        {"id": "H3", "kind": "contrast", "text": f"{base} — bukan yang kamu kira"},
+    ]
+
+
+def evaluate_clipper_gates(
+    *,
+    source_title: str = "",
+    candidates: Optional[List[Dict[str, Any]]] = None,
+    captions: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Lightweight clipper gates: skip S00, light brainstorm, light review of dead air and slop captions."""
+    from tools.unslop import scan_unslop
+
+    angles = clipper_title_angles(source_title)
+    brainstorm = {
+        "command": "/egm brainstorm",
+        "mode": "light",
+        "zero_critique": True,
+        "scope": "2-3 opening text-hook / title angles",
+        "angles": angles,
+        "angle_count": len(angles),
+        "passed": len(angles) >= 2,
+    }
+    excerpts: List[str] = []
+    opening = ""
+    for cand in candidates or []:
+        if not isinstance(cand, dict):
+            continue
+        excerpt = str(cand.get("excerpt") or "")
+        excerpts.append(excerpt)
+        if not opening:
+            opening = excerpt
+    corpus = " ".join([str(captions or "")] + excerpts)
+    findings: List[Dict[str, Any]] = []
+    if _DEAD_AIR_RE.search(opening) or (candidates and not opening.strip()):
+        findings.append(
+            {
+                "id": "CLIP-DEAD-AIR",
+                "scope": "0-3s",
+                "message": "Trim dead air in the first 3s",
+            }
+        )
+    slop_spans: List[str] = []
+    for hit in scan_unslop(corpus, severity="ERROR"):
+        slop_spans.append(str(hit.get("matched_span") or hit.get("message") or "slop"))
+    if _CLIP_POLISH_RE.search(corpus):
+        slop_spans.append("ai_polish_caption")
+    if slop_spans:
+        findings.append(
+            {
+                "id": "CLIP-SLOP-CAPTION",
+                "scope": "captions",
+                "message": "Strip AI-slop captions",
+                "spans": slop_spans[:6],
+            }
+        )
+    dropped: List[Dict[str, str]] = []
+    if _REWRITE_DELIVERY_RE.search(corpus):
+        dropped.append(
+            {
+                "id": "CLIP-RAW",
+                "reason": "forbidden_rewrite_raw_delivery",
+            }
+        )
+    review = {
+        "command": "/egm review",
+        "mode": "light",
+        "scope": "trim dead air in 0-3s; strip AI-slop captions",
+        "allowed": ["trim_dead_air_0_3s", "strip_ai_slop_captions"],
+        "forbidden": ["over_polish", "rewrite_raw_delivery"],
+        "preserve_raw_delivery": True,
+        "findings": findings,
+        "dropped_flatten_attempts": dropped,
+        "passed": True,
+        "note": "do not over-polish or rewrite the speaker's natural raw delivery",
+    }
+    ugc = {
+        "command": "/ugc reviewtest",
+        "status": "skipped",
+        "reason": "not_applicable",
+        "blocks": False,
+        "passed": True,
+        "note": "raw human/podcast footage is not S00 AI generation",
+    }
+    return {
+        "ugc_reviewtest": ugc,
+        "egm_brainstorm": brainstorm,
+        "egm_review": review,
+        "preserve_raw_delivery": True,
+    }
 
 
 def _sanitize_untrusted_text(raw: Any, guard: Optional[TaintGuard] = None) -> str:
@@ -812,6 +923,10 @@ def clip_video(
             "reframe": eff_reframe,
             "candidates": candidates,
             "delivered_clips": [],
+            "creative_gates": evaluate_clipper_gates(
+                source_title=safe_source.stem,
+                candidates=candidates,
+            ),
         }
 
     w, h, threads, stepped_down = gov.select_render_profile(
@@ -933,4 +1048,8 @@ def clip_video(
         "stepped_down_720p": stepped_down,
         "candidates": candidates,
         "delivered_clips": delivered,
+        "creative_gates": evaluate_clipper_gates(
+            source_title=safe_source.stem,
+            candidates=candidates,
+        ),
     }

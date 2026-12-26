@@ -157,11 +157,11 @@ Terminal: `muse7agency ugc menu|setup|wild|adjustview|testreview|backup --json`.
 
 Remake Viral mencari sumber yang sudah terbukti, membedahnya ke rumus TrendRadar `F01`–`F12` plus aturan Stage C 569 video, lalu merencanakan V2 asli yang lebih tajam.
 
-- `/remake` membuka menu: cari sumber, rencana V2, gate, status.
+- `/remake` membuka menu: cari sumber, kunci `preserve_core`, rencana V2, gate, status.
 - `/remake search` memakai TrendRadar, tautan atau file manual, dan Monid Free Social jika `MONID_API_KEY` terpasang. Kunci kosong = `skipped`, fallback TrendRadar plus tautan manual. Jangan pernah echo kuncinya.
-- `/remake plan` mencocokkan formula, meminjam kerangka (hook, pacing, visual beat), menolak salinan mentah.
+- `/remake plan` bedah sumber, kunci 1–2 elemen sakral `preserve_core` (Jiwa Viral, do-not-cut), lalu `/egm brainstorm` 3 sudut V2 tanpa kritik. `--preserve-core` bisa diulang sampai 2 kali.
 - Stage C wajib: gerak kamera 0–3 detik (`zoom/push-in` untuk JP/KR classy, `shake` untuk lomba AI; jangan statis); SFX hemat (`bell_chime` atau diegetik; hindari `whoosh`/`glitch`/`bass_drop`); jangan paksa cut-on-beat.
-- Gate gagal-tertutup: `/egm review full critic` (0 Blocker, major `<= 2`, anti-slop), `/ugc reviewtest` (konsistensi S00 jika aset karakter atau produk dipakai), FFmpeg mastering plus `video_qa.py` PASS.
+- Gate berurutan: `/egm brainstorm` (divergen, 0 kritik) -> `/egm review` execution-only (slop AI, opening 0–3s statis, payoff kacau, salinan mentah; dilarang merapikan `preserve_core`) -> `/ugc reviewtest` hanya jika `uses_s00_assets=True` (kalau False: `skipped` `not_applicable`, tidak memblokir) -> FFmpeg mastering plus `video_qa.py` PASS.
 
 Terminal: `muse7agency remake menu|search|plan|gates|status --json`.
 
@@ -171,6 +171,7 @@ Clipper memotong video panjang jadi Shorts, lalu `/sosmed` menyusun draft native
 
 - `/clip` membuka hub clipper plus perintah distro sosmed.
 - `/clip` dengan sumber video memanggil `studio clip` (skor 5D EDL, opsi extract) dan menempelkan catatan Stage C 0–3 detik plus SFX hemat.
+- Gate ringan: skip `/ugc reviewtest` (`not_applicable`; footage manusia/podcast bukan S00). `/egm brainstorm` ringan untuk 2–3 sudut judul/hook teks. `/egm review` ringan hanya memotong dead air 0–3 detik dan caption slop AI. Dilarang merapikan atau menulis ulang delivery mentah pembicara.
 - Lanjut `/sosmed distro` untuk draft 7 platform. Anti-job: tidak pernah auto-post tanpa A5.
 
 Terminal: `muse7agency clip --json`, `muse7agency clip --source <video> --json`, `muse7agency studio clip --source <video> --extract --json`.

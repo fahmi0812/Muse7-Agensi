@@ -40,6 +40,20 @@ _FORMULA_ID_RE = re.compile(r"^F[0-9]{2}$")
 _SPAM_SFX_RE = re.compile(r"\b(?:whoosh|glitch|bass[\s-]?drop)\b", re.IGNORECASE)
 _STATIC_OPENING_RE = re.compile(r"\b(?:static|no camera|tanpa gerak|diam di tempat)\b", re.IGNORECASE)
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+_FLATTEN_RE = re.compile(
+    r"\b(?:sanitize|sanitiz(?:e|ing)|textbook|flatten|tone\s*down|soften|"
+    r"make\s+(?:it\s+)?safe|over[- ]?polish|rewrite(?: the)? (?:hook|charm|timing))\b",
+    re.IGNORECASE,
+)
+_EXECUTION_DEFECT_RE = re.compile(
+    r"\b(?:slop|static|plagiar|copy(?:ing)?|whoosh|glitch|bass[_ -]?drop|"
+    r"payoff|confus(?:ed|ing)?)\b",
+    re.IGNORECASE,
+)
+PRESERVE_CORE_LABEL = "Jiwa Viral"
+MAX_PRESERVE_CORE = 2
+GATE_SEQUENCE = ("egm_brainstorm", "egm_review", "ugc_reviewtest", "video_qa")
+EGM_REVIEW_SCOPE = ("ai_slop", "static_0_3s", "confusing_payoff", "raw_copying")
 
 Fetcher = Callable[[str, bytes], bytes]
 
@@ -373,6 +387,116 @@ def _v2_title(source: Dict[str, Any], formula: Dict[str, Any]) -> str:
     return f"V2 {fname}: {seed}"[:120]
 
 
+def _split_preserve_texts(raw: Any) -> List[str]:
+    chunks: List[str] = []
+    if raw is None:
+        return chunks
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            chunks.extend(_split_preserve_texts(item))
+        return chunks
+    text = str(raw or "")
+    for part in re.split(r"[;\n]+", text):
+        cleaned = " ".join(part.split()).strip()
+        if cleaned:
+            chunks.append(cleaned)
+    return chunks
+
+
+def lock_preserve_core(
+    source: Optional[Dict[str, Any]] = None,
+    formula: Optional[Dict[str, Any]] = None,
+    original_v2: Optional[Dict[str, Any]] = None,
+    *,
+    preserve_core: Any = None,
+) -> Dict[str, Any]:
+    """Lock 1-2 sacred source elements (Jiwa Viral) as do-not-cut before critique."""
+    texts: List[str] = []
+    seen = set()
+    for item in _split_preserve_texts(preserve_core):
+        cleaned = _scrub_text(item, "preserve_core")
+        key = cleaned.lower()
+        if not cleaned or key in seen:
+            continue
+        seen.add(key)
+        texts.append(cleaned)
+        if len(texts) >= MAX_PRESERVE_CORE:
+            break
+    elements: List[Dict[str, Any]] = []
+    if texts:
+        kinds = ("sacred", "sacred")
+        for idx, text in enumerate(texts):
+            elements.append(
+                {
+                    "id": f"pc{idx + 1}",
+                    "kind": kinds[idx],
+                    "text": text[:180],
+                    "do_not_cut": True,
+                }
+            )
+    else:
+        src = source if isinstance(source, dict) else {}
+        form = formula if isinstance(formula, dict) else {}
+        v2 = original_v2 if isinstance(original_v2, dict) else {}
+        hook = str(form.get("hook_0_3s") or v2.get("hook") or "").strip()
+        visual = str(v2.get("opening_directive") or form.get("hook_0_3s") or "").strip()
+        if hook:
+            elements.append(
+                {
+                    "id": "pc1",
+                    "kind": "hook_tension",
+                    "text": hook[:180],
+                    "do_not_cut": True,
+                }
+            )
+        if visual and visual.lower() not in seen:
+            seen.add(visual.lower())
+            if visual.lower() != hook.lower() and len(elements) < MAX_PRESERVE_CORE:
+                elements.append(
+                    {
+                        "id": f"pc{len(elements) + 1}",
+                        "kind": "visual_beat",
+                        "text": visual[:180],
+                        "do_not_cut": True,
+                    }
+                )
+        if not elements:
+            seed = str(src.get("title") or src.get("query") or "raw energy").strip() or "raw energy"
+            elements.append(
+                {
+                    "id": "pc1",
+                    "kind": "raw_energy",
+                    "text": seed[:180],
+                    "do_not_cut": True,
+                }
+            )
+    return {
+        "label": PRESERVE_CORE_LABEL,
+        "do_not_cut": True,
+        "elements": elements[:MAX_PRESERVE_CORE],
+    }
+
+
+def _preserve_core_texts(plan: Dict[str, Any]) -> List[str]:
+    pc = plan.get("preserve_core") if isinstance(plan.get("preserve_core"), dict) else {}
+    out: List[str] = []
+    for item in pc.get("elements") or []:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if text:
+            out.append(text)
+    return out
+
+
+def _uses_s00_assets(plan: Dict[str, Any]) -> bool:
+    if plan.get("uses_s00_assets") is not None:
+        return bool(plan.get("uses_s00_assets"))
+    return bool(
+        plan.get("uses_character_assets") or plan.get("character_preset") or plan.get("product_ref")
+    )
+
+
 def plan_remake(
     source: Optional[Dict[str, Any]] = None,
     *,
@@ -384,10 +508,12 @@ def plan_remake(
     character_preset: Optional[str] = None,
     product_ref: Optional[str] = None,
     uses_character_assets: Optional[bool] = None,
+    uses_s00_assets: Optional[bool] = None,
+    preserve_core: Any = None,
     data_dir: Optional[Path] = None,
     persist: bool = True,
 ) -> Dict[str, Any]:
-    """Build an original V2 plan: borrow skeleton, enforce Stage C, never copy the source."""
+    """Build an original V2 plan: lock preserve_core, then borrow skeleton, never copy the source."""
     src = dict(source or {})
     if url:
         src.update(_manual_url_source(url))
@@ -410,11 +536,12 @@ def plan_remake(
 
     overrides = formula_brief_overrides(formula)
     stage_c = stage_c_audio_vfx(formula)
-    uses_assets = bool(
-        uses_character_assets
-        if uses_character_assets is not None
-        else (character_preset or product_ref)
-    )
+    if uses_s00_assets is not None:
+        uses_assets = bool(uses_s00_assets)
+    elif uses_character_assets is not None:
+        uses_assets = bool(uses_character_assets)
+    else:
+        uses_assets = bool(character_preset or product_ref)
     markets = {str(item).strip().upper() for item in (formula.get("markets") or []) if str(item).strip()}
     sfx_palette = ["bell_chime"] if markets & {"JP", "KR"} else ["diegetic", "bell_chime"]
     borrow = {
@@ -434,6 +561,12 @@ def plan_remake(
         "structure": list(borrow["pacing"]),
         "duration_sec": overrides.get("target_duration_sec"),
     }
+    locked = lock_preserve_core(
+        src,
+        formula,
+        original_v2,
+        preserve_core=preserve_core if preserve_core is not None else src.get("preserve_core"),
+    )
     plan = {
         "ok": True,
         "created_at": now_iso(),
@@ -441,6 +574,7 @@ def plan_remake(
         "formula_id": str(formula.get("id") or ""),
         "formula_name": str(formula.get("name") or ""),
         "hook_id": overrides.get("hook_id"),
+        "preserve_core": locked,
         "stage_c": {
             **stage_c,
             "sfx_rule": STAGE_C_CLIP_NOTES["sfx"],
@@ -450,10 +584,12 @@ def plan_remake(
         "borrow": borrow,
         "original_v2": original_v2,
         "anti_plagiarism": True,
+        "uses_s00_assets": uses_assets,
         "uses_character_assets": uses_assets,
         "character_preset": str(character_preset or "") or None,
         "product_ref": str(product_ref or "") or None,
-        "gates_required": ["egm_review", "ugc_reviewtest", "video_qa"],
+        "gate_sequence": list(GATE_SEQUENCE),
+        "gates_required": list(GATE_SEQUENCE),
     }
     if persist and data_dir is not None:
         _write_remake_state(Path(data_dir), {"plan": plan, "updated_at": now_iso()})
@@ -463,28 +599,105 @@ def plan_remake(
 def _plan_corpus(plan: Dict[str, Any]) -> str:
     v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
     borrow = plan.get("borrow") if isinstance(plan.get("borrow"), dict) else {}
-    return " ".join(
-        [
-            str(v2.get("title") or ""),
-            str(v2.get("hook") or ""),
-            str(borrow.get("hook_tension") or ""),
-            str(borrow.get("copy_policy") or ""),
-            " ".join(str(x) for x in (v2.get("sfx_palette") or [])),
-            " ".join(str(x) for x in (v2.get("structure") or [])),
-        ]
-    )
+    protected = {t.lower() for t in _preserve_core_texts(plan)}
+    parts = [
+        str(v2.get("title") or ""),
+        str(v2.get("hook") or ""),
+        str(borrow.get("hook_tension") or ""),
+        str(borrow.get("copy_policy") or ""),
+        " ".join(str(x) for x in (v2.get("sfx_palette") or [])),
+        " ".join(str(x) for x in (v2.get("structure") or [])),
+    ]
+    kept: List[str] = []
+    for part in parts:
+        low = part.lower()
+        if low and low not in protected:
+            kept.append(part)
+    return " ".join(kept)
+
+
+def evaluate_egm_brainstorm(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Diverge first: 3 V2 angles that keep preserve_core. Zero critique."""
+    elements = _preserve_core_texts(plan)
+    core_join = "; ".join(elements) if elements else ""
+    v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
+    hook = str(v2.get("hook") or "concrete stake in 3s")
+    keep = core_join or "locked source charm"
+    angles = [
+        {
+            "id": "A1",
+            "name": "sharper_hook",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Front-load the stake faster than the source.",
+        },
+        {
+            "id": "A2",
+            "name": "visual_first",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Open on the visual beat, then land: {hook[:80]}",
+        },
+        {
+            "id": "A3",
+            "name": "proof_then_twist",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Show one proof beat, then the original twist.",
+        },
+    ]
+    passed = len(elements) >= 1 and len(angles) == 3 and all(a["keeps_preserve_core"] for a in angles)
+    return {
+        "command": "/egm brainstorm",
+        "mode": "diverge",
+        "zero_critique": True,
+        "passed": passed,
+        "status": "READY" if passed else "FAIL",
+        "angles": angles,
+        "angle_count": len(angles),
+        "preserve_core_intact": bool(elements),
+        "note": "explore 3 V2 angles; do not critique; do not cut preserve_core",
+    }
+
+
+def _finding_targets_preserve_core(message: str, core_texts: List[str]) -> bool:
+    blob = str(message or "").lower()
+    if not blob:
+        return False
+    for text in core_texts:
+        token = text.lower().strip()
+        if token and token in blob:
+            return True
+        for word in re.findall(r"[a-z0-9]{4,}", token):
+            if word in blob:
+                return True
+    return False
+
+
+def _is_flatten_finding(rule_id: str, message: str, core_texts: List[str]) -> bool:
+    rid = str(rule_id or "").upper()
+    msg = str(message or "")
+    if rid in {"CRITIC-05"}:
+        return True
+    if _FLATTEN_RE.search(msg) and (not _EXECUTION_DEFECT_RE.search(msg) or _finding_targets_preserve_core(msg, core_texts)):
+        return True
+    if _finding_targets_preserve_core(msg, core_texts) and not _EXECUTION_DEFECT_RE.search(msg):
+        return True
+    return False
 
 
 def evaluate_egm_review(
     plan: Dict[str, Any],
     critic_report: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """EGM full critic: 0 Blockers, majors <= 2, anti-slop. Fail-closed."""
+    """Execution-only critic: slop, static 0-3s, confusing payoff, copying. Never cut preserve_core."""
     blockers: List[Dict[str, str]] = []
     majors: List[Dict[str, str]] = []
     nits: List[Dict[str, str]] = []
+    dropped: List[Dict[str, str]] = []
     v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
     src = plan.get("source") if isinstance(plan.get("source"), dict) else {}
+    core_texts = _preserve_core_texts(plan)
+    pc = plan.get("preserve_core") if isinstance(plan.get("preserve_core"), dict) else {}
+    if not pc.get("do_not_cut") or not core_texts:
+        blockers.append({"id": "EGM-CORE", "message": "preserve_core (Jiwa Viral) is missing or not locked do-not-cut"})
 
     if not plan.get("anti_plagiarism"):
         blockers.append({"id": "EGM-COPY", "message": "Plan missing anti-plagiarism lock"})
@@ -508,8 +721,24 @@ def evaluate_egm_review(
     if v2.get("cut_on_beat") is True:
         majors.append({"id": "EGM-BEAT", "message": "Plan forces cut-on-beat against Stage C K03"})
 
+    structure = v2.get("structure") if isinstance(v2.get("structure"), list) else []
+    payoff_blob = " ".join(str(x) for x in structure).lower()
+    if not structure:
+        majors.append({"id": "EGM-PAYOFF", "message": "Confusing payoff: V2 structure is empty"})
+    elif not re.search(r"\b(?:payoff|reveal|twist|result|close|ending|cta)\b", payoff_blob):
+        nits.append({"id": "EGM-PAYOFF", "message": "Payoff beat is implicit; keep it readable without flattening preserve_core"})
+
     corpus = _plan_corpus(plan)
     for hit in scan_unslop(corpus, severity="ERROR"):
+        span = str(hit.get("matched_span") or hit.get("message") or "")
+        if _finding_targets_preserve_core(span, core_texts) and not _EXECUTION_DEFECT_RE.search(span):
+            dropped.append(
+                {
+                    "id": str(hit.get("rule_id") or "UNSLOP"),
+                    "message": "dropped: would flatten preserve_core",
+                }
+            )
+            continue
         blockers.append(
             {
                 "id": str(hit.get("rule_id") or "UNSLOP"),
@@ -526,6 +755,9 @@ def evaluate_egm_review(
                 "id": str(finding.get("rule_id") or "CRITIC"),
                 "message": str(finding.get("message") or sev),
             }
+            if _is_flatten_finding(item["id"], item["message"], core_texts):
+                dropped.append({**item, "reason": "preserve_core_do_not_cut"})
+                continue
             if sev == "ERROR" or sev == "BLOCKER":
                 blockers.append(item)
             elif sev in ("WARN", "MAJOR"):
@@ -536,6 +768,11 @@ def evaluate_egm_review(
     passed = len(blockers) == 0 and len(majors) <= 2
     return {
         "command": "/egm review full critic",
+        "scope": "execution",
+        "scope_defects": list(EGM_REVIEW_SCOPE),
+        "preserve_core_protected": True,
+        "forbidden": "do not sanitize or cut preserve_core to make it safe or textbook",
+        "dropped_flatten_attempts": dropped,
         "passed": passed,
         "blockers": blockers,
         "majors": majors,
@@ -552,16 +789,17 @@ def evaluate_ugc_reviewtest(
     character_profile: Optional[Dict[str, Any]] = None,
     reviewtest_report: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """S00 character/asset consistency QC when character or product assets are used."""
-    uses_assets = bool(
-        plan.get("uses_character_assets") or plan.get("character_preset") or plan.get("product_ref")
-    )
+    """S00 QC only when uses_s00_assets=True. Faceless remakes skip as not_applicable."""
+    uses_assets = _uses_s00_assets(plan)
     if not uses_assets:
         return {
             "command": "/ugc reviewtest",
             "passed": True,
             "status": "skipped",
-            "reason": "no character/product assets",
+            "reason": "not_applicable",
+            "blocks": False,
+            "s00_required": False,
+            "note": "faceless/motion/diagram/stylized remakes skip S00 reviewtest",
         }
     findings: List[str] = []
     profile = character_profile if isinstance(character_profile, dict) else {}
@@ -590,6 +828,8 @@ def evaluate_ugc_reviewtest(
         "status": "PASS" if passed else "FAIL",
         "findings": findings,
         "s00_required": True,
+        "blocks": True,
+        "reason": "uses_s00_assets",
     }
 
 
@@ -605,10 +845,11 @@ def run_gates(
     data_dir: Optional[Path] = None,
     persist: bool = True,
 ) -> Dict[str, Any]:
-    """Fail-closed remake gates: EGM + UGC reviewtest + FFmpeg mastering video_qa."""
+    """Fail-closed sequence: brainstorm -> execution review -> conditional S00 -> video_qa."""
     critic = critic_report
     if critic is None and isinstance(episode, dict):
         critic = evaluate_critic(episode, strict=True, data_dir=data_dir)
+    brainstorm = evaluate_egm_brainstorm(plan)
     egm = evaluate_egm_review(plan, critic)
     ugc = evaluate_ugc_reviewtest(
         plan,
@@ -616,10 +857,16 @@ def run_gates(
         reviewtest_report=reviewtest_report,
     )
     vqa = evaluate_video_qa(mp4_path=mp4_path, report=video_qa_report)
-    passed = bool(egm.get("passed") and ugc.get("passed") and vqa.get("ok"))
+    ugc_ok = bool(ugc.get("passed")) or (
+        ugc.get("status") == "skipped" and ugc.get("reason") == "not_applicable"
+    )
+    passed = bool(brainstorm.get("passed") and egm.get("passed") and ugc_ok and vqa.get("ok"))
     payload = {
         "ok": passed,
         "status": "PASS" if passed else "FAIL",
+        "gate_sequence": list(GATE_SEQUENCE),
+        "preserve_core": plan.get("preserve_core"),
+        "egm_brainstorm": brainstorm,
         "egm_review": egm,
         "ugc_reviewtest": ugc,
         "video_qa": vqa,
@@ -679,13 +926,27 @@ def build_remake_hub() -> Dict[str, Any]:
         "action": "menu",
         "commands": [
             "muse7agency remake search --query \"...\" --json",
-            "muse7agency remake plan --query \"...\" --formula F03 --json",
+            "muse7agency remake plan --query \"...\" --formula F03 --preserve-core \"...\" --json",
             "muse7agency remake gates --json",
             "muse7agency remake status --json",
         ],
+        "preserve_core": {
+            "label": PRESERVE_CORE_LABEL,
+            "do_not_cut": True,
+            "note": "lock 1-2 sacred source elements before brainstorm or critique",
+        },
+        "gate_sequence": [
+            "dissect_lock_preserve_core",
+            "/egm brainstorm (diverge, 3 V2 angles, zero critique)",
+            "/egm review (execution-only; never cut preserve_core)",
+            "/ugc reviewtest (only uses_s00_assets=True; else skipped not_applicable)",
+            "FFmpeg mastering + video_qa.py PASS",
+        ],
         "gates": [
-            "/egm review full critic (0 Blockers, majors <= 2, anti-slop)",
-            "/ugc reviewtest (S00 when character/product assets are used)",
+            "lock preserve_core (Jiwa Viral, do-not-cut)",
+            "/egm brainstorm (3 V2 angles, zero critique)",
+            "/egm review full critic (execution-only: slop, static 0-3s, confusing payoff, copying)",
+            "/ugc reviewtest (S00 only when uses_s00_assets=True)",
             "FFmpeg mastering + video_qa.py PASS",
         ],
         "stage_c": dict(STAGE_C_CLIP_NOTES),

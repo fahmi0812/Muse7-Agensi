@@ -1223,7 +1223,10 @@ def build_clipper_sosmed_hub(config: Muse7Config, home_dir: Optional[Path] = Non
     from studio.trend import STAGE_C_CLIP_NOTES
     from tools.social_ops import A5_NOTE, ALL_PLATFORMS
 
+    from studio.edl_clipper import evaluate_clipper_gates
+
     state_payload = check_onboarding_state(config, home_dir=home_dir)
+    creative_gates = evaluate_clipper_gates(source_title="clip")
     return {
         "trigger": "/clip",
         "action": "menu",
@@ -1235,4 +1238,9 @@ def build_clipper_sosmed_hub(config: Muse7Config, home_dir: Optional[Path] = Non
         "a5": A5_NOTE,
         "stage_c_notes": dict(STAGE_C_CLIP_NOTES),
         "copy_policy": "drafts only; human approves and posts",
+        "creative_gates": creative_gates,
+        "ugc_reviewtest": creative_gates["ugc_reviewtest"],
+        "egm_brainstorm": creative_gates["egm_brainstorm"],
+        "egm_review": creative_gates["egm_review"],
+        "preserve_raw_delivery": True,
     }

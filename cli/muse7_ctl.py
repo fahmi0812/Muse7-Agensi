@@ -2551,6 +2551,9 @@ def cmd_remake(args: argparse.Namespace) -> None:
             )
         elif action == "plan":
             source = _load_json_arg(getattr(args, "source_json", None))
+            uses_s00 = bool(
+                getattr(args, "uses_s00_assets", False) or getattr(args, "uses_assets", False)
+            ) or None
             res = plan_remake(
                 source,
                 query=str(getattr(args, "query", None) or ""),
@@ -2560,7 +2563,9 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 market=getattr(args, "market", None),
                 character_preset=getattr(args, "character", None),
                 product_ref=getattr(args, "product_ref", None),
-                uses_character_assets=bool(getattr(args, "uses_assets", False)) or None,
+                uses_character_assets=uses_s00,
+                uses_s00_assets=uses_s00,
+                preserve_core=getattr(args, "preserve_core", None),
                 data_dir=cfg.data_dir,
             )
         elif action == "gates":
@@ -2631,6 +2636,8 @@ def cmd_clip(args: argparse.Namespace) -> None:
                 "sosmed_command": hub["sosmed_command"],
                 "a5": A5_NOTE,
                 "stage_c_notes": hub["stage_c_notes"],
+                "creative_gates": clip_res.get("creative_gates") or hub.get("creative_gates"),
+                "preserve_raw_delivery": True,
             }
             _print_json_cmd(res, as_json, "Clip")
             sys.exit(0 if clip_res.get("ok") else int(clip_res.get("exit_code") or 1))
@@ -2995,7 +3002,18 @@ def main() -> None:
     remake_parser.add_argument("--plan-json", type=str, default=None, help="Plan JSON object or file path for gates")
     remake_parser.add_argument("--character", type=str, default=None, help="Character preset slug when S00 assets are used")
     remake_parser.add_argument("--product-ref", type=str, default=None, help="Product reference id or path")
-    remake_parser.add_argument("--uses-assets", action="store_true", help="Mark plan as using character/product assets")
+    remake_parser.add_argument(
+        "--preserve-core",
+        action="append",
+        default=None,
+        help="Sacred Jiwa Viral element (repeat up to 2; do-not-cut across gates)",
+    )
+    remake_parser.add_argument(
+        "--uses-s00-assets",
+        action="store_true",
+        help="Remake uses recurring S00 character/product assets (enables /ugc reviewtest)",
+    )
+    remake_parser.add_argument("--uses-assets", action="store_true", help="Alias of --uses-s00-assets")
     remake_parser.add_argument("--critic-json", type=str, default=None, help="EGM/critic report JSON object or file")
     remake_parser.add_argument("--reviewtest-json", type=str, default=None, help="UGC reviewtest report JSON object or file")
     remake_parser.add_argument("--video-qa-json", type=str, default=None, help="video_qa report JSON object or file")

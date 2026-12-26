@@ -14,10 +14,15 @@ from studio.onboarding import (
     build_clipper_sosmed_hub,
     check_onboarding_state,
 )
+from studio.edl_clipper import evaluate_clipper_gates
 from studio.remake import (
+    GATE_SEQUENCE,
     MONID_RUN_URL,
+    PRESERVE_CORE_LABEL,
+    evaluate_egm_brainstorm,
     evaluate_egm_review,
     evaluate_ugc_reviewtest,
+    lock_preserve_core,
     match_formula,
     monid_run,
     monid_status,
@@ -95,6 +100,15 @@ class TestFourModeOnboarding(unittest.TestCase):
             self.assertEqual(hub["stage_c_notes"], dict(STAGE_C_CLIP_NOTES))
             self.assertIn("draft", hub["a5"].lower())
             self.assertEqual(len(hub["platforms"]), 7)
+            self.assertEqual(hub["ugc_reviewtest"]["status"], "skipped")
+            self.assertEqual(hub["ugc_reviewtest"]["reason"], "not_applicable")
+            self.assertFalse(hub["ugc_reviewtest"]["blocks"])
+            self.assertGreaterEqual(hub["egm_brainstorm"]["angle_count"], 2)
+            self.assertLessEqual(hub["egm_brainstorm"]["angle_count"], 3)
+            self.assertTrue(hub["egm_brainstorm"]["zero_critique"])
+            self.assertEqual(hub["egm_review"]["mode"], "light")
+            self.assertIn("rewrite_raw_delivery", hub["egm_review"]["forbidden"])
+            self.assertTrue(hub["preserve_raw_delivery"])
 
 
 class TestMonidClient(unittest.TestCase):
@@ -176,6 +190,12 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertNotIn("whoosh", " ".join(plan["original_v2"]["sfx_palette"]).lower())
             self.assertIn("push_in", plan["original_v2"]["opening_camera"])
             self.assertIn("3s", plan["stage_c"]["opening_directive"])
+            self.assertEqual(plan["preserve_core"]["label"], PRESERVE_CORE_LABEL)
+            self.assertTrue(plan["preserve_core"]["do_not_cut"])
+            self.assertGreaterEqual(len(plan["preserve_core"]["elements"]), 1)
+            self.assertLessEqual(len(plan["preserve_core"]["elements"]), 2)
+            self.assertFalse(plan["uses_s00_assets"])
+            self.assertEqual(plan["gate_sequence"], list(GATE_SEQUENCE))
 
     def test_egm_and_reviewtest_and_video_qa_fail_closed(self):
         with tempfile.TemporaryDirectory() as td:
@@ -193,9 +213,18 @@ class TestRemakePlanAndGates(unittest.TestCase):
             )
             self.assertTrue(clean["ok"])
             self.assertEqual(clean["status"], "PASS")
+            self.assertEqual(clean["gate_sequence"], list(GATE_SEQUENCE))
+            self.assertTrue(clean["egm_brainstorm"]["passed"])
+            self.assertEqual(clean["egm_brainstorm"]["angle_count"], 3)
+            self.assertTrue(clean["egm_brainstorm"]["zero_critique"])
             self.assertTrue(clean["egm_review"]["passed"])
+            self.assertEqual(clean["egm_review"]["scope"], "execution")
+            self.assertTrue(clean["egm_review"]["preserve_core_protected"])
             self.assertEqual(clean["ugc_reviewtest"]["status"], "skipped")
+            self.assertEqual(clean["ugc_reviewtest"]["reason"], "not_applicable")
+            self.assertFalse(clean["ugc_reviewtest"]["blocks"])
             self.assertEqual(clean["video_qa"]["status"], "PASS")
+            self.assertTrue(clean["preserve_core"]["do_not_cut"])
 
             copy_plan = json.loads(json.dumps(plan))
             copy_plan["anti_plagiarism"] = False
@@ -222,6 +251,7 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertGreaterEqual(too_many_majors["major_count"], 2)
 
             asset_plan = json.loads(json.dumps(plan))
+            asset_plan["uses_s00_assets"] = True
             asset_plan["uses_character_assets"] = True
             asset_plan["character_preset"] = "sora-host"
             ugc_miss = evaluate_ugc_reviewtest(asset_plan)
@@ -252,6 +282,129 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertFalse(no_master["ok"])
             self.assertEqual(no_master["video_qa"]["reason"], "mastered_mp4_missing")
             self.assertEqual(evaluate_video_qa(report={"ok": True, "status": "PASS"})["status"], "PASS")
+
+    def test_preserve_core_and_mode3_gate_sequence(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            _sync_fixture(cfg)
+            plan = plan_remake(
+                {"title": "desk hook", "query": "desk lighting", "kind": "query"},
+                formula_id="F01",
+                preserve_core=["comedic timing", "visual twist at second 2"],
+                data_dir=cfg.data_dir,
+            )
+            self.assertEqual(plan["preserve_core"]["label"], PRESERVE_CORE_LABEL)
+            self.assertTrue(plan["preserve_core"]["do_not_cut"])
+            texts = [e["text"] for e in plan["preserve_core"]["elements"]]
+            self.assertEqual(texts, ["comedic timing", "visual twist at second 2"])
+            for item in plan["preserve_core"]["elements"]:
+                self.assertTrue(item["do_not_cut"])
+
+            locked = lock_preserve_core(
+                {"title": "raw energy burst"},
+                {"hook_0_3s": "stake in 3s"},
+                {"hook": "stake in 3s", "opening_directive": "push-in never static"},
+            )
+            self.assertGreaterEqual(len(locked["elements"]), 1)
+            self.assertLessEqual(len(locked["elements"]), 2)
+
+            brainstorm = evaluate_egm_brainstorm(plan)
+            self.assertTrue(brainstorm["zero_critique"])
+            self.assertEqual(brainstorm["command"], "/egm brainstorm")
+            self.assertEqual(brainstorm["angle_count"], 3)
+            self.assertTrue(all(a["keeps_preserve_core"] for a in brainstorm["angles"]))
+            self.assertTrue(brainstorm["passed"])
+
+            flatten_critic = {
+                "findings": [
+                    {
+                        "rule_id": "CRITIC-SAFE",
+                        "severity": "ERROR",
+                        "message": "sanitize comedic timing to make it textbook safe",
+                    },
+                    {
+                        "rule_id": "CRITIC-05",
+                        "severity": "WARN",
+                        "message": "weak hook; tone down visual twist at second 2",
+                    },
+                    {
+                        "rule_id": "CRITIC-04",
+                        "severity": "ERROR",
+                        "message": "AI slop polish in the caption",
+                    },
+                ]
+            }
+            egm = evaluate_egm_review(plan, flatten_critic)
+            self.assertEqual(egm["scope"], "execution")
+            self.assertTrue(egm["preserve_core_protected"])
+            dropped_ids = {item["id"] for item in egm["dropped_flatten_attempts"]}
+            self.assertIn("CRITIC-SAFE", dropped_ids)
+            self.assertIn("CRITIC-05", dropped_ids)
+            self.assertTrue(any(b["id"] == "CRITIC-04" for b in egm["blockers"]))
+            self.assertFalse(any("sanitize comedic timing" in b["message"] for b in egm["blockers"]))
+            self.assertFalse(egm["passed"])
+
+            faceless = run_gates(
+                plan,
+                video_qa_report={"ok": True, "status": "PASS", "errors": []},
+                data_dir=cfg.data_dir,
+                persist=False,
+            )
+            self.assertEqual(faceless["gate_sequence"], ["egm_brainstorm", "egm_review", "ugc_reviewtest", "video_qa"])
+            self.assertTrue(faceless["egm_brainstorm"]["passed"])
+            self.assertEqual(faceless["ugc_reviewtest"]["status"], "skipped")
+            self.assertEqual(faceless["ugc_reviewtest"]["reason"], "not_applicable")
+            self.assertTrue(faceless["ok"])
+
+            s00_plan = json.loads(json.dumps(plan))
+            s00_plan["uses_s00_assets"] = True
+            s00_plan["character_preset"] = "sora-host"
+            required = evaluate_ugc_reviewtest(s00_plan)
+            self.assertFalse(required["passed"])
+            self.assertTrue(required["s00_required"])
+            self.assertTrue(required["blocks"])
+            unlocked = evaluate_ugc_reviewtest(
+                s00_plan,
+                character_profile={"anchor_status": "LOCKED"},
+                reviewtest_report={"status": "PASS", "ok": True},
+            )
+            self.assertTrue(unlocked["passed"])
+            gated = run_gates(
+                s00_plan,
+                character_profile={"anchor_status": "LOCKED"},
+                reviewtest_report={"status": "PASS", "ok": True},
+                video_qa_report={"ok": True, "status": "PASS", "errors": []},
+                persist=False,
+            )
+            self.assertTrue(gated["ok"])
+            self.assertEqual(gated["ugc_reviewtest"]["status"], "PASS")
+
+    def test_clipper_lightweight_gates_skip_s00_and_keep_raw_delivery(self):
+        gates = evaluate_clipper_gates(
+            source_title="podcast swap thrash",
+            candidates=[{"excerpt": "Why does Linux swap thrashing happen?", "start_sec": 0.0}],
+            captions="furthermore unlock your potential seamlessly",
+        )
+        self.assertEqual(gates["ugc_reviewtest"]["status"], "skipped")
+        self.assertEqual(gates["ugc_reviewtest"]["reason"], "not_applicable")
+        self.assertFalse(gates["ugc_reviewtest"]["blocks"])
+        self.assertGreaterEqual(gates["egm_brainstorm"]["angle_count"], 2)
+        self.assertLessEqual(gates["egm_brainstorm"]["angle_count"], 3)
+        self.assertTrue(gates["egm_brainstorm"]["zero_critique"])
+        self.assertTrue(gates["preserve_raw_delivery"])
+        self.assertIn("rewrite_raw_delivery", gates["egm_review"]["forbidden"])
+        self.assertIn("over_polish", gates["egm_review"]["forbidden"])
+        self.assertTrue(gates["egm_review"]["preserve_raw_delivery"])
+        self.assertTrue(any(f["id"] == "CLIP-SLOP-CAPTION" for f in gates["egm_review"]["findings"]))
+        self.assertTrue(gates["egm_review"]["passed"])
+        self.assertNotIn("rewrite", " ".join(f["message"] for f in gates["egm_review"]["findings"]).lower())
+
+        dead = evaluate_clipper_gates(
+            source_title="talk",
+            candidates=[{"excerpt": "um uh dead air at the open", "start_sec": 0.0}],
+        )
+        self.assertTrue(any(f["id"] == "CLIP-DEAD-AIR" for f in dead["egm_review"]["findings"]))
+        self.assertTrue(dead["egm_review"]["passed"])
 
 
 class TestRemakeCli(unittest.TestCase):
@@ -306,6 +459,33 @@ class TestRemakeCli(unittest.TestCase):
             plan_data = json.loads(plan.stdout)
             self.assertEqual(plan_data["formula_id"], "F03")
 
+            plan_core = subprocess.run(
+                [
+                    sys.executable,
+                    str(ctl),
+                    "remake",
+                    "plan",
+                    "--query",
+                    "emoji asmr",
+                    "--formula",
+                    "F03",
+                    "--preserve-core",
+                    "comedic timing",
+                    "--preserve-core",
+                    "visual twist at second 2",
+                    "--json",
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(plan_core.returncode, 0, msg=plan_core.stderr)
+            core_data = json.loads(plan_core.stdout)
+            core_texts = [e["text"] for e in core_data["preserve_core"]["elements"]]
+            self.assertEqual(core_texts, ["comedic timing", "visual twist at second 2"])
+            self.assertFalse(core_data["uses_s00_assets"])
+
             gates = subprocess.run(
                 [
                     sys.executable,
@@ -324,8 +504,11 @@ class TestRemakeCli(unittest.TestCase):
             self.assertEqual(gates.returncode, 0, msg=gates.stderr)
             gates_data = json.loads(gates.stdout)
             self.assertEqual(gates_data["status"], "PASS")
+            self.assertEqual(gates_data["gate_sequence"][0], "egm_brainstorm")
+            self.assertTrue(gates_data["egm_brainstorm"]["passed"])
             self.assertTrue(gates_data["egm_review"]["passed"])
             self.assertEqual(gates_data["ugc_reviewtest"]["status"], "skipped")
+            self.assertEqual(gates_data["ugc_reviewtest"]["reason"], "not_applicable")
 
             hub = subprocess.run(
                 [sys.executable, str(ctl), "clip", "--json"],
@@ -338,6 +521,9 @@ class TestRemakeCli(unittest.TestCase):
             hub_data = json.loads(hub.stdout)
             self.assertEqual(hub_data["trigger"], "/clip")
             self.assertEqual(len(hub_data["platforms"]), 7)
+            self.assertEqual(hub_data["ugc_reviewtest"]["reason"], "not_applicable")
+            self.assertTrue(hub_data["preserve_raw_delivery"])
+            self.assertGreaterEqual(hub_data["egm_brainstorm"]["angle_count"], 2)
 
 
 if __name__ == "__main__":

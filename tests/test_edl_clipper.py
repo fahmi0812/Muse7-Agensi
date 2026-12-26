@@ -216,6 +216,11 @@ class TestEDLClipper(unittest.TestCase):
         self.assertEqual(res["mode"], "transcript_5d_edl")
         self.assertEqual(res["reframe"], "pillarbox")
         self.assertGreaterEqual(len(res["delivered_clips"]), 1)
+        gates = res["creative_gates"]
+        self.assertEqual(gates["ugc_reviewtest"]["reason"], "not_applicable")
+        self.assertTrue(gates["preserve_raw_delivery"])
+        self.assertGreaterEqual(gates["egm_brainstorm"]["angle_count"], 2)
+        self.assertIn("rewrite_raw_delivery", gates["egm_review"]["forbidden"])
 
         clip0 = res["delivered_clips"][0]
         mp4_p = Path(clip0["mp4_path"])

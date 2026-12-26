@@ -21,3 +21,4 @@ Turn long-form recordings uploaded to `~/workspace/` into verified `9:16` (or `1
    - Prefer a hook with 0-3s visual motion (JP/KR zoom/push-in; AI contest shake; never static) and sparse SFX (`bell_chime`/diegetic, not whoosh/glitch/bass_drop). Do not force cut-on-beat.
    - Every clip passes `verify_rendered_video`, generates a 6-tile contact sheet, records a `media_verify` `FactGate` witness, and stages atomically into `~/workspace/your_files/<clip_slug>/`.
    - Distro stays draft-only via `/sosmed`; human approves and posts (A5).
+4. **Light creative gates** (`muse7agency clip --json`): skip `/ugc reviewtest` (`not_applicable`; raw footage is not S00). Light `/egm brainstorm`: 2–3 opening text-hook/title angles. Light `/egm review`: trim dead air in 0–3s and strip AI-slop captions only. Do not over-polish or rewrite the speaker's raw delivery.
