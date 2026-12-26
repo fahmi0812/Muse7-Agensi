@@ -64,6 +64,7 @@ _REWRITE_DELIVERY_RE = re.compile(
     re.IGNORECASE,
 )
 _YAVG_RE = re.compile(r"lavfi\.signalstats\.YAVG=\s*(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
+_PTS_TIME_RE = re.compile(r"pts_time:\s*(-?[0-9]+(?:\.[0-9]+)?)")
 
 LEAD_WINDOW_SEC = 3.0
 MAX_DEAD_AIR_TRIM_SEC = 3.0
@@ -439,6 +440,81 @@ def measure_opening_motion(
         }
     )
     return result
+
+
+def score_window_motion(
+    source_path: Path,
+    start_sec: float = 0.0,
+    duration_sec: float = 2.5,
+    *,
+    coordinator: Optional[WaveCoordinator] = None,
+) -> float:
+    """Mean downscaled tblend YAVG for a candidate window. Higher = more inter-frame motion."""
+    win = max(0.4, min(3.5, float(duration_sec)))
+    result = measure_opening_motion(
+        source_path,
+        float(start_sec),
+        window_sec=win,
+        coordinator=coordinator,
+    )
+    return float(result.get("mean_yavg") or 0.0)
+
+
+def detect_scene_cut_times(
+    source_path: Path,
+    duration_sec: float,
+    *,
+    threshold: float = 0.30,
+    coordinator: Optional[WaveCoordinator] = None,
+    timeout_sec: float = 45.0,
+) -> List[float]:
+    """Return cut timestamps via FFmpeg select='gt(scene,...)' + showinfo."""
+    safe = assert_safe_media_path(Path(source_path))
+    dur = max(0.0, float(duration_sec))
+    thresh = min(0.9, max(0.05, float(threshold)))
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-hide_banner",
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+        "-i",
+        str(safe),
+        "-an",
+        "-sn",
+        "-dn",
+        "-vf",
+        f"select='gt(scene,{thresh:.3f})',showinfo",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        _rc, blob = _run_ffmpeg_text(cmd, coordinator=coordinator, timeout_sec=timeout_sec)
+    except (subprocess.TimeoutExpired, OSError, RuntimeError):
+        return []
+    cuts: List[float] = []
+    seen = set()
+    for match in _PTS_TIME_RE.finditer(blob):
+        t = round(max(0.0, min(dur, float(match.group(1)))), 3)
+        if t <= 0.04 or t >= dur - 0.04:
+            continue
+        key = round(t, 2)
+        if key in seen:
+            continue
+        seen.add(key)
+        cuts.append(t)
+    cuts.sort()
+    return cuts
+
+
+def probe_source_video(source_path: Path) -> Dict[str, Any]:
+    """Probe width, height, duration, and audio of a local video file."""
+    return _probe_source_video(assert_safe_media_path(Path(source_path)))
 
 
 def annotate_clip_packaging(

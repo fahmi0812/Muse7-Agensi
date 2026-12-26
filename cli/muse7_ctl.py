@@ -2585,6 +2585,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
     from studio.remake import (
         build_remake_hub,
         plan_remake,
+        produce_remake,
         remake_status,
         run_gates,
         search_sources,
@@ -2622,6 +2623,32 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 uses_s00_assets=uses_s00,
                 preserve_core=getattr(args, "preserve_core", None),
                 allow_meta_content=bool(getattr(args, "allow_meta_content", False)),
+                allow_static_slideshow=bool(getattr(args, "allow_static_slideshow", False)),
+                production_route=getattr(args, "route", None),
+                data_dir=cfg.data_dir,
+            )
+        elif action == "produce":
+            plan = _load_json_arg(getattr(args, "plan_json", None))
+            if plan is None:
+                st = remake_status(cfg.data_dir)
+                plan = st.get("plan") if isinstance(st.get("plan"), dict) else None
+            videos = [Path(p) for p in (getattr(args, "source_video", None) or []) if p]
+            res = produce_remake(
+                plan,
+                query=str(getattr(args, "query", None) or ""),
+                url=getattr(args, "url", None),
+                source_file=Path(args.source_file) if getattr(args, "source_file", None) else None,
+                source_videos=videos or None,
+                footage_dir=Path(args.footage_dir) if getattr(args, "footage_dir", None) else None,
+                formula_id=getattr(args, "formula", None),
+                market=getattr(args, "market", None),
+                voiceover=Path(args.voiceover) if getattr(args, "voiceover", None) else None,
+                transcript_path=Path(args.transcript) if getattr(args, "transcript", None) else None,
+                hook_text=getattr(args, "hook_text", None),
+                allow_static_slideshow=bool(getattr(args, "allow_static_slideshow", False)),
+                production_route=getattr(args, "route", None),
+                force_720p=bool(getattr(args, "force_720p", False)),
+                dest_dir=Path(args.dest_dir) if getattr(args, "dest_dir", None) else None,
                 data_dir=cfg.data_dir,
             )
         elif action == "gates":
@@ -3042,13 +3069,13 @@ def main() -> None:
 
     remake_parser = subparsers.add_parser(
         "remake",
-        help="Remake Viral (/remake) search, plan, gates, and status",
+        help="Remake Viral (/remake) search, plan, produce, gates, and status",
     )
     remake_parser.add_argument(
         "action",
         nargs="?",
         default="menu",
-        choices=["menu", "search", "plan", "gates", "status"],
+        choices=["menu", "search", "plan", "produce", "gates", "status"],
         help="Remake action (default: menu)",
     )
     remake_parser.add_argument("--query", type=str, default=None, help="Search or plan query")
@@ -3082,6 +3109,34 @@ def main() -> None:
         action="store_true",
         help="Opt in to creator-education / meta V2 (otherwise EGM-META blocks bedah-hook tutorials)",
     )
+    remake_parser.add_argument(
+        "--source-video",
+        action="append",
+        default=None,
+        help="Local moving-video file for remake produce (repeatable)",
+    )
+    remake_parser.add_argument(
+        "--footage-dir",
+        type=str,
+        default=None,
+        help="Directory of local footage (default probe: ~/workspace/footage/)",
+    )
+    remake_parser.add_argument("--voiceover", type=str, default=None, help="Optional voiceover audio to mix")
+    remake_parser.add_argument("--transcript", type=str, default=None, help="Optional transcript for subtitle burn-in")
+    remake_parser.add_argument("--hook-text", type=str, default=None, help="Optional 1-line upper-third hook")
+    remake_parser.add_argument(
+        "--allow-static-slideshow",
+        action="store_true",
+        help="Opt in to static Ken Burns photo slideshow (blocked by default in Mode 3)",
+    )
+    remake_parser.add_argument(
+        "--route",
+        type=str,
+        default=None,
+        help="Production route: real_footage_remix (default), external_full_motion_ai, or static_photo_slideshow",
+    )
+    remake_parser.add_argument("--force-720p", action="store_true", help="Force 720p remix profile")
+    remake_parser.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
     remake_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     clip_parser = subparsers.add_parser(

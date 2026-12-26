@@ -315,9 +315,9 @@ def _creator_track_cards() -> List[Dict[str, str]]:
         }
         if track == "remake_viral":
             card["note"] = (
-                "Mode 3 output is the actual audience V2 (sketch, product demo, story, "
-                "visual short). TrendRadar dissection stays internal. Never a meta "
-                "'bedah hook' / 'why this went viral' tutorial unless the user asks."
+                "Mode 3 default is real-footage remix (yt-dlp / stock / local), not a "
+                "Ken Burns photo slideshow. TrendRadar stays internal. Never a meta "
+                "'bedah hook' tutorial unless the user asks."
             )
             card["example_query"] = "sketsa anak kost"
         cards.append(card)
@@ -342,7 +342,7 @@ def _quick_commands_for_track(track: str) -> List[str]:
         return [
             'muse7agency remake search --query "sketsa anak kost" --json',
             'muse7agency remake plan --query "review kopi susu" --formula F03 --json',
-            "muse7agency remake gates --json",
+            "muse7agency remake produce --source-video <mp4> --json",
         ]
     if track == "clipper_sosmed":
         return [

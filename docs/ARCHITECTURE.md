@@ -10,7 +10,7 @@ Layer 3: cli/muse7_ctl.py, scripts/{muse7agency, muse7update}
    v
 Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
          studio/{presets, hooks, episodes, brief_compiler,
-                 prompt_compiler, linter, edl_clipper,
+                 prompt_compiler, linter, edl_clipper, footage_remix,
                  ffmpeg_renderer, delivery, onboarding, research,
                  growth, shortform, testreview, ugc_qc, remake, video_qa,
                  feedback, analytics, critic, iterate}.py
@@ -78,6 +78,9 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
    - Scores `.srt`/`.vtt`/`.json` transcripts (`QA-10` scrubbed) or `-vn` `silencedetect` speech windows with `IoU <= 0.40` non-overlap suppression.
    - Splits `-vn` audio `loudnorm` into an isolated pre-pass before input-seek (`-ss` before `-i`) video extraction, enforcing `-threads 1 -filter_threads 1 -filter_complex_threads 1`, `format=yuv420p` in the `180x320` blur-pyramid `pillarbox` graph, `-preset superfast`, and `-x264-params "threads=1:lookahead-threads=1:sync-lookahead=0:rc-lookahead=8:ref=1:bframes=2"` to stay well under the `235 MiB` PGID RSS cap at `1080x1920`.
    - Default TrendRadar Stage C packaging: trim 0–3s leading dead air; record opening motion (`tblend` YAVG) and apply `1.00x→1.06x` push-in only on static openings; 1-line upper-third hook + punchy subs when fonts/`drawtext` exist; natural audio (`bell_chime` only if `--sfx bell_chime`; never whoosh/glitch/bass_drop or cut-on-beat). `--no-packaging` restores raw cut + reframe.
+5. **Real-Footage Remix (`studio/footage_remix.py`, `muse7agency remake produce`)**:
+   - Mode 3 default production route. Sources moving video via `yt-dlp` (safe URL, timeout, size cap), optional Pexels/Pixabay B-roll (`PEXELS_API_KEY` / `PIXABAY_API_KEY` unset = `skipped`), or local files/`~/workspace/footage/`.
+   - FFmpeg `select='gt(scene,...)'` with uniform-window fallback, `tblend` YAVG motion scoring (shared with `edl_clipper.measure_opening_motion`), maps 1.5–3.5s moving beats onto the V2 plan, reframes `9:16`, applies Stage C packaging, `verify_rendered_video`, 6-tile contact sheet, and `FactGate` `media_verify`. Static Ken Burns slideshow is blocked unless `--allow-static-slideshow`. Never Grok video.
 
 ---
 
