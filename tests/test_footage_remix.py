@@ -35,7 +35,7 @@ from studio.footage_remix import (
 )
 from studio.remake import evaluate_egm_review, produce_remake
 from studio.trend import parse_formulas_bytes, sync_formulas
-from studio.video_qa import evaluate_video_qa
+from studio.video_qa import detect_letterbox, evaluate_video_qa
 from tools.media_qa import verify_rendered_video
 
 FIXTURE = REPO_ROOT / "tests" / "fixtures" / "formulas.json"
@@ -348,6 +348,8 @@ class TestRemakeProduceE2E(unittest.TestCase):
         opening = res["opening_motion"]
         self.assertFalse(opening.get("is_static"), opening)
         self.assertGreater(float(opening.get("mean_yavg") or 0.0), 0.40)
+        letter = detect_letterbox(mp4)
+        self.assertFalse(letter.get("detected"), letter)
 
         fg = FactGate(self.cfg.db_path)
         status, msg = fg.verify_witness(res["evidence_id"])
@@ -429,7 +431,7 @@ class TestVisualAnchorsAndCaptions(unittest.TestCase):
         clips = [
             {"path": "/tmp/cat_opening_a_door.mp4", "title": "cat opening a door"},
             {"path": "/tmp/cat_sleeping.mp4", "title": "cat sleeping"},
-            {"path": "/tmp/wikimedia_kittens_walking.mp4", "title": "kittens slowly walking"},
+            {"path": "/tmp/kittens_walking.mp4", "title": "kittens slowly walking"},
         ]
         blocked = evaluate_visual_relevance(plan, clips)
         self.assertFalse(blocked["passed"])
@@ -705,6 +707,7 @@ class TestEgmVisualMismatch(unittest.TestCase):
                 data_dir=cfg.data_dir,
                 persist=False,
                 preserve_core=["empty bowl", "running kittens"],
+                allow_unverified_source=True,
             )
             plan["original_v2"]["visual_anchors"] = ["empty_bowl", "running_kittens"]
             plan["footage_candidates"] = [

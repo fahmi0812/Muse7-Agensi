@@ -19,6 +19,19 @@ from studio.trend import (
     select_formula,
     stage_c_audio_vfx,
 )
+from studio.contracts import REMAKE_FIDELITIES
+from studio.source_dissect import (
+    RemakeClosedError,
+    ROUTE_MISMATCH_CODE,
+    SOURCE_UNVERIFIED_CODE,
+    dissect_source_video,
+    is_stylized_meme_spec,
+    load_source_visual_spec,
+    spec_is_verified,
+    unverified_source_error,
+    unverified_source_spec,
+    visual_anchors_from_spec,
+)
 from studio.video_qa import evaluate_video_qa
 from tools.media_qa import assert_safe_media_path
 from tools.unslop import scan_unslop
@@ -64,9 +77,13 @@ EGM_REVIEW_SCOPE = (
 )
 ROUTE_REAL_FOOTAGE = "real_footage_remix"
 ROUTE_EXTERNAL_AI = "external_full_motion_ai"
+ROUTE_STYLIZED_COMPOSITE = "stylized_composite_1to1"
 ROUTE_STATIC_SLIDESHOW = "static_photo_slideshow"
 DEFAULT_PRODUCTION_ROUTE = ROUTE_REAL_FOOTAGE
 SECONDARY_PRODUCTION_ROUTE = ROUTE_EXTERNAL_AI
+FIDELITY_CONCEPT_1TO1 = "concept_1to1"
+FIDELITY_LOOSE_FORMULA = "loose_formula"
+DEFAULT_REMAKE_FIDELITY = FIDELITY_CONCEPT_1TO1
 FORBIDDEN_VIDEO_ENGINES = frozenset({"grok_video", "generatevideo", "media.generate_video", "grok"})
 _STATIC_ROUTE_IDS = frozenset(
     {ROUTE_STATIC_SLIDESHOW, "ken_burns", "gambar_bergerak", "photo_slideshow", "static_slideshow"}
@@ -437,7 +454,19 @@ def _strip_formula_leaks(text: str, formula: Optional[Dict[str, Any]] = None) ->
     return " ".join(out.split()).strip(" :-")
 
 
-def _audience_topic(source: Optional[Dict[str, Any]] = None, formula: Optional[Dict[str, Any]] = None) -> str:
+def _audience_topic(
+    source: Optional[Dict[str, Any]] = None,
+    formula: Optional[Dict[str, Any]] = None,
+    *,
+    source_visual_spec: Optional[Dict[str, Any]] = None,
+    remake_fidelity: Optional[str] = None,
+) -> str:
+    spec = load_source_visual_spec(source_visual_spec) or {}
+    fidelity = resolve_remake_fidelity(remake_fidelity, source=source)
+    if fidelity == FIDELITY_CONCEPT_1TO1 and spec.get("preserve_core_visual"):
+        cleaned = _strip_formula_leaks(spec.get("preserve_core_visual"), formula)
+        if cleaned:
+            return cleaned[:120]
     src = source if isinstance(source, dict) else {}
     for raw in (src.get("query"), src.get("title"), src.get("excerpt")):
         cleaned = _strip_formula_leaks(raw, formula)
@@ -493,17 +522,119 @@ def _resolve_allow_meta(plan: Dict[str, Any], allow_meta_content: Optional[bool]
     return bool(plan.get("allow_meta_content"))
 
 
+def resolve_remake_fidelity(
+    requested: Optional[str] = None,
+    *,
+    plan: Optional[Dict[str, Any]] = None,
+    source: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Default concept_1to1 when the user points at a specific viral reference video."""
+    raw = str(requested or "").strip()
+    if not raw and isinstance(plan, dict):
+        raw = str(plan.get("remake_fidelity") or "").strip()
+    key = raw.lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "1to1": FIDELITY_CONCEPT_1TO1,
+        "1_1": FIDELITY_CONCEPT_1TO1,
+        "concept": FIDELITY_CONCEPT_1TO1,
+        "visual_1to1": FIDELITY_CONCEPT_1TO1,
+        "loose": FIDELITY_LOOSE_FORMULA,
+        "formula": FIDELITY_LOOSE_FORMULA,
+        "remix": FIDELITY_LOOSE_FORMULA,
+    }
+    key = aliases.get(key, key)
+    if key in REMAKE_FIDELITIES:
+        return key
+    src = source if isinstance(source, dict) else (plan.get("source") if isinstance(plan, dict) else {}) or {}
+    if src.get("url") or src.get("path") or src.get("kind") in {"manual_url", "manual_file"}:
+        return FIDELITY_CONCEPT_1TO1
+    return DEFAULT_REMAKE_FIDELITY
+
+
+def recommend_production_route(
+    source_visual_spec: Optional[Dict[str, Any]] = None,
+    remake_fidelity: Optional[str] = None,
+    *,
+    force_stock_remix: bool = False,
+) -> Dict[str, Any]:
+    """Pick Seedance/stylized 1:1 vs real-footage remix from a watched source spec. Never Grok video."""
+    fidelity = resolve_remake_fidelity(remake_fidelity)
+    spec = load_source_visual_spec(source_visual_spec) or {}
+    style = str(spec.get("visual_style") or "")
+    stylized = is_stylized_meme_spec(spec)
+    forbidden = ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW]
+    if stylized and fidelity == FIDELITY_CONCEPT_1TO1:
+        if force_stock_remix:
+            return {
+                "route": ROUTE_REAL_FOOTAGE,
+                "secondary": ROUTE_EXTERNAL_AI,
+                "alt_route": ROUTE_STYLIZED_COMPOSITE,
+                "block_stock": False,
+                "force_stock_remix": True,
+                "forbidden": forbidden,
+                "engine": None,
+                "note": "User forced stock remix on a stylized 1:1 concept.",
+            }
+        return {
+            "route": ROUTE_EXTERNAL_AI,
+            "secondary": ROUTE_STYLIZED_COMPOSITE,
+            "alt_route": ROUTE_STYLIZED_COMPOSITE,
+            "block_stock": True,
+            "force_stock_remix": False,
+            "forbidden": forbidden + [ROUTE_REAL_FOOTAGE],
+            "engine": "seedance_2_6",
+            "code": ROUTE_MISMATCH_CODE,
+            "note": (
+                "Stylized/meme/fisheye 1:1 remake must not mash stock B-roll. "
+                "Use Seedance 2.6 or stylized_composite_1to1. Pass --force-stock-remix to override."
+            ),
+        }
+    if style in ("real_world_multi_clip", "real_world_single_shot", "talking_head") or not stylized:
+        return {
+            "route": ROUTE_REAL_FOOTAGE,
+            "secondary": ROUTE_EXTERNAL_AI,
+            "alt_route": None,
+            "block_stock": False,
+            "force_stock_remix": False,
+            "forbidden": forbidden,
+            "engine": None,
+            "note": "Real-world footage remix (native 9:16 crop).",
+        }
+    return {
+        "route": ROUTE_EXTERNAL_AI,
+        "secondary": ROUTE_STYLIZED_COMPOSITE,
+        "alt_route": ROUTE_STYLIZED_COMPOSITE,
+        "block_stock": True,
+        "forbidden": forbidden + [ROUTE_REAL_FOOTAGE],
+        "engine": "seedance_2_6",
+        "code": ROUTE_MISMATCH_CODE,
+        "note": "Stylized concept routed to external full-motion AI.",
+    }
+
+
 def resolve_production_route(
     requested: Optional[str] = None,
     *,
     allow_static_slideshow: bool = False,
     plan: Optional[Dict[str, Any]] = None,
+    source_visual_spec: Optional[Dict[str, Any]] = None,
+    remake_fidelity: Optional[str] = None,
+    force_stock_remix: bool = False,
 ) -> Dict[str, Any]:
     """Default Mode 3 to real-footage remix. Ken Burns slideshow is opt-in only. Never Grok video."""
     raw = str(requested or "").strip()
     if not raw and isinstance(plan, dict):
         raw = str(plan.get("production_route") or "").strip()
     key = raw.lower().replace("-", "_").replace(" ", "_")
+    spec = source_visual_spec
+    if spec is None and isinstance(plan, dict):
+        spec = plan.get("source_visual_spec") if isinstance(plan.get("source_visual_spec"), dict) else None
+    fidelity = resolve_remake_fidelity(remake_fidelity, plan=plan)
+    rec = recommend_production_route(
+        spec if isinstance(spec, dict) else None,
+        fidelity,
+        force_stock_remix=force_stock_remix or bool(isinstance(plan, dict) and plan.get("force_stock_remix")),
+    )
     if key in FORBIDDEN_VIDEO_ENGINES or key in {"grok_video", "generate_video"}:
         raise ValueError("Grok video (GenerateVideo) is forbidden for Mode 3. Use real_footage_remix.")
     if key in _STATIC_ROUTE_IDS or (raw and _KEN_BURNS_RE.search(raw)):
@@ -517,20 +648,55 @@ def resolve_production_route(
             "secondary": SECONDARY_PRODUCTION_ROUTE,
             "allow_static_slideshow": True,
             "forbidden": ["grok_video", "GenerateVideo"],
+            "recommended": rec,
         }
-    if key in ("external_full_motion_ai", "seedance", "seedance_2_6", "seedance26"):
+    if key in (
+        "external_full_motion_ai",
+        "seedance",
+        "seedance_2_6",
+        "seedance26",
+        ROUTE_STYLIZED_COMPOSITE,
+        "stylized_composite",
+    ):
+        route = ROUTE_STYLIZED_COMPOSITE if "stylized" in key else ROUTE_EXTERNAL_AI
         return {
-            "route": ROUTE_EXTERNAL_AI,
+            "route": route,
             "engine": "seedance_2_6",
-            "secondary": SECONDARY_PRODUCTION_ROUTE,
+            "secondary": ROUTE_STYLIZED_COMPOSITE,
             "allow_static_slideshow": False,
             "forbidden": ["grok_video", "GenerateVideo"],
+            "recommended": rec,
+        }
+    if key in (ROUTE_REAL_FOOTAGE, "real_footage", "stock_remix", "broll_remix"):
+        if rec.get("block_stock") and not force_stock_remix:
+            raise RemakeClosedError(
+                ROUTE_MISMATCH_CODE,
+                rec.get("note")
+                or "Stock B-roll mashup is blocked for stylized 1:1 remakes. Pass --force-stock-remix.",
+            )
+        return {
+            "route": ROUTE_REAL_FOOTAGE,
+            "secondary": SECONDARY_PRODUCTION_ROUTE,
+            "allow_static_slideshow": bool(allow_static_slideshow),
+            "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW],
+            "recommended": rec,
+        }
+    if rec.get("block_stock") and not force_stock_remix:
+        return {
+            "route": rec["route"],
+            "engine": rec.get("engine"),
+            "secondary": rec.get("secondary") or ROUTE_STYLIZED_COMPOSITE,
+            "allow_static_slideshow": False,
+            "forbidden": list(rec.get("forbidden") or ["grok_video", "GenerateVideo"]),
+            "recommended": rec,
         }
     return {
-        "route": DEFAULT_PRODUCTION_ROUTE,
-        "secondary": SECONDARY_PRODUCTION_ROUTE,
+        "route": rec.get("route") or DEFAULT_PRODUCTION_ROUTE,
+        "secondary": rec.get("secondary") or SECONDARY_PRODUCTION_ROUTE,
         "allow_static_slideshow": bool(allow_static_slideshow),
         "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW],
+        "engine": rec.get("engine"),
+        "recommended": rec,
     }
 
 
@@ -579,10 +745,15 @@ def lock_preserve_core(
     original_v2: Optional[Dict[str, Any]] = None,
     *,
     preserve_core: Any = None,
+    source_visual_spec: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Lock 1-2 sacred source elements (Jiwa Viral) as do-not-cut before critique."""
     texts: List[str] = []
     seen = set()
+    spec = load_source_visual_spec(source_visual_spec) or {}
+    if spec_is_verified(spec) and spec.get("preserve_core_visual") and preserve_core is None:
+        texts.append(_scrub_text(spec.get("preserve_core_visual"), "preserve_core")[:180])
+        seen.add(texts[0].lower())
     for item in _split_preserve_texts(preserve_core):
         cleaned = _scrub_text(item, "preserve_core")
         key = cleaned.lower()
@@ -667,12 +838,49 @@ def _uses_s00_assets(plan: Dict[str, Any]) -> bool:
     )
 
 
+def _plan_dest_dir(data_dir: Optional[Path], src: Dict[str, Any]) -> Path:
+    root = Path(data_dir) if data_dir is not None else Path.cwd() / ".muse7"
+    slug = re.sub(r"[^a-z0-9]+", "-", str(src.get("title") or src.get("query") or "source").lower()).strip("-")[:24]
+    slug = slug or "source"
+    dest = root / "remake" / slug / "dissect"
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def attach_source_visual_spec(
+    plan: Dict[str, Any],
+    spec: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    out = dict(plan)
+    loaded = load_source_visual_spec(spec)
+    if loaded is None:
+        loaded = unverified_source_spec()
+    out["source_visual_spec"] = loaded
+    out["source_visual_verified"] = bool(loaded.get("source_visual_verified"))
+    return out
+
+
+def require_source_visual_verified(
+    plan: Optional[Dict[str, Any]],
+    *,
+    allow_unverified_source: bool = False,
+) -> Dict[str, Any]:
+    plan_d = plan if isinstance(plan, dict) else {}
+    spec = load_source_visual_spec(plan_d.get("source_visual_spec")) or {}
+    if spec_is_verified(spec):
+        return spec
+    if allow_unverified_source or bool(plan_d.get("allow_unverified_source")):
+        return spec if spec else unverified_source_spec(reason="allow_unverified_source")
+    raise unverified_source_error()
+
+
 def plan_remake(
     source: Optional[Dict[str, Any]] = None,
     *,
     query: str = "",
     url: Optional[str] = None,
     source_file: Optional[Path] = None,
+    source_video: Optional[Path] = None,
     formula_id: Optional[str] = None,
     market: Optional[str] = None,
     character_preset: Optional[str] = None,
@@ -683,19 +891,47 @@ def plan_remake(
     allow_meta_content: bool = False,
     allow_static_slideshow: bool = False,
     production_route: Optional[str] = None,
+    remake_fidelity: Optional[str] = None,
+    source_visual_spec: Optional[Any] = None,
+    allow_unverified_source: bool = False,
+    force_stock_remix: bool = False,
     data_dir: Optional[Path] = None,
     persist: bool = True,
+    ytdlp_runner: Any = None,
+    ytdlp_which: Any = None,
 ) -> Dict[str, Any]:
     """Build an original V2 plan: lock preserve_core, then borrow skeleton, never copy the source."""
     src = dict(source or {})
     if url:
         src.update(_manual_url_source(url))
-    if source_file is not None:
-        src.update(_manual_file_source(Path(source_file)))
+    local_media = source_file if source_file is not None else source_video
+    if local_media is not None:
+        src.update(_manual_file_source(Path(local_media)))
     if query and not src.get("query"):
         src["query"] = _scrub_text(query, "query")
     if not src.get("kind"):
         src["kind"] = "query" if src.get("query") else "unspecified"
+
+    spec = load_source_visual_spec(source_visual_spec) or load_source_visual_spec(src.get("source_visual_spec"))
+    dissect_target = src.get("path") or (str(local_media) if local_media is not None else None) or src.get("url") or url
+    if spec is None and dissect_target:
+        dest = _plan_dest_dir(data_dir, src)
+        spec = dissect_source_video(
+            str(dissect_target),
+            dest,
+            ytdlp_runner=ytdlp_runner,
+            ytdlp_which=ytdlp_which,
+            persist=persist,
+        )
+    if spec is None:
+        if not allow_unverified_source:
+            raise unverified_source_error()
+        spec = unverified_source_spec(reason="allow_unverified_source")
+    elif not spec_is_verified(spec) and not allow_unverified_source:
+        raise unverified_source_error()
+
+    fidelity = resolve_remake_fidelity(remake_fidelity, source=src)
+    rec = recommend_production_route(spec, fidelity, force_stock_remix=force_stock_remix)
 
     formula = match_formula(
         src,
@@ -718,7 +954,14 @@ def plan_remake(
     markets = {str(item).strip().upper() for item in (formula.get("markets") or []) if str(item).strip()}
     sfx_palette = ["bell_chime"] if markets & {"JP", "KR"} else ["diegetic", "bell_chime"]
     hook_theory = str(formula.get("hook_0_3s") or "Open with a concrete stake in the first 3s.")
-    topic = _audience_topic(src, formula)
+    topic = _audience_topic(src, formula, source_visual_spec=spec, remake_fidelity=fidelity)
+    if fidelity == FIDELITY_CONCEPT_1TO1:
+        copy_policy = (
+            "1:1 concept & visual remake: preserve lens, framing, mood, overlay gag, and audio vibe; "
+            "change only the specific subject/character/animal/language/execution. Never invent an unrelated plot."
+        )
+    else:
+        copy_policy = "borrow structural skeleton only; never copy shots, script, audio, or likeness"
     borrow = {
         "audience_visible": False,
         "formula_id": str(formula.get("id") or ""),
@@ -727,8 +970,9 @@ def plan_remake(
         "hook_0_3s": hook_theory,
         "pacing": list(formula.get("structure") or []),
         "visual_beat": str(stage_c.get("opening_directive") or STAGE_C_CLIP_NOTES["opening_0_3s"]),
-        "copy_policy": "borrow structural skeleton only; never copy shots, script, audio, or likeness",
+        "copy_policy": copy_policy,
         "notes": "TrendRadar dissection is internal behind-the-scenes; never shown to the audience",
+        "remake_fidelity": fidelity,
     }
     original_v2 = {
         "title": _v2_title(src, formula),
@@ -749,11 +993,17 @@ def plan_remake(
         formula,
         original_v2,
         preserve_core=preserve_core if preserve_core is not None else src.get("preserve_core"),
+        source_visual_spec=spec,
     )
     route_info = resolve_production_route(
         production_route,
         allow_static_slideshow=allow_static_slideshow,
+        source_visual_spec=spec,
+        remake_fidelity=fidelity,
+        force_stock_remix=force_stock_remix,
     )
+    verified = spec_is_verified(spec)
+    qa_stamp = "PASS" if verified else "BLOCKED"
     plan = {
         "ok": True,
         "created_at": now_iso(),
@@ -762,6 +1012,13 @@ def plan_remake(
         "formula_name": str(formula.get("name") or ""),
         "hook_id": overrides.get("hook_id"),
         "preserve_core": locked,
+        "source_visual_spec": spec,
+        "source_visual_verified": verified,
+        "remake_fidelity": fidelity,
+        "allow_unverified_source": bool(allow_unverified_source),
+        "force_stock_remix": bool(force_stock_remix),
+        "qa_stamp": qa_stamp,
+        "recommended_route": rec,
         "stage_c": {
             **stage_c,
             "sfx_rule": STAGE_C_CLIP_NOTES["sfx"],
@@ -784,12 +1041,15 @@ def plan_remake(
         "gate_sequence": list(GATE_SEQUENCE),
         "gates_required": list(GATE_SEQUENCE),
         "preserve_core_user_supplied": preserve_core is not None or bool(src.get("preserve_core")),
+        "spec_visual_anchors": visual_anchors_from_spec(spec),
     }
     from studio.footage_remix import attach_plan_visual_beats
 
     plan = attach_plan_visual_beats(
         plan,
         user_preserve=bool(plan.get("preserve_core_user_supplied")),
+        source_visual_spec=spec,
+        remake_fidelity=fidelity,
     )
     if persist and data_dir is not None:
         _write_remake_state(Path(data_dir), {"plan": plan, "updated_at": now_iso()})
@@ -962,6 +1222,24 @@ def evaluate_egm_review(
             }
         )
 
+    spec = load_source_visual_spec(plan.get("source_visual_spec")) or {}
+    fidelity = resolve_remake_fidelity(plan.get("remake_fidelity"), plan=plan)
+    rec = recommend_production_route(
+        spec,
+        fidelity,
+        force_stock_remix=bool(plan.get("force_stock_remix")),
+    )
+    if rec.get("block_stock") and route == ROUTE_REAL_FOOTAGE and not plan.get("force_stock_remix"):
+        blockers.append(
+            {
+                "id": ROUTE_MISMATCH_CODE,
+                "message": str(
+                    rec.get("note")
+                    or "Stock B-roll mashup is blocked for stylized 1:1 remakes. Pass --force-stock-remix."
+                ),
+            }
+        )
+
     footage_candidates = plan.get("footage_candidates")
     if not isinstance(footage_candidates, list):
         produce = plan.get("produce") if isinstance(plan.get("produce"), dict) else {}
@@ -975,12 +1253,13 @@ def evaluate_egm_review(
             footage_candidates,
             clip_map=plan.get("clip_map") if isinstance(plan.get("clip_map"), dict) else None,
             allow_unmatched_broll=False,
+            allow_wikimedia_broll=bool(plan.get("allow_wikimedia_broll")),
             stock_status=plan.get("stock_status") if isinstance(plan.get("stock_status"), dict) else None,
         )
         if not vis.get("passed"):
             blockers.append(
                 {
-                    "id": "REMAKE-VISUAL-MISMATCH",
+                    "id": str(vis.get("code") or "REMAKE-VISUAL-MISMATCH"),
                     "message": str(vis.get("error") or "Candidate footage does not cover required visual_anchors"),
                 }
             )
@@ -1116,26 +1395,66 @@ def run_gates(
     data_dir: Optional[Path] = None,
     persist: bool = True,
     allow_meta_content: Optional[bool] = None,
+    allow_unverified_source: bool = False,
+    allow_letterbox: bool = False,
+    silent_ok: bool = False,
 ) -> Dict[str, Any]:
     """Fail-closed sequence: brainstorm -> execution review -> conditional S00 -> video_qa."""
     critic = critic_report
     if critic is None and isinstance(episode, dict):
         critic = evaluate_critic(episode, strict=True, data_dir=data_dir)
+    spec = load_source_visual_spec(plan.get("source_visual_spec")) or {}
+    verified = spec_is_verified(spec)
+    source_gate = {
+        "passed": verified,
+        "status": "PASS" if verified else "FAIL",
+        "error_code": None if verified else SOURCE_UNVERIFIED_CODE,
+        "source_visual_verified": verified,
+        "qa_stamp": "PASS" if verified else "BLOCKED",
+        "message": None if verified else str(unverified_source_error()),
+    }
     brainstorm = evaluate_egm_brainstorm(plan)
     egm = evaluate_egm_review(plan, critic, allow_meta_content=allow_meta_content)
+    if not verified:
+        egm_blockers = list(egm.get("blockers") or [])
+        egm_blockers.append(
+            {
+                "id": SOURCE_UNVERIFIED_CODE,
+                "message": str(unverified_source_error()),
+            }
+        )
+        egm = dict(egm)
+        egm["blockers"] = egm_blockers
+        egm["blocker_count"] = len(egm_blockers)
+        egm["passed"] = False
     ugc = evaluate_ugc_reviewtest(
         plan,
         character_profile=character_profile,
         reviewtest_report=reviewtest_report,
     )
-    vqa = evaluate_video_qa(mp4_path=mp4_path, report=video_qa_report)
+    vqa = evaluate_video_qa(
+        mp4_path=mp4_path,
+        report=video_qa_report,
+        allow_letterbox=allow_letterbox,
+        silent_ok=silent_ok,
+    )
     ugc_ok = bool(ugc.get("passed")) or (
         ugc.get("status") == "skipped" and ugc.get("reason") == "not_applicable"
     )
-    passed = bool(brainstorm.get("passed") and egm.get("passed") and ugc_ok and vqa.get("ok"))
+    passed = bool(
+        verified and brainstorm.get("passed") and egm.get("passed") and ugc_ok and vqa.get("ok")
+    )
+    stamp = "PASS" if passed else ("WARN" if (allow_unverified_source and not verified) else "FAIL")
+    if not verified:
+        stamp = "BLOCKED"
     payload = {
         "ok": passed,
         "status": "PASS" if passed else "FAIL",
+        "error_code": None if passed else (SOURCE_UNVERIFIED_CODE if not verified else None),
+        "gates_stamp": stamp,
+        "qa_stamp": stamp,
+        "source_visual_verified": verified,
+        "source_visual_gate": source_gate,
         "gate_sequence": list(GATE_SEQUENCE),
         "preserve_core": plan.get("preserve_core"),
         "egm_brainstorm": brainstorm,
@@ -1196,6 +1515,33 @@ def remake_status(data_dir: Path) -> Dict[str, Any]:
     }
 
 
+def _stylized_composite_pack(plan: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "ok": False,
+        "status": "needs_external_engine",
+        "production_route": str(plan.get("production_route") or ROUTE_STYLIZED_COMPOSITE),
+        "engine": "seedance_2_6",
+        "forbidden": ["grok_video", "GenerateVideo", ROUTE_REAL_FOOTAGE],
+        "source_visual_spec": spec,
+        "prompt_pack": {
+            "lens": spec.get("camera_lens"),
+            "background": spec.get("background_type"),
+            "overlay_props": list(spec.get("overlay_props") or []),
+            "audio_vibe": spec.get("audio_vibe"),
+            "mood": spec.get("mood"),
+            "preserve_core_visual": spec.get("preserve_core_visual"),
+            "visual_style": spec.get("visual_style"),
+            "ffmpeg_blueprint": (
+                "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920 "
+                "+ overlay 2D props + cute-audio bed. Never letterbox 16:9 into 9:16."
+            ),
+            "seedance_prompt": spec.get("preserve_core_visual") or "",
+        },
+        "note": "Video AI stays OFF unless the user turns it on. Never Grok video.",
+        "a5": "Draft saja. Posting hanya setelah persetujuan eksplisit (A5).",
+    }
+
+
 def produce_remake(
     plan: Optional[Dict[str, Any]] = None,
     *,
@@ -1211,6 +1557,7 @@ def produce_remake(
     hook_text: Optional[str] = None,
     allow_static_slideshow: bool = False,
     production_route: Optional[str] = None,
+    remake_fidelity: Optional[str] = None,
     force_720p: bool = False,
     dest_dir: Optional[Path] = None,
     data_dir: Optional[Path] = None,
@@ -1224,30 +1571,94 @@ def produce_remake(
     silent_ok: bool = False,
     bgm: Optional[Path] = None,
     clip_map: Optional[Dict[str, Any]] = None,
+    allow_unverified_source: bool = False,
+    force_stock_remix: bool = False,
+    allow_wikimedia_broll: bool = False,
+    allow_letterbox: bool = False,
+    source_visual_spec: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Produce Mode 3 V2 via real-footage remix. Static slideshow is opt-in only."""
     from studio.footage_remix import produce_real_footage_remix
 
+    if data_dir is None and cfg is not None and getattr(cfg, "data_dir", None) is not None:
+        data_dir = Path(cfg.data_dir)
     resolved_plan = dict(plan or {})
+    locals_list: List[Path] = list(source_videos or [])
+    if source_file is not None:
+        locals_list.append(Path(source_file))
+    first_local = locals_list[0] if locals_list else source_file
     if not resolved_plan:
         resolved_plan = plan_remake(
             query=query,
             url=url,
-            source_file=source_file,
+            source_file=first_local,
             formula_id=formula_id,
             market=market,
             allow_static_slideshow=allow_static_slideshow,
             production_route=production_route,
+            remake_fidelity=remake_fidelity,
+            source_visual_spec=source_visual_spec,
+            allow_unverified_source=allow_unverified_source,
+            force_stock_remix=force_stock_remix,
             data_dir=data_dir,
             persist=persist,
+            ytdlp_runner=ytdlp_runner,
+            ytdlp_which=ytdlp_which,
         )
+    else:
+        spec = load_source_visual_spec(source_visual_spec) or load_source_visual_spec(
+            resolved_plan.get("source_visual_spec")
+        )
+        if spec is None:
+            target = None
+            if first_local is not None:
+                target = str(first_local)
+            elif url:
+                target = url
+            elif isinstance(resolved_plan.get("source"), dict):
+                target = resolved_plan["source"].get("path") or resolved_plan["source"].get("url")
+            if target:
+                dest = _plan_dest_dir(data_dir, resolved_plan.get("source") or {"query": query})
+                spec = dissect_source_video(
+                    target,
+                    dest,
+                    ytdlp_runner=ytdlp_runner,
+                    ytdlp_which=ytdlp_which,
+                    persist=persist,
+                )
+        if spec is None:
+            if not allow_unverified_source:
+                raise unverified_source_error()
+            spec = unverified_source_spec(reason="allow_unverified_source")
+        resolved_plan = attach_source_visual_spec(resolved_plan, spec)
+        if remake_fidelity:
+            resolved_plan["remake_fidelity"] = resolve_remake_fidelity(remake_fidelity, plan=resolved_plan)
+        resolved_plan["allow_unverified_source"] = bool(allow_unverified_source)
+        resolved_plan["force_stock_remix"] = bool(force_stock_remix)
+    spec = load_source_visual_spec(resolved_plan.get("source_visual_spec")) or {}
+    if not spec_is_verified(spec) and not allow_unverified_source:
+        raise unverified_source_error()
+    fidelity = resolve_remake_fidelity(remake_fidelity, plan=resolved_plan)
+    resolved_plan["remake_fidelity"] = fidelity
     route_info = resolve_production_route(
         production_route,
         allow_static_slideshow=allow_static_slideshow,
         plan=resolved_plan,
+        source_visual_spec=spec,
+        remake_fidelity=fidelity,
+        force_stock_remix=force_stock_remix,
     )
     resolved_plan["production_route"] = route_info["route"]
     resolved_plan["allow_static_slideshow"] = bool(route_info.get("allow_static_slideshow"))
+    rec = route_info.get("recommended") if isinstance(route_info.get("recommended"), dict) else recommend_production_route(
+        spec, fidelity, force_stock_remix=force_stock_remix
+    )
+    if rec.get("block_stock") and route_info["route"] == ROUTE_REAL_FOOTAGE and not force_stock_remix:
+        raise RemakeClosedError(
+            ROUTE_MISMATCH_CODE,
+            rec.get("note")
+            or "Stock B-roll mashup is blocked for stylized 1:1 remakes. Pass --force-stock-remix.",
+        )
     if route_info["route"] == ROUTE_STATIC_SLIDESHOW:
         payload = {
             "ok": False,
@@ -1262,21 +1673,13 @@ def produce_remake(
         if persist and data_dir is not None:
             _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
         return payload
-    if route_info["route"] == ROUTE_EXTERNAL_AI:
-        payload = {
-            "ok": False,
-            "status": "needs_external_engine",
-            "production_route": ROUTE_EXTERNAL_AI,
-            "engine": "seedance_2_6",
-            "forbidden": ["grok_video", "GenerateVideo"],
-            "note": "Video AI stays OFF unless the user turns it on. Never Grok video.",
-        }
+    if route_info["route"] in (ROUTE_EXTERNAL_AI, ROUTE_STYLIZED_COMPOSITE):
+        payload = _stylized_composite_pack(resolved_plan, spec)
+        payload["production_route"] = route_info["route"]
+        payload["engine"] = route_info.get("engine") or "seedance_2_6"
         if persist and data_dir is not None:
             _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
         return payload
-    locals_list: List[Path] = list(source_videos or [])
-    if source_file is not None:
-        locals_list.append(Path(source_file))
     kwargs: Dict[str, Any] = {
         "plan": resolved_plan,
         "url": url or (resolved_plan.get("source") or {}).get("url"),
@@ -1294,6 +1697,8 @@ def produce_remake(
         "silent_ok": silent_ok,
         "bgm": bgm,
         "clip_map": clip_map,
+        "allow_wikimedia_broll": allow_wikimedia_broll,
+        "allow_letterbox": allow_letterbox,
     }
     if ytdlp_runner is not None:
         kwargs["ytdlp_runner"] = ytdlp_runner
@@ -1316,6 +1721,7 @@ def build_remake_hub() -> Dict[str, Any]:
         "action": "menu",
         "commands": [
             "muse7agency remake search --query \"sketsa anak kost\" --json",
+            "muse7agency remake dissect --source-video <mp4|url> --json",
             "muse7agency remake plan --query \"review kopi susu\" --formula F03 --preserve-core \"timing komedi\" --json",
             "muse7agency remake produce --source-video <mp4> --json",
             "muse7agency remake gates --json",
@@ -1323,6 +1729,7 @@ def build_remake_hub() -> Dict[str, Any]:
         ],
         "production_route": DEFAULT_PRODUCTION_ROUTE,
         "secondary_route": SECONDARY_PRODUCTION_ROUTE,
+        "remake_fidelity": DEFAULT_REMAKE_FIDELITY,
         "forbidden_routes": ["static_photo_slideshow", "grok_video", "GenerateVideo"],
         "skip_character_visual": True,
         "skip_s00": True,
@@ -1332,6 +1739,7 @@ def build_remake_hub() -> Dict[str, Any]:
             "note": "lock 1-2 sacred source elements before brainstorm or critique",
         },
         "gate_sequence": [
+            "remake dissect (source_visual_verified, fail-closed)",
             "dissect_lock_preserve_core",
             "/egm brainstorm (diverge, 3 audience-facing V2 angles, zero critique)",
             "/egm review (execution-only; never cut preserve_core; EGM-META blocks tutorial V2)",

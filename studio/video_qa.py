@@ -16,6 +16,9 @@ _EBUR_I_SUMMARY_RE = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?[0-9]+(?:\
 _EBUR_I_LINE_RE = re.compile(r"\bI:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*LUFS")
 SILENCE_FAIL_SEC = 1.5
 LOUDNESS_JUMP_LUFS = 12.0
+LETTERBOX_CODE = "QA-LETTERBOX-DETECTED"
+_YAVG_RE = re.compile(r"lavfi\.signalstats\.YAVG=\s*(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
+_YVARD_RE = re.compile(r"lavfi\.signalstats\.YVARD=\s*(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
 
 
 def _normalize_report(raw: Any) -> Dict[str, Any]:
@@ -240,6 +243,90 @@ def detect_loudness_jumps(
     return jumps
 
 
+def _mean_signal(blob: str, pattern: re.Pattern[str]) -> Optional[float]:
+    vals = [float(x) for x in pattern.findall(blob or "")]
+    if not vals:
+        return None
+    return sum(vals) / float(len(vals))
+
+
+def _region_stats(mp4_path: Path, crop: str, extra_vf: str = "") -> Dict[str, Optional[float]]:
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return {"yavg": None, "yvard": None}
+    vf = f"{crop},{extra_vf}signalstats,metadata=print" if extra_vf else f"{crop},signalstats,metadata=print"
+    cmd = [
+        ffmpeg_bin,
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-hide_banner",
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+        "-i",
+        str(mp4_path),
+        "-an",
+        "-sn",
+        "-dn",
+        "-vf",
+        vf,
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40)
+        blob = (res.stderr or "") + "\n" + (res.stdout or "")
+    except (OSError, subprocess.TimeoutExpired):
+        return {"yavg": None, "yvard": None}
+    return {"yavg": _mean_signal(blob, _YAVG_RE), "yvard": _mean_signal(blob, _YVARD_RE)}
+
+
+def detect_letterbox(
+    mp4_path: Path,
+    *,
+    strip_frac: float = 0.12,
+) -> Dict[str, Any]:
+    """Detect static black bars or blurred/low-edge letterbox padding on a 9:16 frame."""
+    safe = assert_safe_media_path(Path(mp4_path))
+    top = _region_stats(safe, f"crop=iw:ih*{strip_frac:.3f}:0:0")
+    bot = _region_stats(safe, f"crop=iw:ih*{strip_frac:.3f}:0:ih*{1.0 - strip_frac:.3f}")
+    center = _region_stats(safe, "crop=iw:ih*0.50:0:ih*0.25")
+    top_edge = _region_stats(safe, f"crop=iw:ih*{strip_frac:.3f}:0:0", extra_vf="edgedetect=low=0.1:high=0.3,")
+    bot_edge = _region_stats(
+        safe,
+        f"crop=iw:ih*{strip_frac:.3f}:0:ih*{1.0 - strip_frac:.3f}",
+        extra_vf="edgedetect=low=0.1:high=0.3,",
+    )
+    cen_edge = _region_stats(safe, "crop=iw:ih*0.50:0:ih*0.25", extra_vf="edgedetect=low=0.1:high=0.3,")
+    ty = float(top.get("yavg") or 128.0)
+    by_ = float(bot.get("yavg") or 128.0)
+    cy = float(center.get("yavg") or 128.0)
+    tv = float(top.get("yvard") or 40.0)
+    bv = float(bot.get("yvard") or 40.0)
+    te = float(top_edge.get("yavg") or 20.0)
+    be = float(bot_edge.get("yavg") or 20.0)
+    ce = float(cen_edge.get("yavg") or 20.0)
+    black_bars = ty <= 18.0 and by_ <= 18.0 and cy - max(ty, by_) >= 25.0
+    strip_blur = tv <= 12.0 and bv <= 12.0
+    low_edge = ce > 8.0 and te <= max(2.5, ce * 0.18) and be <= max(2.5, ce * 0.18)
+    detected = bool(black_bars or (strip_blur and low_edge) or (low_edge and abs(ty - by_) < 18.0 and cy - ((ty + by_) / 2.0) >= 8.0))
+    return {
+        "detected": detected,
+        "black_bars": black_bars,
+        "blurry_padding": bool(strip_blur and low_edge),
+        "code": LETTERBOX_CODE if detected else None,
+        "top_luma": round(ty, 2),
+        "bottom_luma": round(by_, 2),
+        "center_luma": round(cy, 2),
+        "top_edge": round(te, 2),
+        "bottom_edge": round(be, 2),
+        "center_edge": round(ce, 2),
+    }
+
+
 def evaluate_video_qa(
     mp4_path: Optional[Path] = None,
     report: Optional[Any] = None,
@@ -251,6 +338,7 @@ def evaluate_video_qa(
     contact_sheet_path: Optional[Path] = None,
     require_audio: bool = True,
     silent_ok: bool = False,
+    allow_letterbox: bool = False,
     produce_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """PASS only when a mastered MP4 clears media_qa plus remake quality gates."""
@@ -307,6 +395,20 @@ def evaluate_video_qa(
                 extra.append(
                     f"Audio loudness cliff {cliff['delta_lufs']:.1f} LU between beats "
                     f"{cliff['from_index']} and {cliff['to_index']}"
+                )
+        portrait = int(expected_height) > int(expected_width)
+        if portrait and not allow_letterbox:
+            try:
+                letter = detect_letterbox(mp4)
+            except (OSError, RuntimeError, ValueError) as exc:
+                letter = {"detected": False, "error": str(exc)}
+            quality["letterbox"] = letter
+            out["letterbox"] = letter
+            if letter.get("detected"):
+                extra.append(
+                    f"{LETTERBOX_CODE}: 9:16 output has black bars or blurry letterbox padding. "
+                    "Use full-bleed crop (scale=W:H:force_original_aspect_ratio=increase,crop=W:H). "
+                    "Pass --allow-letterbox only as an explicit override."
                 )
 
     if meta:

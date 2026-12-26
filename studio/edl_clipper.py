@@ -1305,7 +1305,7 @@ def build_extract_ffmpeg_command(
     width: int,
     height: int,
     threads: int = 1,
-    reframe: str = "pillarbox",
+    reframe: str = "crop",
     has_audio: bool = True,
     audio_input_path: Optional[Path] = None,
     push_in: bool = False,
@@ -1525,6 +1525,7 @@ def clip_video(
     burn_subtitles: bool = True,
     hook_text: Optional[str] = None,
     sfx: str = "none",
+    allow_letterbox: bool = False,
 ) -> Dict[str, Any]:
     """Score 5D EDL clip candidates (transcript or -vn silencedetect) and optionally extract + attest."""
     if aspect_ratio not in ("9:16", "16:9"):
@@ -1582,7 +1583,8 @@ def clip_video(
 
     eff_reframe = reframe
     if eff_reframe is None:
-        eff_reframe = "pillarbox" if (probe["width"] > probe["height"] and aspect_ratio == "9:16") else "crop"
+        landscape_916 = probe["width"] > probe["height"] and aspect_ratio == "9:16"
+        eff_reframe = "pillarbox" if (allow_letterbox and landscape_916) else "crop"
     if eff_reframe not in ("pillarbox", "crop"):
         raise ValueError(f"Invalid reframe mode {eff_reframe!r}")
 

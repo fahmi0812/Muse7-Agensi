@@ -384,6 +384,117 @@ class MediaQAReport:
         )
 
 
+VISUAL_STYLES: Tuple[str, ...] = (
+    "stylized_meme_composite",
+    "real_world_single_shot",
+    "real_world_multi_clip",
+    "talking_head",
+    "animation_2d_3d",
+)
+CAMERA_LENSES: Tuple[str, ...] = ("fisheye_0.5x", "closeup", "standard")
+BACKGROUND_TYPES: Tuple[str, ...] = ("solid_white", "masked_clean", "real_room", "outdoor")
+AUDIO_VIBES: Tuple[str, ...] = (
+    "cute_high_pitched_voice_plus_music_box",
+    "natural_clip_audio",
+    "voiceover",
+)
+REMAKE_FIDELITIES: Tuple[str, ...] = ("concept_1to1", "loose_formula")
+REMAKE_MOODS: Tuple[str, ...] = ("cute_wholesome", "funny_absurd", "dramatic", "neutral", "tense")
+
+
+@dataclass
+class SourceVisualSpec:
+    """Fail-closed source visual dissection. Caption/bio guesses are not FACT."""
+
+    source_visual_verified: bool
+    visual_style: str
+    camera_lens: str
+    background_type: str
+    overlay_props: List[str]
+    audio_vibe: str
+    mood: str
+    preserve_core_visual: str
+    contact_sheet_path: Optional[str]
+    source_path: Optional[str] = None
+    width: int = 0
+    height: int = 0
+    aspect_ratio: str = ""
+    duration_sec: float = 0.0
+    shot_count: int = 0
+    scene_cut_count: int = 0
+    mean_luma: Optional[float] = None
+    background_uniformity: Optional[float] = None
+    mean_lufs: Optional[float] = None
+    max_lufs: Optional[float] = None
+    speech_present: bool = False
+    visual_anchors: List[str] = field(default_factory=list)
+    qa_stamp: str = "BLOCKED"
+    unverified_reason: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "source_visual_verified": bool(self.source_visual_verified),
+            "visual_style": self.visual_style,
+            "camera_lens": self.camera_lens,
+            "background_type": self.background_type,
+            "overlay_props": list(self.overlay_props),
+            "audio_vibe": self.audio_vibe,
+            "mood": self.mood,
+            "preserve_core_visual": self.preserve_core_visual,
+            "contact_sheet_path": self.contact_sheet_path,
+            "source_path": self.source_path,
+            "width": int(self.width),
+            "height": int(self.height),
+            "aspect_ratio": self.aspect_ratio,
+            "duration_sec": float(self.duration_sec),
+            "shot_count": int(self.shot_count),
+            "scene_cut_count": int(self.scene_cut_count),
+            "mean_luma": float(self.mean_luma) if self.mean_luma is not None else None,
+            "background_uniformity": (
+                float(self.background_uniformity) if self.background_uniformity is not None else None
+            ),
+            "mean_lufs": float(self.mean_lufs) if self.mean_lufs is not None else None,
+            "max_lufs": float(self.max_lufs) if self.max_lufs is not None else None,
+            "speech_present": bool(self.speech_present),
+            "visual_anchors": list(self.visual_anchors),
+            "qa_stamp": self.qa_stamp,
+            "unverified_reason": self.unverified_reason,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "SourceVisualSpec":
+        cs = data.get("contact_sheet_path")
+        sp = data.get("source_path")
+        return cls(
+            source_visual_verified=bool(data.get("source_visual_verified", False)),
+            visual_style=str(data.get("visual_style") or "real_world_single_shot"),
+            camera_lens=str(data.get("camera_lens") or "standard"),
+            background_type=str(data.get("background_type") or "real_room"),
+            overlay_props=[str(x) for x in (data.get("overlay_props") or []) if str(x).strip()],
+            audio_vibe=str(data.get("audio_vibe") or "natural_clip_audio"),
+            mood=str(data.get("mood") or "neutral"),
+            preserve_core_visual=str(data.get("preserve_core_visual") or ""),
+            contact_sheet_path=str(cs) if cs else None,
+            source_path=str(sp) if sp else None,
+            width=int(data.get("width") or 0),
+            height=int(data.get("height") or 0),
+            aspect_ratio=str(data.get("aspect_ratio") or ""),
+            duration_sec=float(data.get("duration_sec") or 0.0),
+            shot_count=int(data.get("shot_count") or 0),
+            scene_cut_count=int(data.get("scene_cut_count") or 0),
+            mean_luma=float(data["mean_luma"]) if data.get("mean_luma") is not None else None,
+            background_uniformity=(
+                float(data["background_uniformity"]) if data.get("background_uniformity") is not None else None
+            ),
+            mean_lufs=float(data["mean_lufs"]) if data.get("mean_lufs") is not None else None,
+            max_lufs=float(data["max_lufs"]) if data.get("max_lufs") is not None else None,
+            speech_present=bool(data.get("speech_present", False)),
+            visual_anchors=[str(x) for x in (data.get("visual_anchors") or []) if str(x).strip()],
+            qa_stamp=str(data.get("qa_stamp") or ("PASS" if data.get("source_visual_verified") else "BLOCKED")),
+            unverified_reason=str(data["unverified_reason"]) if data.get("unverified_reason") else None,
+        )
+
+
 @dataclass
 class CLIEnvelope:
     """Standard JSON envelope emitted by studio CLI subcommands."""

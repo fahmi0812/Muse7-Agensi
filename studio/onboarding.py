@@ -51,6 +51,7 @@ VALID_REMAKE_AUDIO_STYLES: Tuple[str, ...] = (
     "voiceover_duck",
     "subs_only",
 )
+VALID_REMAKE_FIDELITY: Tuple[str, ...] = ("concept_1to1", "loose_formula")
 VALID_ONBOARD_PLATFORMS: Tuple[str, ...] = ("tiktok", "ig_reels", "yt_shorts", "x")
 VALID_CLIPPER_PACKAGING: Tuple[str, ...] = ("stage_c", "none")
 _PLATFORM_ALIASES = {
@@ -343,9 +344,9 @@ def _creator_track_cards() -> List[Dict[str, str]]:
         }
         if track == "remake_viral":
             card["note"] = (
-                "Mode 3 default is real-footage remix (yt-dlp / stock / local), not a "
-                "Ken Burns photo slideshow. TrendRadar stays internal. Never a meta "
-                "'bedah hook' tutorial unless the user asks."
+                "Mode 3 dissect the source video first. Default fidelity is 1:1 concept "
+                "& visual remake; stock remix is for real-world footage, not stylized memes. "
+                "TrendRadar stays internal. Never a meta 'bedah hook' tutorial unless the user asks."
             )
             card["example_query"] = "sketsa anak kost"
         cards.append(card)
@@ -369,6 +370,7 @@ def _quick_commands_for_track(track: str) -> List[str]:
     if track == "remake_viral":
         return [
             'muse7agency remake search --query "sketsa anak kost" --json',
+            "muse7agency remake dissect --source-video <mp4> --json",
             'muse7agency remake plan --query "review kopi susu" --formula F03 --json',
             "muse7agency remake produce --source-video <mp4> --json",
         ]
@@ -485,14 +487,20 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
                 "step": 2,
                 "title": "Topik & Sumber Footage",
                 "prompt": (
-                    "Langkah 2 — topik/niche dan sumber footage bergerak "
+                    "Langkah 2 — topik/niche, sumber footage bergerak "
                     "(link YouTube/TikTok/X via yt-dlp, file/folder video lokal, "
-                    "atau B-roll Pexels/Pixabay). Opsional Seedance 2.6 hanya jika "
-                    "user sengaja minta karakter AI eksternal."
+                    "atau B-roll Pexels/Pixabay), dan fidelity remake: "
+                    "1:1 concept & visual (default jika ada video acuan) atau loose formula remix. "
+                    "Opsional Seedance 2.6 hanya jika user sengaja minta karakter AI eksternal."
                 ),
                 "ask_character_visual": False,
                 "skip_s00": True,
                 "production_route": "real_footage_remix",
+                "remake_fidelity": draft.get("remake_fidelity") or "concept_1to1",
+                "fidelity_modes": [
+                    {"id": "concept_1to1", "label": "1:1 Concept & Visual Remake"},
+                    {"id": "loose_formula", "label": "Loose Formula Remix"},
+                ],
                 "footage_sources": [
                     {"id": "url", "label": "Link video YouTube / TikTok / X (yt-dlp)"},
                     {"id": "local", "label": "File atau folder video lokal"},
@@ -502,6 +510,7 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
                 "prefilled": {
                     "topic": draft.get("topic"),
                     "footage_source": draft.get("footage_source"),
+                    "remake_fidelity": draft.get("remake_fidelity") or "concept_1to1",
                 },
             }
         if track == "clipper_sosmed":
@@ -998,6 +1007,7 @@ def apply_onboarding_step(
             draft.pop("visual_mode", None)
             if track == "remake_viral":
                 draft["production_route"] = "real_footage_remix"
+                draft["remake_fidelity"] = draft.get("remake_fidelity") or "concept_1to1"
         elif payload.get("visual_mode") or draft.get("visual_mode"):
             visual_mode = str(payload.get("visual_mode") or draft.get("visual_mode") or "").strip()
             allowed = _allowed_visual_modes(track)
@@ -1051,6 +1061,25 @@ def apply_onboarding_step(
                 draft["production_route"] = resolved["route"]
             else:
                 draft["production_route"] = draft.get("production_route") or "real_footage_remix"
+            fid = payload.get("remake_fidelity") or payload.get("fidelity")
+            if fid:
+                key = str(fid).strip().lower().replace("-", "_").replace(" ", "_")
+                aliases = {
+                    "1to1": "concept_1to1",
+                    "1_1": "concept_1to1",
+                    "concept": "concept_1to1",
+                    "loose": "loose_formula",
+                    "formula": "loose_formula",
+                    "remix": "loose_formula",
+                }
+                key = aliases.get(key, key)
+                if key not in VALID_REMAKE_FIDELITY:
+                    raise ValueError(
+                        f"Invalid remake_fidelity {fid!r}; expected one of {VALID_REMAKE_FIDELITY}"
+                    )
+                draft["remake_fidelity"] = key
+            else:
+                draft["remake_fidelity"] = draft.get("remake_fidelity") or "concept_1to1"
             return _in_progress_payload(config, existing, draft, 3)
 
         if track == "clipper_sosmed":
