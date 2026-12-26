@@ -1233,6 +1233,7 @@ def build_clipper_sosmed_hub(config: Muse7Config, home_dir: Optional[Path] = Non
         "onboarding_state": state_payload.get("state"),
         "clip_command": "muse7agency studio clip --source <video> [--transcript <file>] --top-k 3 --json",
         "extract_command": "muse7agency studio clip --source <video> --extract --aspect 9:16 --json",
+        "packaging": "TrendRadar Stage C on by default (dead-air trim, static push-in, hook/subs, natural audio); --no-packaging to opt out",
         "sosmed_command": 'muse7agency sosmed distro --text "..." --enqueue --json',
         "platforms": list(ALL_PLATFORMS),
         "a5": A5_NOTE,

@@ -1,4 +1,4 @@
-"""Standalone 5D EDL scorer, -vn silencedetect fallback, and memory-safe input-seek clip extractor."""
+"""Standalone 5D EDL scorer, -vn silencedetect fallback, memory-safe clip extractor, and Stage C packaging."""
 import hashlib
 import json
 import os
@@ -62,6 +62,23 @@ _REWRITE_DELIVERY_RE = re.compile(
     r"(?:rewrite|over[- ]?polish|sanitize|textbook).{0,40}(?:speaker|delivery|raw|natural)"
     r"|(?:speaker|delivery|raw|natural).{0,40}(?:rewrite|over[- ]?polish)",
     re.IGNORECASE,
+)
+_YAVG_RE = re.compile(r"lavfi\.signalstats\.YAVG=\s*(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
+
+LEAD_WINDOW_SEC = 3.0
+MAX_DEAD_AIR_TRIM_SEC = 3.0
+MOTION_STATIC_YAVG = 0.40
+PUSH_IN_OPEN_SEC = 3.0
+HOOK_MAX_CHARS = 42
+HOOK_MAX_WORDS = 8
+FORBIDDEN_CLIP_SFX = frozenset({"whoosh", "glitch", "bass_drop", "bassdrop"})
+_CLIP_FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
 )
 
 
@@ -167,6 +184,366 @@ def evaluate_clipper_gates(
         "egm_review": review,
         "preserve_raw_delivery": True,
     }
+
+
+def resolve_clip_sfx(raw: Optional[str]) -> str:
+    """Natural audio by default. Optional bell_chime only. Never whoosh/glitch/bass_drop."""
+    val = str(raw or "none").strip().lower().replace("-", "_").replace(" ", "_")
+    if val in FORBIDDEN_CLIP_SFX:
+        raise ValueError(
+            f"Forbidden clip SFX {val!r}. Keep natural audio; optional bell_chime only. "
+            "Never whoosh/glitch/bass_drop or force cut-on-beat."
+        )
+    if val in ("", "none", "off", "natural", "diegetic"):
+        return "none"
+    if val in ("bell_chime", "bell", "chime", "ding"):
+        return "bell_chime"
+    raise ValueError(f"Unsupported clip SFX {val!r} (use none or bell_chime)")
+
+
+def resolve_clip_overlay_font() -> Optional[str]:
+    """Return a drawtext-capable font path, or None when text overlays must be skipped."""
+    caps: Dict[str, Any] = {}
+    try:
+        from registry.capability_registry import probe_ffmpeg_capabilities
+
+        caps = probe_ffmpeg_capabilities()
+    except Exception:
+        caps = {}
+    if caps.get("drawtext") is False:
+        return None
+    ordered: List[str] = []
+    hinted = str(caps.get("dejavu_sans_bold_path") or "").strip()
+    if hinted:
+        ordered.append(hinted)
+    ordered.extend(_CLIP_FONT_CANDIDATES)
+    for path_s in ordered:
+        if path_s and Path(path_s).is_file():
+            return path_s
+    return None
+
+
+def clean_hook_line(raw: Any, guard: Optional[TaintGuard] = None) -> str:
+    """One-line anti-slop hook. Scrub QA-10, drop polish tokens, cap length."""
+    text = _sanitize_untrusted_text(raw, guard=guard)
+    text = text.replace("—", ",").replace("–", ",").replace(" - ", ", ")
+    text = _CLIP_POLISH_RE.sub(" ", text)
+    text = " ".join(text.split()).strip(" ,;:-")
+    words = text.split()
+    if len(words) > HOOK_MAX_WORDS:
+        words = words[:HOOK_MAX_WORDS]
+        text = " ".join(words)
+    if len(text) > HOOK_MAX_CHARS:
+        cut = text[:HOOK_MAX_CHARS].rsplit(" ", 1)[0]
+        text = cut or text[:HOOK_MAX_CHARS]
+    return text.strip(" ,")
+
+
+def select_clip_hook_text(
+    source_title: str,
+    excerpt: str = "",
+    override: Optional[str] = None,
+    guard: Optional[TaintGuard] = None,
+) -> str:
+    """Prefer an explicit override, else a cleaned excerpt, else light /egm brainstorm H1."""
+    if override and str(override).strip():
+        return clean_hook_line(override, guard=guard)
+    excerpt_line = clean_hook_line(excerpt, guard=guard)
+    if excerpt_line:
+        return excerpt_line
+    angles = clipper_title_angles(source_title)
+    return clean_hook_line(angles[0]["text"] if angles else source_title, guard=guard)
+
+
+def build_clip_subtitle_cues(
+    segments: Optional[List[Dict[str, Any]]],
+    window_start: float,
+    window_end: float,
+    *,
+    guard: Optional[TaintGuard] = None,
+    max_cues: int = 8,
+) -> List[Dict[str, Any]]:
+    """Punchy lower-third cues from transcript segments overlapping the extract window."""
+    cues: List[Dict[str, Any]] = []
+    if not segments:
+        return cues
+    w0 = float(window_start)
+    w1 = float(window_end)
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        s = max(float(seg.get("start_sec") or 0.0), w0)
+        e = min(float(seg.get("end_sec") or s), w1)
+        if e - s < 0.35:
+            continue
+        line = clean_hook_line(seg.get("text") or "", guard=guard)
+        if not line:
+            continue
+        cues.append(
+            {
+                "text": line,
+                "start_sec": round(max(0.0, s - w0), 3),
+                "end_sec": round(max(0.4, e - w0), 3),
+            }
+        )
+        if len(cues) >= max(1, int(max_cues)):
+            break
+    return cues
+
+
+def _run_ffmpeg_text(
+    cmd: List[str],
+    *,
+    coordinator: Optional[WaveCoordinator] = None,
+    timeout_sec: float = 20.0,
+) -> Tuple[int, str]:
+    if coordinator is not None:
+        wres = coordinator.run_worker(cmd, timeout_sec=timeout_sec)
+        return int(wres.exit_code), f"{wres.stderr or ''}\n{wres.stdout or ''}"
+    proc = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout_sec,
+    )
+    return proc.returncode, f"{proc.stderr or ''}\n{proc.stdout or ''}"
+
+
+def detect_leading_dead_air(
+    source_path: Path,
+    start_sec: float,
+    duration_sec: float,
+    *,
+    max_trim_sec: float = MAX_DEAD_AIR_TRIM_SEC,
+    min_keep_sec: float = 15.0,
+    coordinator: Optional[WaveCoordinator] = None,
+) -> Dict[str, Any]:
+    """Detect 0-3s leading silence in a clip window. Never trim below min_keep_sec."""
+    safe = assert_safe_media_path(Path(source_path))
+    dur = max(0.0, float(duration_sec))
+    window = min(LEAD_WINDOW_SEC, dur)
+    max_trim = min(float(max_trim_sec), LEAD_WINDOW_SEC, max(0.0, dur - float(min_keep_sec)))
+    result: Dict[str, Any] = {
+        "lead_trim_sec": 0.0,
+        "applied": False,
+        "window_sec": round(window, 3),
+        "max_trim_sec": round(max(0.0, max_trim), 3),
+    }
+    if window < 0.25 or max_trim < 0.08:
+        return result
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-hide_banner",
+        "-threads",
+        "1",
+        "-ss",
+        f"{float(start_sec):.3f}",
+        "-i",
+        str(safe),
+        "-t",
+        f"{window + 0.15:.3f}",
+        "-vn",
+        "-sn",
+        "-dn",
+        "-af",
+        "silencedetect=noise=-32dB:d=0.20",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        _rc, blob = _run_ffmpeg_text(cmd, coordinator=coordinator, timeout_sec=20.0)
+    except (subprocess.TimeoutExpired, OSError, RuntimeError):
+        result["error"] = "probe_failed"
+        return result
+    silences = _parse_silence_intervals(blob, window + 0.15)
+    if not silences:
+        return result
+    s0, s1 = silences[0]
+    if s0 > 0.12:
+        return result
+    trim = min(max_trim, max(0.0, s1 - max(0.0, s0)))
+    if trim >= 0.08:
+        result["lead_trim_sec"] = round(trim, 3)
+        result["applied"] = True
+    return result
+
+
+def measure_opening_motion(
+    source_path: Path,
+    start_sec: float,
+    *,
+    window_sec: float = LEAD_WINDOW_SEC,
+    coordinator: Optional[WaveCoordinator] = None,
+) -> Dict[str, Any]:
+    """Lightweight 0-3s inter-frame motion via downscaled tblend YAVG. Static => push-in."""
+    safe = assert_safe_media_path(Path(source_path))
+    win = max(0.4, min(LEAD_WINDOW_SEC, float(window_sec)))
+    result: Dict[str, Any] = {
+        "window_sec": round(win, 3),
+        "mean_yavg": None,
+        "max_yavg": None,
+        "samples": 0,
+        "is_static": False,
+        "status": "unknown",
+        "bonus": 0,
+    }
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-hide_banner",
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+        "-ss",
+        f"{float(start_sec):.3f}",
+        "-i",
+        str(safe),
+        "-t",
+        f"{win:.3f}",
+        "-an",
+        "-sn",
+        "-dn",
+        "-vf",
+        "fps=12,scale=160:90:flags=fast_bilinear,tblend=all_mode=difference,signalstats,metadata=print",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        _rc, blob = _run_ffmpeg_text(cmd, coordinator=coordinator, timeout_sec=20.0)
+    except (subprocess.TimeoutExpired, OSError, RuntimeError):
+        result["error"] = "probe_failed"
+        return result
+    values = [float(m.group(1)) for m in _YAVG_RE.finditer(blob)]
+    if not values:
+        return result
+    mean_v = sum(values) / float(len(values))
+    max_v = max(values)
+    is_static = mean_v < MOTION_STATIC_YAVG
+    result.update(
+        {
+            "mean_yavg": round(mean_v, 5),
+            "max_yavg": round(max_v, 5),
+            "samples": len(values),
+            "is_static": is_static,
+            "status": "static" if is_static else "dynamic",
+            "bonus": 0 if is_static else 2,
+        }
+    )
+    return result
+
+
+def annotate_clip_packaging(
+    candidates: List[Dict[str, Any]],
+    source_path: Path,
+    *,
+    has_audio: bool,
+    segments: Optional[List[Dict[str, Any]]] = None,
+    packaging: bool = True,
+    trim_dead_air: bool = True,
+    push_in: bool = True,
+    hook_overlay: bool = True,
+    burn_subtitles: bool = True,
+    hook_text: Optional[str] = None,
+    sfx: str = "none",
+    min_sec: float = 15.0,
+    source_title: str = "",
+    coordinator: Optional[WaveCoordinator] = None,
+    guard: Optional[TaintGuard] = None,
+) -> List[Dict[str, Any]]:
+    """Attach Stage C packaging metadata. Does not change 5D total_score."""
+    sfx_n = resolve_clip_sfx(sfx)
+    tg = guard or TaintGuard()
+    safe = assert_safe_media_path(Path(source_path))
+    for cand in candidates:
+        if not isinstance(cand, dict):
+            continue
+        start_s = float(cand["start_sec"])
+        end_s = float(cand["end_sec"])
+        dur_s = float(cand.get("duration_sec") or (end_s - start_s))
+        dead = {
+            "lead_trim_sec": 0.0,
+            "applied": False,
+            "window_sec": LEAD_WINDOW_SEC,
+            "max_trim_sec": 0.0,
+        }
+        if packaging and trim_dead_air and has_audio:
+            dead = detect_leading_dead_air(
+                safe,
+                start_s,
+                dur_s,
+                max_trim_sec=MAX_DEAD_AIR_TRIM_SEC,
+                min_keep_sec=float(min_sec),
+                coordinator=coordinator,
+            )
+        extract_start = round(start_s + float(dead.get("lead_trim_sec") or 0.0), 3)
+        extract_dur = round(max(0.1, dur_s - float(dead.get("lead_trim_sec") or 0.0)), 3)
+        extract_end = round(extract_start + extract_dur, 3)
+        motion = {
+            "window_sec": LEAD_WINDOW_SEC,
+            "mean_yavg": None,
+            "max_yavg": None,
+            "samples": 0,
+            "is_static": False,
+            "status": "skipped",
+            "bonus": 0,
+        }
+        if packaging:
+            motion = measure_opening_motion(
+                safe,
+                extract_start,
+                window_sec=min(LEAD_WINDOW_SEC, extract_dur),
+                coordinator=coordinator,
+            )
+        apply_push = bool(packaging and push_in and motion.get("is_static"))
+        hook_line = ""
+        if packaging and hook_overlay:
+            hook_line = select_clip_hook_text(
+                source_title or Path(safe).stem,
+                str(cand.get("excerpt") or ""),
+                override=hook_text,
+                guard=tg,
+            )
+        cues: List[Dict[str, Any]] = []
+        if packaging and burn_subtitles:
+            cues = build_clip_subtitle_cues(
+                segments,
+                extract_start,
+                extract_end,
+                guard=tg,
+            )
+        cand["extract_start_sec"] = extract_start
+        cand["extract_duration_sec"] = extract_dur
+        cand["extract_end_sec"] = extract_end
+        cand["opening_motion"] = motion
+        cand["opening_motion_bonus"] = int(motion.get("bonus") or 0)
+        cand["dead_air"] = dead
+        cand["packaging"] = {
+            "enabled": bool(packaging),
+            "trim_dead_air": bool(packaging and trim_dead_air),
+            "push_in": apply_push,
+            "hook_overlay": bool(hook_line),
+            "subtitles": len(cues),
+            "sfx": sfx_n,
+            "hook_text": hook_line,
+            "cut_on_beat": False,
+        }
+        cand["subtitle_cues"] = cues
+        quoted_in = shlex.quote(str(safe))
+        quoted_out = shlex.quote(f"clip_{int(cand.get('rank') or 1):02d}.mp4")
+        cand["ffmpeg_cmd"] = (
+            f"ffmpeg -ss {extract_start:.2f} -i {quoted_in} -t {extract_dur:.2f} "
+            f"-c:v libx264 -crf 21 -c:a aac {quoted_out}"
+        )
+    return candidates
 
 
 def _sanitize_untrusted_text(raw: Any, guard: Optional[TaintGuard] = None) -> str:
@@ -710,6 +1087,119 @@ def build_extract_audio_ffmpeg_command(
     ]
 
 
+def _escape_filter_path(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
+def _write_overlay_textfile(overlay_dir: Path, name: str, text: str) -> Path:
+    overlay_dir.mkdir(parents=True, exist_ok=True)
+    path = overlay_dir / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _push_in_filter(width: int, height: int) -> str:
+    """Subtle 1.00x -> 1.06x over 3s (90f@30fps), then a slow Ken Burns so freeze QA cannot false-fail."""
+    return (
+        "zoompan=z='if(lte(on\\,90)\\,1+0.000667*on\\,min(1.18\\,1.06+0.00012*(on-90)))':"
+        "x='iw/2-(iw/zoom/2)+0.00004*on*iw':"
+        "y='ih/2-(ih/zoom/2)':"
+        f"d=1:s={int(width)}x{int(height)}:fps=30,format=yuv420p"
+    )
+
+
+def _drawtext_filter(
+    textfile: Path,
+    font_path: str,
+    *,
+    y_frac: float,
+    fontsize: int,
+    enable: str,
+) -> str:
+    font_opt = f"fontfile={_escape_filter_path(Path(font_path))}:" if font_path else ""
+    return (
+        f"drawtext={font_opt}textfile='{_escape_filter_path(textfile)}':"
+        f"x=(w-text_w)/2:y=h*{y_frac:.3f}:fontsize={int(fontsize)}:fontcolor=white:"
+        f"borderw=2:bordercolor=black@0.85:box=1:boxcolor=black@0.40:boxborderw=10:"
+        f"enable='{enable}'"
+    )
+
+
+def _pillarbox_graph(width: int, height: int) -> str:
+    bg_w, bg_h = (180, 320) if height >= width else (320, 180)
+    fg_scale = (
+        f"scale={width}:-2:force_original_aspect_ratio=decrease"
+        if height >= width
+        else f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+    )
+    return (
+        f"[0:v]split=2[bg][fg];"
+        f"[bg]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},"
+        f"gblur=sigma=12,scale={width}:{height},format=yuv420p[bgb];"
+        f"[fg]{fg_scale},format=yuv420p[fgs];"
+        f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2:format=yuv420,"
+        f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]"
+    )
+
+
+def _crop_graph(width: int, height: int) -> str:
+    return (
+        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]"
+    )
+
+
+def _packaging_video_chain(
+    *,
+    width: int,
+    height: int,
+    push_in: bool,
+    hook_text: str,
+    subtitle_cues: List[Dict[str, Any]],
+    overlay_dir: Optional[Path],
+    font_path: Optional[str],
+) -> Tuple[str, str]:
+    """Append push-in + overlays after [vout]. Returns (graph_suffix, output_label)."""
+    label = "vout"
+    parts: List[str] = []
+    if push_in:
+        nxt = "vzoom"
+        parts.append(f"[{label}]{_push_in_filter(width, height)}[{nxt}]")
+        label = nxt
+    can_text = bool(font_path and overlay_dir is not None and (hook_text or subtitle_cues))
+    if can_text:
+        assert overlay_dir is not None
+        font = str(font_path)
+        is_portrait = height >= width
+        if hook_text:
+            hook_file = _write_overlay_textfile(overlay_dir, "hook.txt", hook_text)
+            nxt = "vhook"
+            y_frac = 0.10 if is_portrait else 0.08
+            f_size = max(28, int(height * 0.036))
+            parts.append(
+                f"[{label}]{_drawtext_filter(hook_file, font, y_frac=y_frac, fontsize=f_size, enable='between(t,0,3.0)')}[{nxt}]"
+            )
+            label = nxt
+        for idx, cue in enumerate(subtitle_cues[:8]):
+            body = str(cue.get("text") or "").strip()
+            if not body:
+                continue
+            t0 = float(cue.get("start_sec") or 0.0)
+            t1 = max(t0 + 0.35, float(cue.get("end_sec") or (t0 + 1.0)))
+            sub_file = _write_overlay_textfile(overlay_dir, f"sub_{idx}.txt", body)
+            nxt = f"vsub{idx}"
+            y_frac = 0.78 if is_portrait else 0.82
+            f_size = max(24, int(height * 0.032))
+            enable = f"between(t,{t0:.3f},{t1:.3f})"
+            parts.append(
+                f"[{label}]{_drawtext_filter(sub_file, font, y_frac=y_frac, fontsize=f_size, enable=enable)}[{nxt}]"
+            )
+            label = nxt
+    if not parts:
+        return "", "vout"
+    return ";" + ";".join(parts), label
+
+
 def build_extract_ffmpeg_command(
     source_path: Path,
     out_mp4: Path,
@@ -721,10 +1211,31 @@ def build_extract_ffmpeg_command(
     reframe: str = "pillarbox",
     has_audio: bool = True,
     audio_input_path: Optional[Path] = None,
+    push_in: bool = False,
+    hook_text: Optional[str] = None,
+    subtitle_cues: Optional[List[Dict[str, Any]]] = None,
+    overlay_dir: Optional[Path] = None,
+    sfx: str = "none",
+    font_path: Optional[str] = None,
 ) -> List[str]:
     """Build memory-safe input-seek (-ss before -i) FFmpeg clip extraction command."""
     # Always cap decoder/filter/encoder threading to 1 to stay well under 235 MiB PGID RSS at 1080p.
     del threads
+    sfx_n = resolve_clip_sfx(sfx)
+    cues = [c for c in (subtitle_cues or []) if isinstance(c, dict) and str(c.get("text") or "").strip()]
+    hook_line = str(hook_text or "").strip()
+    want_chime = bool(has_audio and sfx_n == "bell_chime")
+    pack_suffix, v_label = _packaging_video_chain(
+        width=int(width),
+        height=int(height),
+        push_in=bool(push_in),
+        hook_text=hook_line,
+        subtitle_cues=cues,
+        overlay_dir=overlay_dir,
+        font_path=font_path,
+    )
+    use_fc = reframe == "pillarbox" or bool(pack_suffix) or want_chime
+
     cmd: List[str] = [
         "ffmpeg",
         "-nostdin",
@@ -749,49 +1260,88 @@ def build_extract_ffmpeg_command(
         cmd.extend(["-i", str(audio_input_path)])
     cmd.extend(["-t", f"{float(duration_sec):.3f}"])
 
-    if reframe == "pillarbox":
-        bg_w, bg_h = (180, 320) if height >= width else (320, 180)
-        fg_scale = (
-            f"scale={width}:-2:force_original_aspect_ratio=decrease"
-            if height >= width
-            else f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2"
-        )
-        fc = (
-            f"[0:v]split=2[bg][fg];"
-            f"[bg]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},gblur=sigma=12,scale={width}:{height},format=yuv420p[bgb];"
-            f"[fg]{fg_scale},format=yuv420p[fgs];"
-            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2:format=yuv420,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]"
-        )
-        cmd.extend(["-filter_complex", fc, "-map", "[vout]"])
+    if use_fc:
+        if reframe == "pillarbox":
+            fc = _pillarbox_graph(width, height)
+        else:
+            fc = _crop_graph(width, height)
+        fc = fc + pack_suffix
+        audio_label = ""
+        if want_chime:
+            ain = "1:a:0" if audio_input_path is not None else "0:a:0"
+            fc += (
+                f";aevalsrc=exprs='0.15*sin(2*PI*1760*t)*exp(-12*t)':s=48000:d=0.18[chime];"
+                f"[{ain}]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a0];"
+                f"[a0][chime]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                f"alimiter=limit=0.97[aout]"
+            )
+            audio_label = "aout"
+        cmd.extend(["-filter_complex", fc, "-map", f"[{v_label}]"])
+        if has_audio:
+            if audio_label:
+                cmd.extend(
+                    [
+                        "-map",
+                        f"[{audio_label}]",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "128k",
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "2",
+                    ]
+                )
+            elif audio_input_path is not None:
+                cmd.extend(["-map", "1:a:0", "-c:a", "copy"])
+            else:
+                cmd.extend(
+                    [
+                        "-map",
+                        "0:a:0",
+                        "-af",
+                        "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "128k",
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "2",
+                    ]
+                )
+        else:
+            cmd.append("-an")
     else:
         vf = (
             f"scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
         )
         cmd.extend(["-vf", vf, "-map", "0:v:0"])
-
-    if has_audio:
-        if audio_input_path is not None:
-            cmd.extend(["-map", "1:a:0", "-c:a", "copy"])
+        if has_audio:
+            if audio_input_path is not None:
+                cmd.extend(["-map", "1:a:0", "-c:a", "copy"])
+            else:
+                cmd.extend(
+                    [
+                        "-map",
+                        "0:a:0",
+                        "-af",
+                        "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "128k",
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "2",
+                    ]
+                )
         else:
-            cmd.extend(
-                [
-                    "-map",
-                    "0:a:0",
-                    "-af",
-                    "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "128k",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                ]
-            )
-    else:
-        cmd.append("-an")
+            cmd.append("-an")
 
     cmd.extend(
         [
@@ -854,10 +1404,18 @@ def clip_video(
     cfg: Optional[Muse7Config] = None,
     min_sec: float = 15.0,
     max_sec: float = 58.0,
+    packaging: bool = True,
+    trim_dead_air: bool = True,
+    push_in: bool = True,
+    hook_overlay: bool = True,
+    burn_subtitles: bool = True,
+    hook_text: Optional[str] = None,
+    sfx: str = "none",
 ) -> Dict[str, Any]:
     """Score 5D EDL clip candidates (transcript or -vn silencedetect) and optionally extract + attest."""
     if aspect_ratio not in ("9:16", "16:9"):
         raise ValueError(f"Unsupported aspect_ratio {aspect_ratio!r}")
+    sfx_n = resolve_clip_sfx(sfx)
 
     resolved_cfg = cfg or load_config()
     eff_studio_dir = Path(studio_dir) if studio_dir is not None else resolved_cfg.studio_dir
@@ -886,6 +1444,7 @@ def clip_video(
         rss_budget_mib=float(limits.get("rss_budget_mib", 235)),
     )
 
+    segments: Optional[List[Dict[str, Any]]] = None
     if transcript_path is not None:
         segments = parse_transcript_segments(Path(transcript_path))
         candidates = score_clip_candidates(
@@ -913,6 +1472,24 @@ def clip_video(
     if eff_reframe not in ("pillarbox", "crop"):
         raise ValueError(f"Invalid reframe mode {eff_reframe!r}")
 
+    candidates = annotate_clip_packaging(
+        candidates,
+        safe_source,
+        has_audio=bool(probe["has_audio"]),
+        segments=segments,
+        packaging=bool(packaging),
+        trim_dead_air=bool(trim_dead_air),
+        push_in=bool(push_in),
+        hook_overlay=bool(hook_overlay),
+        burn_subtitles=bool(burn_subtitles),
+        hook_text=hook_text,
+        sfx=sfx_n,
+        min_sec=min_sec,
+        source_title=safe_source.stem,
+        coordinator=coord,
+        guard=tg,
+    )
+
     if not extract:
         return {
             "ok": True,
@@ -923,6 +1500,8 @@ def clip_video(
             "reframe": eff_reframe,
             "candidates": candidates,
             "delivered_clips": [],
+            "packaging": bool(packaging),
+            "sfx": sfx_n,
             "creative_gates": evaluate_clipper_gates(
                 source_title=safe_source.stem,
                 candidates=candidates,
@@ -947,14 +1526,18 @@ def clip_video(
     delivered: List[Dict[str, Any]] = []
     worker_timeout_base = float(limits.get("worker_timeout_s", 90))
 
+    overlay_font = resolve_clip_overlay_font() if packaging else None
+
     try:
         for cand in candidates:
             rank = int(cand["rank"])
-            start_s = float(cand["start_sec"])
-            dur_s = float(cand["duration_sec"])
+            start_s = float(cand.get("extract_start_sec", cand["start_sec"]))
+            dur_s = float(cand.get("extract_duration_sec", cand["duration_sec"]))
+            pack = cand.get("packaging") if isinstance(cand.get("packaging"), dict) else {}
             clip_name = f"clip_{rank:02d}"
             work_mp4 = work_dir / f"{clip_name}.mp4"
             work_sheet = work_dir / f"{clip_name}_sheet6.jpg"
+            overlay_dir = work_dir / f"{clip_name}_overlay"
             timeout_s = max(worker_timeout_base, dur_s * 2.5)
 
             audio_in: Optional[Path] = None
@@ -984,6 +1567,12 @@ def clip_video(
                 reframe=eff_reframe,
                 has_audio=bool(probe["has_audio"]),
                 audio_input_path=audio_in,
+                push_in=bool(pack.get("push_in")),
+                hook_text=str(pack.get("hook_text") or "") or None,
+                subtitle_cues=list(cand.get("subtitle_cues") or []),
+                overlay_dir=overlay_dir,
+                sfx=sfx_n,
+                font_path=overlay_font,
             )
             wres = coord.run_worker(cmd, timeout_sec=timeout_s)
             if wres.exit_code == -3:
@@ -1021,11 +1610,17 @@ def clip_video(
             delivered.append(
                 {
                     "rank": rank,
-                    "start_sec": start_s,
+                    "start_sec": float(cand["start_sec"]),
                     "end_sec": float(cand["end_sec"]),
-                    "duration_sec": dur_s,
+                    "duration_sec": float(cand["duration_sec"]),
+                    "extract_start_sec": start_s,
+                    "extract_duration_sec": dur_s,
                     "total_score": cand["total_score"],
                     "dimensions": cand["dimensions"],
+                    "opening_motion": cand.get("opening_motion"),
+                    "opening_motion_bonus": cand.get("opening_motion_bonus", 0),
+                    "dead_air": cand.get("dead_air"),
+                    "packaging": pack,
                     "mp4_path": str(dest_mp4.resolve()),
                     "contact_sheet_path": str(dest_sheet.resolve()),
                     "evidence_id": evidence_id,
@@ -1048,6 +1643,8 @@ def clip_video(
         "stepped_down_720p": stepped_down,
         "candidates": candidates,
         "delivered_clips": delivered,
+        "packaging": bool(packaging),
+        "sfx": sfx_n,
         "creative_gates": evaluate_clipper_gates(
             source_title=safe_source.stem,
             candidates=candidates,
