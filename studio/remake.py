@@ -53,7 +53,28 @@ _EXECUTION_DEFECT_RE = re.compile(
 PRESERVE_CORE_LABEL = "Jiwa Viral"
 MAX_PRESERVE_CORE = 2
 GATE_SEQUENCE = ("egm_brainstorm", "egm_review", "ugc_reviewtest", "video_qa")
-EGM_REVIEW_SCOPE = ("ai_slop", "static_0_3s", "confusing_payoff", "raw_copying")
+EGM_REVIEW_SCOPE = ("ai_slop", "static_0_3s", "confusing_payoff", "raw_copying", "meta_tutorial")
+DEFAULT_AUDIENCE_TOPIC = "sketsa singkat"
+_FORMULA_ID_TOKEN_RE = re.compile(r"\bF(?:0[1-9]|1[0-2])\b")
+_META_SEED_RE = re.compile(r"^(?:hook|formula|viral|bedah|trendradar)$", re.IGNORECASE)
+_EGM_META_RE = re.compile(
+    r"(?:"
+    r"bedah\s+hooks?|"
+    r"bedah\s+konten\s+viral|"
+    r"(?:kenapa|mengapa)\s+(?:video|konten)\s+ini\s+viral|"
+    r"cara\s+bikin\s+konten\s+viral|"
+    r"rahasia\s+hook|"
+    r"rumus\s+viral|"
+    r"formula\s+f(?:0[1-9]|1[0-2])\b|"
+    r"\btrendradar\b|"
+    r"why\s+this\s+(?:video\s+)?(?:went\s+)?viral|"
+    r"how\s+to\s+make\s+a\s+viral\s+hook|"
+    r"how\s+to\s+make\s+(?:a\s+)?viral\s+(?:video|content)|"
+    r"viral\s+hook\s+(?:anatomy|analysis|breakdown|dissection)|"
+    r"dissect(?:ing|ion)?\s+(?:the\s+)?(?:viral\s+)?hooks?"
+    r")",
+    re.IGNORECASE,
+)
 
 Fetcher = Callable[[str, bytes], bytes]
 
@@ -380,11 +401,98 @@ def search_sources(
     }
 
 
-def _v2_title(source: Dict[str, Any], formula: Dict[str, Any]) -> str:
+def _strip_formula_leaks(text: str, formula: Optional[Dict[str, Any]] = None) -> str:
+    out = " ".join(str(text or "").split()).strip()
+    if not out:
+        return ""
+    out = _FORMULA_ID_TOKEN_RE.sub(" ", out)
+    if isinstance(formula, dict):
+        fname = str(formula.get("name") or "").strip()
+        if fname:
+            out = re.sub(re.escape(fname), " ", out, flags=re.IGNORECASE)
+        fid = str(formula.get("id") or "").strip()
+        if fid:
+            out = re.sub(r"\b" + re.escape(fid) + r"\b", " ", out, flags=re.IGNORECASE)
+    return " ".join(out.split()).strip(" :-")
+
+
+def _audience_topic(source: Optional[Dict[str, Any]] = None, formula: Optional[Dict[str, Any]] = None) -> str:
+    src = source if isinstance(source, dict) else {}
+    for raw in (src.get("query"), src.get("title"), src.get("excerpt")):
+        cleaned = _strip_formula_leaks(raw, formula)
+        if cleaned and not _META_SEED_RE.fullmatch(cleaned):
+            return cleaned[:120]
+    return DEFAULT_AUDIENCE_TOPIC
+
+
+def _v2_title(source: Dict[str, Any], formula: Optional[Dict[str, Any]] = None) -> str:
+    topic = _audience_topic(source, formula)
     src_title = str(source.get("title") or "").strip()
-    fname = str(formula.get("name") or "formula").strip()
-    seed = src_title or str(source.get("query") or "hook")
-    return f"V2 {fname}: {seed}"[:120]
+    title = topic
+    if src_title and title.lower() == src_title.lower():
+        title = f"{topic} retake"
+    return title[:120]
+
+
+def _audience_premise(topic: str) -> str:
+    return f"{topic}: a scene for the audience (sketch, demo, story, or visual short)."
+
+
+def _audience_hook(topic: str) -> str:
+    return f"{topic} starts mid-action."
+
+
+def _audience_script_lines(topic: str) -> List[str]:
+    return [
+        f"Cold open on {topic}.",
+        "Stay in the scene. No host intro.",
+        "Land the twist, then cut.",
+    ]
+
+
+def _viewer_facing_blob(v2: Dict[str, Any]) -> str:
+    script = v2.get("script_lines") if v2.get("script_lines") is not None else v2.get("script")
+    if isinstance(script, (list, tuple)):
+        script_blob = " ".join(str(x) for x in script)
+    else:
+        script_blob = str(script or "")
+    return " ".join(
+        [
+            str(v2.get("title") or ""),
+            str(v2.get("hook") or ""),
+            str(v2.get("premise") or ""),
+            script_blob,
+        ]
+    )
+
+
+def _resolve_allow_meta(plan: Dict[str, Any], allow_meta_content: Optional[bool]) -> bool:
+    if allow_meta_content is not None:
+        return bool(allow_meta_content)
+    return bool(plan.get("allow_meta_content"))
+
+
+def detect_egm_meta(plan: Dict[str, Any]) -> List[str]:
+    """Return viewer-facing meta/tutorial hits. Internal blueprint is ignored."""
+    v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
+    blob = _viewer_facing_blob(v2)
+    hits: List[str] = []
+    seen = set()
+    for match in _EGM_META_RE.finditer(blob):
+        token = match.group(0).strip()
+        key = token.lower()
+        if token and key not in seen:
+            seen.add(key)
+            hits.append(token)
+    if _FORMULA_ID_TOKEN_RE.search(blob):
+        hits.append("formula-id")
+    title = str(v2.get("title") or "").strip()
+    if title and _META_SEED_RE.fullmatch(title):
+        hits.append(title)
+    fname = str(plan.get("formula_name") or "").strip()
+    if fname and len(fname) >= 4 and fname.lower() in title.lower():
+        hits.append(fname)
+    return hits
 
 
 def _split_preserve_texts(raw: Any) -> List[str]:
@@ -510,6 +618,7 @@ def plan_remake(
     uses_character_assets: Optional[bool] = None,
     uses_s00_assets: Optional[bool] = None,
     preserve_core: Any = None,
+    allow_meta_content: bool = False,
     data_dir: Optional[Path] = None,
     persist: bool = True,
 ) -> Dict[str, Any]:
@@ -544,15 +653,25 @@ def plan_remake(
         uses_assets = bool(character_preset or product_ref)
     markets = {str(item).strip().upper() for item in (formula.get("markets") or []) if str(item).strip()}
     sfx_palette = ["bell_chime"] if markets & {"JP", "KR"} else ["diegetic", "bell_chime"]
+    hook_theory = str(formula.get("hook_0_3s") or "Open with a concrete stake in the first 3s.")
+    topic = _audience_topic(src, formula)
     borrow = {
-        "hook_tension": str(formula.get("hook_0_3s") or "Open with a concrete stake in the first 3s."),
+        "audience_visible": False,
+        "formula_id": str(formula.get("id") or ""),
+        "formula_name": str(formula.get("name") or ""),
+        "hook_tension": hook_theory,
+        "hook_0_3s": hook_theory,
         "pacing": list(formula.get("structure") or []),
         "visual_beat": str(stage_c.get("opening_directive") or STAGE_C_CLIP_NOTES["opening_0_3s"]),
         "copy_policy": "borrow structural skeleton only; never copy shots, script, audio, or likeness",
+        "notes": "TrendRadar dissection is internal behind-the-scenes; never shown to the audience",
     }
     original_v2 = {
         "title": _v2_title(src, formula),
-        "hook": borrow["hook_tension"],
+        "premise": _audience_premise(topic),
+        "hook": _audience_hook(topic),
+        "script_lines": _audience_script_lines(topic),
+        "audience_facing": True,
         "opening_camera": stage_c["opening_camera"],
         "opening_directive": stage_c["opening_directive"],
         "sfx_palette": sfx_palette,
@@ -582,7 +701,9 @@ def plan_remake(
             "notes": dict(STAGE_C_CLIP_NOTES),
         },
         "borrow": borrow,
+        "internal_blueprint": dict(borrow),
         "original_v2": original_v2,
+        "allow_meta_content": bool(allow_meta_content),
         "anti_plagiarism": True,
         "uses_s00_assets": uses_assets,
         "uses_character_assets": uses_assets,
@@ -600,10 +721,16 @@ def _plan_corpus(plan: Dict[str, Any]) -> str:
     v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
     borrow = plan.get("borrow") if isinstance(plan.get("borrow"), dict) else {}
     protected = {t.lower() for t in _preserve_core_texts(plan)}
+    script = v2.get("script_lines") if v2.get("script_lines") is not None else v2.get("script")
+    if isinstance(script, (list, tuple)):
+        script_blob = " ".join(str(x) for x in script)
+    else:
+        script_blob = str(script or "")
     parts = [
         str(v2.get("title") or ""),
         str(v2.get("hook") or ""),
-        str(borrow.get("hook_tension") or ""),
+        str(v2.get("premise") or ""),
+        script_blob,
         str(borrow.get("copy_policy") or ""),
         " ".join(str(x) for x in (v2.get("sfx_palette") or [])),
         " ".join(str(x) for x in (v2.get("structure") or [])),
@@ -617,30 +744,34 @@ def _plan_corpus(plan: Dict[str, Any]) -> str:
 
 
 def evaluate_egm_brainstorm(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Diverge first: 3 V2 angles that keep preserve_core. Zero critique."""
+    """Diverge first: 3 audience-facing V2 angles that keep preserve_core. Zero critique."""
     elements = _preserve_core_texts(plan)
     core_join = "; ".join(elements) if elements else ""
+    src = plan.get("source") if isinstance(plan.get("source"), dict) else {}
     v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
-    hook = str(v2.get("hook") or "concrete stake in 3s")
+    topic = _audience_topic(src)
+    v2_title = str(v2.get("title") or "").strip()
+    if v2_title and not _EGM_META_RE.search(v2_title) and not _META_SEED_RE.fullmatch(v2_title):
+        topic = v2_title.replace(" retake", "").strip() or topic
     keep = core_join or "locked source charm"
     angles = [
         {
             "id": "A1",
-            "name": "sharper_hook",
+            "name": "cold_open",
             "keeps_preserve_core": True,
-            "pitch": f"Keep {keep}. Front-load the stake faster than the source.",
+            "pitch": f"Keep {keep}. Cold-open inside {topic}: first 3s is the scene itself.",
         },
         {
             "id": "A2",
             "name": "visual_first",
             "keeps_preserve_core": True,
-            "pitch": f"Keep {keep}. Open on the visual beat, then land: {hook[:80]}",
+            "pitch": f"Keep {keep}. Open on the visual of {topic}, then land the twist in-scene.",
         },
         {
             "id": "A3",
             "name": "proof_then_twist",
             "keeps_preserve_core": True,
-            "pitch": f"Keep {keep}. Show one proof beat, then the original twist.",
+            "pitch": f"Keep {keep}. One proof beat of {topic}, then the original twist.",
         },
     ]
     passed = len(elements) >= 1 and len(angles) == 3 and all(a["keeps_preserve_core"] for a in angles)
@@ -653,7 +784,7 @@ def evaluate_egm_brainstorm(plan: Dict[str, Any]) -> Dict[str, Any]:
         "angles": angles,
         "angle_count": len(angles),
         "preserve_core_intact": bool(elements),
-        "note": "explore 3 V2 angles; do not critique; do not cut preserve_core",
+        "note": "explore 3 audience-facing V2 angles; do not critique; do not cut preserve_core",
     }
 
 
@@ -686,8 +817,10 @@ def _is_flatten_finding(rule_id: str, message: str, core_texts: List[str]) -> bo
 def evaluate_egm_review(
     plan: Dict[str, Any],
     critic_report: Optional[Dict[str, Any]] = None,
+    *,
+    allow_meta_content: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Execution-only critic: slop, static 0-3s, confusing payoff, copying. Never cut preserve_core."""
+    """Execution-only critic: slop, static 0-3s, confusing payoff, copying, meta. Never cut preserve_core."""
     blockers: List[Dict[str, str]] = []
     majors: List[Dict[str, str]] = []
     nits: List[Dict[str, str]] = []
@@ -696,6 +829,7 @@ def evaluate_egm_review(
     src = plan.get("source") if isinstance(plan.get("source"), dict) else {}
     core_texts = _preserve_core_texts(plan)
     pc = plan.get("preserve_core") if isinstance(plan.get("preserve_core"), dict) else {}
+    allow_meta = _resolve_allow_meta(plan, allow_meta_content)
     if not pc.get("do_not_cut") or not core_texts:
         blockers.append({"id": "EGM-CORE", "message": "preserve_core (Jiwa Viral) is missing or not locked do-not-cut"})
 
@@ -705,6 +839,18 @@ def evaluate_egm_review(
     v2_title = str(v2.get("title") or "").strip()
     if src_title and v2_title and src_title.lower() == v2_title.lower():
         blockers.append({"id": "EGM-COPY", "message": "V2 title copies the source title"})
+    if not allow_meta:
+        meta_hits = detect_egm_meta(plan)
+        if meta_hits:
+            blockers.append(
+                {
+                    "id": "EGM-META",
+                    "message": (
+                        "Viewer-facing V2 slipped into meta/tutorial commentary "
+                        f"({', '.join(meta_hits[:4])}); TrendRadar bedah stays internal"
+                    ),
+                }
+            )
 
     cam = str(v2.get("opening_camera") or "").strip().lower()
     directive = str(v2.get("opening_directive") or "").strip()
@@ -771,6 +917,7 @@ def evaluate_egm_review(
         "scope": "execution",
         "scope_defects": list(EGM_REVIEW_SCOPE),
         "preserve_core_protected": True,
+        "allow_meta_content": allow_meta,
         "forbidden": "do not sanitize or cut preserve_core to make it safe or textbook",
         "dropped_flatten_attempts": dropped,
         "passed": passed,
@@ -844,13 +991,14 @@ def run_gates(
     episode: Optional[Dict[str, Any]] = None,
     data_dir: Optional[Path] = None,
     persist: bool = True,
+    allow_meta_content: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Fail-closed sequence: brainstorm -> execution review -> conditional S00 -> video_qa."""
     critic = critic_report
     if critic is None and isinstance(episode, dict):
         critic = evaluate_critic(episode, strict=True, data_dir=data_dir)
     brainstorm = evaluate_egm_brainstorm(plan)
-    egm = evaluate_egm_review(plan, critic)
+    egm = evaluate_egm_review(plan, critic, allow_meta_content=allow_meta_content)
     ugc = evaluate_ugc_reviewtest(
         plan,
         character_profile=character_profile,
@@ -925,8 +1073,8 @@ def build_remake_hub() -> Dict[str, Any]:
         "trigger": "/remake",
         "action": "menu",
         "commands": [
-            "muse7agency remake search --query \"...\" --json",
-            "muse7agency remake plan --query \"...\" --formula F03 --preserve-core \"...\" --json",
+            "muse7agency remake search --query \"sketsa anak kost\" --json",
+            "muse7agency remake plan --query \"review kopi susu\" --formula F03 --preserve-core \"timing komedi\" --json",
             "muse7agency remake gates --json",
             "muse7agency remake status --json",
         ],
@@ -937,19 +1085,23 @@ def build_remake_hub() -> Dict[str, Any]:
         },
         "gate_sequence": [
             "dissect_lock_preserve_core",
-            "/egm brainstorm (diverge, 3 V2 angles, zero critique)",
-            "/egm review (execution-only; never cut preserve_core)",
+            "/egm brainstorm (diverge, 3 audience-facing V2 angles, zero critique)",
+            "/egm review (execution-only; never cut preserve_core; EGM-META blocks tutorial V2)",
             "/ugc reviewtest (only uses_s00_assets=True; else skipped not_applicable)",
             "FFmpeg mastering + video_qa.py PASS",
         ],
         "gates": [
             "lock preserve_core (Jiwa Viral, do-not-cut)",
-            "/egm brainstorm (3 V2 angles, zero critique)",
-            "/egm review full critic (execution-only: slop, static 0-3s, confusing payoff, copying)",
+            "/egm brainstorm (3 audience-facing V2 angles, zero critique)",
+            "/egm review full critic (execution-only: slop, static 0-3s, confusing payoff, copying, meta tutorial)",
             "/ugc reviewtest (S00 only when uses_s00_assets=True)",
             "FFmpeg mastering + video_qa.py PASS",
         ],
         "stage_c": dict(STAGE_C_CLIP_NOTES),
         "monid": monid_status(),
         "copy_policy": "borrow structural skeleton only; never copy shots, script, audio, or likeness",
+        "audience_rule": (
+            "V2 is the actual audience video (sketch, product demo, story, visual short). "
+            "TrendRadar dissection stays internal. Never a meta tutorial unless --allow-meta-content."
+        ),
     }
