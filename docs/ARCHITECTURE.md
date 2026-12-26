@@ -13,7 +13,7 @@ Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
                  prompt_compiler, linter, edl_clipper, footage_remix,
                  ffmpeg_renderer, delivery, onboarding, research,
                  growth, shortform, testreview, ugc_qc, remake, video_qa,
-                 source_dissect, code_animation, feedback, analytics, critic, iterate}.py
+                 source_dissect, feedback, analytics, critic, iterate}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v
@@ -84,10 +84,6 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
    - Sources moving video via `yt-dlp`, optional Pexels/Pixabay (`PEXELS_API_KEY` / `PIXABAY_API_KEY` unset = `skipped`), or local files. Wikimedia Commons is fail-closed (`REMAKE-WIKIMEDIA-BLOCKED`) unless `--allow-wikimedia-broll`.
    - Visual-Beat Relevance Gate matches clips to `source_visual_spec` anchors; generic words (`cat`/`video`/`clip`) cannot score coverage 1.0. Unmatched core anchors fail with `REMAKE-VISUAL-MISMATCH` unless `--allow-unmatched-broll`.
    - Default reframe is full-bleed 9:16 crop (`scale=W:H:force_original_aspect_ratio=increase,crop=W:H`). `video_qa` fails `QA-LETTERBOX-DETECTED` on black/blurry bars unless `--allow-letterbox`. Static Ken Burns slideshow is blocked unless `--allow-static-slideshow`. Never Grok video.
-6. **Code-Animation Render (`studio/code_animation.py`, `muse7agency code-anim`)**:
-   - First-class Mode 3 route `code_animation_render` beside real-footage remix / Seedance / stylized composite / opt-in Ken Burns. Recommended when `visual_style=animation_2d_3d` or overlay/anchor tokens name an engine (`kinetic_meme_2d`, `pixel_sim_explainer`, `threejs_retro_3d`). Explicit `--route code_animation_render --engine …` always wins. Stylized-meme 1:1 still defaults to Seedance (`REMAKE-ROUTE-MISMATCH` on stock mashup). Never Grok `GenerateVideo`.
-   - Self-contained HTML/JS scene with `window.__renderFrame(frame, fps)`. Headless Chrome DevTools captures PNG frames (software WebGL + 2D fallback); FFmpeg muxes H.264 `yuv420p` BT.709 tv + AAC lavfi ambient (`-23 LUFS`) `+faststart`. Missing Chrome/FFmpeg fail closed with an install hint. Zero pip / Remotion.
-   - Engines: `kinetic_meme_2d` (barrel-fisheye photo or fallback, whisper word timestamps, waving 2D hands), `pixel_sim_explainer` (low-res tissue sim + full-res HUD overlay), `threejs_retro_3d` (PS1 vertex-snap/dither/fog/affine, nearest upscale, optional `.glb` `_unlit`/`_nofog` hook). `__renderFrame(frame,fps)` is a pure function of those args (seeded PRNG, no wall clock).
 
 ---
 

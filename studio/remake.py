@@ -79,7 +79,6 @@ ROUTE_REAL_FOOTAGE = "real_footage_remix"
 ROUTE_EXTERNAL_AI = "external_full_motion_ai"
 ROUTE_STYLIZED_COMPOSITE = "stylized_composite_1to1"
 ROUTE_STATIC_SLIDESHOW = "static_photo_slideshow"
-ROUTE_CODE_ANIMATION = "code_animation_render"
 DEFAULT_PRODUCTION_ROUTE = ROUTE_REAL_FOOTAGE
 SECONDARY_PRODUCTION_ROUTE = ROUTE_EXTERNAL_AI
 FIDELITY_CONCEPT_1TO1 = "concept_1to1"
@@ -559,39 +558,11 @@ def recommend_production_route(
     force_stock_remix: bool = False,
 ) -> Dict[str, Any]:
     """Pick Seedance/stylized 1:1 vs real-footage remix from a watched source spec. Never Grok video."""
-    from studio.code_animation import (
-        CODE_ANIMATION_ENGINES,
-        is_code_animation_spec,
-        recommend_code_animation_engine,
-    )
-
     fidelity = resolve_remake_fidelity(remake_fidelity)
     spec = load_source_visual_spec(source_visual_spec) or {}
-    if isinstance(source_visual_spec, dict):
-        for key in ("code_animation_engine", "engine"):
-            if source_visual_spec.get(key):
-                spec[key] = source_visual_spec[key]
     style = str(spec.get("visual_style") or "")
     stylized = is_stylized_meme_spec(spec)
     forbidden = ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW]
-    if is_code_animation_spec(spec):
-        engine = recommend_code_animation_engine(spec)
-        if engine not in CODE_ANIMATION_ENGINES:
-            engine = "kinetic_meme_2d"
-        return {
-            "route": ROUTE_CODE_ANIMATION,
-            "secondary": ROUTE_STYLIZED_COMPOSITE,
-            "alt_route": ROUTE_EXTERNAL_AI,
-            "block_stock": False,
-            "force_stock_remix": False,
-            "forbidden": forbidden,
-            "engine": engine,
-            "code_animation_engine": engine,
-            "note": (
-                "Code-driven HTML/Canvas/WebGL animation (zero AI video credits). "
-                f"Engine {engine}. Never Grok GenerateVideo."
-            ),
-        }
     if stylized and fidelity == FIDELITY_CONCEPT_1TO1:
         if force_stock_remix:
             return {
@@ -677,23 +648,6 @@ def resolve_production_route(
             "secondary": SECONDARY_PRODUCTION_ROUTE,
             "allow_static_slideshow": True,
             "forbidden": ["grok_video", "GenerateVideo"],
-            "recommended": rec,
-        }
-    from studio.code_animation import CODE_ANIMATION_ENGINES, recommend_code_animation_engine
-
-    if key in (ROUTE_CODE_ANIMATION, "code_animation", "code_anim") or key in CODE_ANIMATION_ENGINES:
-        engine = key if key in CODE_ANIMATION_ENGINES else recommend_code_animation_engine(
-            spec if isinstance(spec, dict) else None
-        )
-        if engine not in CODE_ANIMATION_ENGINES:
-            engine = "kinetic_meme_2d"
-        return {
-            "route": ROUTE_CODE_ANIMATION,
-            "engine": engine,
-            "code_animation_engine": engine,
-            "secondary": ROUTE_STYLIZED_COMPOSITE,
-            "allow_static_slideshow": False,
-            "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW],
             "recommended": rec,
         }
     if key in (
@@ -945,7 +899,6 @@ def plan_remake(
     persist: bool = True,
     ytdlp_runner: Any = None,
     ytdlp_which: Any = None,
-    code_animation_engine: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build an original V2 plan: lock preserve_core, then borrow skeleton, never copy the source."""
     src = dict(source or {})
@@ -976,10 +929,6 @@ def plan_remake(
         spec = unverified_source_spec(reason="allow_unverified_source")
     elif not spec_is_verified(spec) and not allow_unverified_source:
         raise unverified_source_error()
-    if code_animation_engine:
-        spec["code_animation_engine"] = str(code_animation_engine)
-        if not production_route:
-            production_route = ROUTE_CODE_ANIMATION
 
     fidelity = resolve_remake_fidelity(remake_fidelity, source=src)
     rec = recommend_production_route(spec, fidelity, force_stock_remix=force_stock_remix)
@@ -1084,11 +1033,6 @@ def plan_remake(
         "secondary_route": route_info["secondary"],
         "allow_static_slideshow": bool(route_info.get("allow_static_slideshow")),
         "forbidden_routes": list(route_info.get("forbidden") or []),
-        "code_animation_engine": (
-            str(route_info.get("code_animation_engine") or route_info.get("engine") or "")
-            if route_info["route"] == ROUTE_CODE_ANIMATION
-            else None
-        ),
         "anti_plagiarism": True,
         "uses_s00_assets": uses_assets,
         "uses_character_assets": uses_assets,
@@ -1632,7 +1576,6 @@ def produce_remake(
     allow_wikimedia_broll: bool = False,
     allow_letterbox: bool = False,
     source_visual_spec: Optional[Any] = None,
-    code_animation_engine: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Produce Mode 3 V2 via real-footage remix. Static slideshow is opt-in only."""
     from studio.footage_remix import produce_real_footage_remix
@@ -1661,7 +1604,6 @@ def produce_remake(
             persist=persist,
             ytdlp_runner=ytdlp_runner,
             ytdlp_which=ytdlp_which,
-            code_animation_engine=code_animation_engine,
         )
     else:
         spec = load_source_visual_spec(source_visual_spec) or load_source_visual_spec(
@@ -1694,16 +1636,6 @@ def produce_remake(
         resolved_plan["allow_unverified_source"] = bool(allow_unverified_source)
         resolved_plan["force_stock_remix"] = bool(force_stock_remix)
     spec = load_source_visual_spec(resolved_plan.get("source_visual_spec")) or {}
-    engine_name = str(
-        code_animation_engine
-        or resolved_plan.get("code_animation_engine")
-        or ""
-    ).strip()
-    if engine_name:
-        spec["code_animation_engine"] = engine_name
-        resolved_plan["code_animation_engine"] = engine_name
-        if not production_route:
-            production_route = ROUTE_CODE_ANIMATION
     if not spec_is_verified(spec) and not allow_unverified_source:
         raise unverified_source_error()
     fidelity = resolve_remake_fidelity(remake_fidelity, plan=resolved_plan)
@@ -1740,27 +1672,6 @@ def produce_remake(
         }
         if persist and data_dir is not None:
             _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
-        return payload
-    if route_info["route"] == ROUTE_CODE_ANIMATION:
-        from studio.code_animation import produce_code_animation, scene_spec_from_plan
-
-        scene = scene_spec_from_plan(
-            resolved_plan,
-            spec,
-            engine=str(route_info.get("code_animation_engine") or route_info.get("engine") or engine_name or ""),
-        )
-        dest = Path(dest_dir) if dest_dir is not None else (
-            Path(data_dir) / "remake" / "code_anim" if data_dir is not None else None
-        )
-        payload = produce_code_animation(scene, dest_dir=dest)
-        payload["production_route"] = ROUTE_CODE_ANIMATION
-        payload["source_visual_spec"] = spec
-        if persist and data_dir is not None:
-            slim = {k: v for k, v in payload.items() if k not in {"audio_command", "ffmpeg_command"}}
-            _write_remake_state(
-                Path(data_dir),
-                {"plan": resolved_plan, "produce": slim, "updated_at": now_iso()},
-            )
         return payload
     if route_info["route"] in (ROUTE_EXTERNAL_AI, ROUTE_STYLIZED_COMPOSITE):
         payload = _stylized_composite_pack(resolved_plan, spec)
@@ -1818,8 +1729,6 @@ def build_remake_hub() -> Dict[str, Any]:
         ],
         "production_route": DEFAULT_PRODUCTION_ROUTE,
         "secondary_route": SECONDARY_PRODUCTION_ROUTE,
-        "code_animation_route": ROUTE_CODE_ANIMATION,
-        "code_animation_engines": ["kinetic_meme_2d", "pixel_sim_explainer", "threejs_retro_3d"],
         "remake_fidelity": DEFAULT_REMAKE_FIDELITY,
         "forbidden_routes": ["static_photo_slideshow", "grok_video", "GenerateVideo"],
         "skip_character_visual": True,
@@ -1836,7 +1745,6 @@ def build_remake_hub() -> Dict[str, Any]:
             "/egm review (execution-only; never cut preserve_core; EGM-META blocks tutorial V2)",
             "/ugc reviewtest (only uses_s00_assets=True; else skipped not_applicable)",
             "real_footage_remix produce (yt-dlp / stock / local) + video_qa.py PASS",
-            "code_animation_render produce (HTML/Canvas/WebGL __renderFrame + FFmpeg, zero AI video credits)",
         ],
         "gates": [
             "lock preserve_core (Jiwa Viral, do-not-cut)",

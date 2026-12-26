@@ -124,9 +124,6 @@ muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode pro
 muse7agency remake search --query "sketsa anak kost" --json
 muse7agency remake plan --query "review kopi susu" --formula F03 --json
 muse7agency remake produce --source-video ~/workspace/footage/src.mp4 --json
-muse7agency remake produce --route code_animation_render --engine kinetic_meme_2d --allow-unverified-source --json
-muse7agency code-anim --engine pixel_sim_explainer --aspect 9:16 --duration 5 --json
-muse7agency code-anim --engine threejs_retro_3d --aspect 1:1 --duration 5 --json
 muse7agency remake gates --json
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
 muse7agency studio clip --source ~/workspace/podcast.mp4 --extract --no-packaging
@@ -169,7 +166,7 @@ Remake Viral mencari sumber yang sudah terbukti, membedah rumus TrendRadar `F01`
 - `/remake search` memakai TrendRadar, tautan atau file manual, dan Monid Free Social jika `MONID_API_KEY` terpasang. Kunci kosong = `skipped`, fallback TrendRadar plus tautan manual. Jangan pernah echo kuncinya. Query contoh: `"sketsa anak kost"`, `"review kopi susu"`.
 - `/remake dissect` menonton video sumber (file atau URL via `yt-dlp`), menulis contact sheet plus `source_visual_spec.json`. Tanpa `source_visual_verified=true`, plan/produce/gates HARD FAIL `REMAKE-SOURCE-UNVERIFIED` (caption/bio bukan FACT). `--allow-unverified-source` hanya tes offline: stamp WARN/BLOCKED, bukan PASS.
 - `/remake plan` kunci 1–2 elemen sakral `preserve_core` dari frame yang ditonton, fidelity `concept_1to1` (default) atau `loose_formula`, lalu `/egm brainstorm` 3 sudut V2 *untuk penonton* tanpa kritik. `--preserve-core` bisa diulang sampai 2 kali. `--fidelity concept_1to1|loose_formula`.
-- `/remake produce` rute **Real-Footage Remix** untuk footage dunia nyata (crop 9:16 penuh, bukan letterbox 16:9). Konsep stylized/meme/fisheye 1:1 diarahkan ke Seedance 2.6 / `stylized_composite_1to1` (`REMAKE-ROUTE-MISMATCH` jika mash stock, kecuali `--force-stock-remix`). Animasi 2D/3D terprogram memakai rute `code_animation_render` (`kinetic_meme_2d`, `pixel_sim_explainer`, `threejs_retro_3d`) lewat `--route`/`--engine` atau `muse7agency code-anim` — Chrome headless + FFmpeg, tanpa kredit video AI. Wikimedia Commons diblokir (`REMAKE-WIKIMEDIA-BLOCKED`) kecuali `--allow-wikimedia-broll`. Visual anchors wajib spesifik (`REMAKE-VISUAL-MISMATCH`). Slideshow Ken Burns ("gambar bergerak") diblokir kecuali `--allow-static-slideshow`. Dilarang Grok video.
+- `/remake produce` rute **Real-Footage Remix** untuk footage dunia nyata (crop 9:16 penuh, bukan letterbox 16:9). Konsep stylized/meme/fisheye 1:1 diarahkan ke Seedance 2.6 / `stylized_composite_1to1` (`REMAKE-ROUTE-MISMATCH` jika mash stock, kecuali `--force-stock-remix`). Wikimedia Commons diblokir (`REMAKE-WIKIMEDIA-BLOCKED`) kecuali `--allow-wikimedia-broll`. Visual anchors wajib spesifik (`REMAKE-VISUAL-MISMATCH`). Slideshow Ken Burns ("gambar bergerak") diblokir kecuali `--allow-static-slideshow`. Dilarang Grok video.
 - Stage C wajib: gerak kamera 0–3 detik (`zoom/push-in` untuk JP/KR classy, `shake` untuk lomba AI; jangan statis); SFX hemat (`bell_chime` atau diegetik; hindari `whoosh`/`glitch`/`bass_drop`); jangan paksa cut-on-beat.
 - Gate berurutan: `/egm brainstorm` (divergen, 0 kritik) -> `/egm review` execution-only (slop AI, opening 0–3s statis, payoff kacau, salinan mentah, slideshow statis; dilarang merapikan `preserve_core`) -> `/ugc reviewtest` hanya jika `uses_s00_assets=True` (kalau False: `skipped` `not_applicable`, tidak memblokir) -> FFmpeg mastering plus `video_qa.py` PASS.
 
