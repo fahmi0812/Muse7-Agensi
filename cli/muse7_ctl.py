@@ -2586,6 +2586,57 @@ def _print_json_cmd(res: Any, as_json: bool, label: str) -> None:
         print(payload)
 
 
+def cmd_code_anim(args: argparse.Namespace) -> None:
+    from studio.code_animation import (
+        CodeAnimationError,
+        default_scene_spec,
+        produce_code_animation,
+        validate_scene_spec,
+    )
+
+    as_json = bool(getattr(args, "json", False))
+    try:
+        spec_raw = _load_json_arg(getattr(args, "spec_file", None)) if getattr(args, "spec_file", None) else None
+        if spec_raw is None:
+            spec = default_scene_spec(
+                str(getattr(args, "engine", None) or "kinetic_meme_2d"),
+                title=str(getattr(args, "title", None) or "code animation"),
+                duration_sec=float(getattr(args, "duration", 5.0) or 5.0),
+                fps=int(getattr(args, "fps", 30) or 30),
+                aspect=str(getattr(args, "aspect", None) or "9:16"),
+                subject_image=getattr(args, "subject_image", None),
+                mesh_url=getattr(args, "mesh", None),
+            )
+        else:
+            if getattr(args, "engine", None):
+                spec_raw["engine"] = args.engine
+            if getattr(args, "subject_image", None):
+                spec_raw["subject_image"] = args.subject_image
+            if getattr(args, "mesh", None):
+                spec_raw["mesh_url"] = args.mesh
+            spec = validate_scene_spec(spec_raw)
+        res = produce_code_animation(
+            spec,
+            dest_dir=Path(args.dest_dir) if getattr(args, "dest_dir", None) else None,
+            output_mp4=Path(args.output) if getattr(args, "output", None) else None,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            keep_frames=bool(getattr(args, "keep_frames", False)),
+        )
+        _print_json_cmd(res, as_json, "CodeAnim")
+        sys.exit(0 if res.get("ok") else 12)
+    except CodeAnimationError as exc:
+        err_payload = {"ok": False, "error": str(exc), "error_code": exc.error_code}
+        _print_json_cmd(err_payload, as_json, "CodeAnim")
+        sys.exit(12)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError, OSError, json.JSONDecodeError) as exc:
+        err_payload = {"ok": False, "error": str(exc)}
+        code = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+        if code:
+            err_payload["error_code"] = str(code)
+        _print_json_cmd(err_payload, as_json, "CodeAnim")
+        sys.exit(1)
+
+
 def cmd_remake(args: argparse.Namespace) -> None:
     from core.config import load_config
     from studio.remake import (
@@ -2652,6 +2703,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 allow_unverified_source=bool(getattr(args, "allow_unverified_source", False)),
                 force_stock_remix=bool(getattr(args, "force_stock_remix", False)),
                 data_dir=cfg.data_dir,
+                code_animation_engine=getattr(args, "engine", None),
             )
         elif action == "produce":
             plan = _load_json_arg(getattr(args, "plan_json", None))
@@ -2686,6 +2738,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 allow_wikimedia_broll=bool(getattr(args, "allow_wikimedia_broll", False)),
                 allow_letterbox=bool(getattr(args, "allow_letterbox", False)),
                 source_visual_spec=_load_json_arg(getattr(args, "source_visual_spec", None)),
+                code_animation_engine=getattr(args, "engine", None),
             )
         elif action == "gates":
             plan = _load_json_arg(getattr(args, "plan_json", None))
@@ -3008,7 +3061,36 @@ def main() -> None:
     mp_parser.add_argument("--resolution", type=str, default="1080x1920", help="Resolution WxH")
     mp_parser.add_argument("--output-dir", type=str, help="Output directory for scene files")
     mp_parser.add_argument("--write", action="store_true", help="Write scene files to output directory")
+    mp_parser.add_argument(
+        "--engine",
+        type=str,
+        default=None,
+        help="Optional code_animation_render engine (kinetic_meme_2d, pixel_sim_explainer, threejs_retro_3d)",
+    )
     mp_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    ca_parser = subparsers.add_parser(
+        "code-anim",
+        help="Render a deterministic code_animation_render MP4 (kinetic_meme_2d, pixel_sim_explainer, threejs_retro_3d)",
+    )
+    ca_parser.add_argument(
+        "--engine",
+        type=str,
+        default="kinetic_meme_2d",
+        help="Engine preset: kinetic_meme_2d, pixel_sim_explainer, threejs_retro_3d",
+    )
+    ca_parser.add_argument("--title", type=str, default="code animation", help="Scene title")
+    ca_parser.add_argument("--duration", type=float, default=5.0, help="Duration in seconds (1-12)")
+    ca_parser.add_argument("--fps", type=int, default=30, help="Frames per second")
+    ca_parser.add_argument("--aspect", type=str, default="9:16", help="9:16, 1:1, or 16:9")
+    ca_parser.add_argument("--spec-file", type=str, default=None, help="JSON scene spec path")
+    ca_parser.add_argument("--subject-image", type=str, default=None, help="Optional subject still for kinetic_meme_2d")
+    ca_parser.add_argument("--mesh", type=str, default=None, help="Optional local .glb/.gltf path hook for threejs_retro_3d")
+    ca_parser.add_argument("--dest-dir", type=str, default=None, help="Work/output directory")
+    ca_parser.add_argument("--output", type=str, default=None, help="Output MP4 path")
+    ca_parser.add_argument("--dry-run", action="store_true", help="Write HTML + FFmpeg command, skip Chrome render")
+    ca_parser.add_argument("--keep-frames", action="store_true", help="Keep PNG frames after mux")
+    ca_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     ri_parser = subparsers.add_parser("research-ingest", help="Ingest cloud web research with CAPTCHA check and taint guard")
     ri_parser.add_argument("--url", type=str, required=True, help="Source URL")
@@ -3176,7 +3258,16 @@ def main() -> None:
         "--route",
         type=str,
         default=None,
-        help="Production route: real_footage_remix (default), external_full_motion_ai, or static_photo_slideshow",
+        help=(
+            "Production route: real_footage_remix (default), external_full_motion_ai, "
+            "stylized_composite_1to1, code_animation_render, or static_photo_slideshow"
+        ),
+    )
+    remake_parser.add_argument(
+        "--engine",
+        type=str,
+        default=None,
+        help="code_animation_render engine: kinetic_meme_2d, pixel_sim_explainer, threejs_retro_3d",
     )
     remake_parser.add_argument("--force-720p", action="store_true", help="Force 720p remix profile")
     remake_parser.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
@@ -3383,6 +3474,8 @@ def main() -> None:
         else:
             print(f"Status: {res['status']} | Score: {res['score']}/100 | Files: {res['files_audited']}")
         sys.exit(0 if res["score"] >= 70 else 1)
+    elif args.subcommand == "code-anim":
+        cmd_code_anim(args)
     elif args.subcommand == "motion-plan":
         from tools.motion_pipeline import generate_motion_plan
 
@@ -3393,6 +3486,7 @@ def main() -> None:
             resolution=args.resolution,
             output_dir=Path(args.output_dir) if args.output_dir else None,
             write_files=args.write,
+            engine=getattr(args, "engine", None),
         )
         if getattr(args, "json", False):
             print(json.dumps(res, indent=2))

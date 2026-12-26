@@ -6,10 +6,13 @@ description: Build programmatic motion-graphics videos via muse7agency studio br
 
 # Creative Code-Motion Pipeline
 
-Create deterministic motion-graphics `.mp4` videos and 6-platform distribution packs on headless `/home/hatch` VMs with zero browser or X11 dependencies.
+Produce deterministic `.mp4` from code. Prefer `code_animation_render` (zero AI video credits). Never Grok GenerateVideo.
 
-## Execution Steps
-1. Compile a programmatic brief via `muse7agency studio brief --mode programmatic` (`--spec-file` or `--prompt`, `--style`, `--aspect 9:16|16:9`, `--duration`).
-2. Advance rendering via `muse7agency studio step --episode <id> --json` (uses `assets/` presets, `camera_4axis.json` 2D motion, `-23 LUFS` `lavfi_ambient` or `-16 LUFS` speech audio, and 2-tier `.ass`/`drawtext`/`PIL` captions).
-3. Verify output streams (`-pix_fmt yuv420p`, BT.709 `tv`, `+faststart`) via fail-closed `muse7agency studio verify-media` and deliver `publish_pack.md` across YouTube Shorts, TikTok, Instagram Reels, Facebook Reels, X, and LinkedIn to `~/workspace/your_files/`.
-4. Use `muse7agency motion-plan` when an SVG `window.seekTo(t)` preview storyboard is requested.
+## Production (`code-anim`)
+1. `muse7agency code-anim --engine kinetic_meme_2d|pixel_sim_explainer|threejs_retro_3d --aspect 9:16|1:1 --duration 5 --json`
+2. Optional `--spec-file scene.json` (cues, palette, `subject_image`, `mesh_url` `.glb` hook). `--dry-run` writes HTML + FFmpeg cmd.
+3. Headless Chrome steps `window.__renderFrame(frame, fps)`; FFmpeg muxes H.264 `yuv420p` + AAC. Missing Chrome: set `MUSE7_CHROME`.
+4. Mode 3: `remake produce --route code_animation_render --engine <id>`. Recommended on `animation_2d_3d` or engine tokens. Stylized-meme 1:1 still Seedance unless `--route` override.
+
+## Fallback (no browser)
+`studio brief --mode programmatic` then `studio step`. `motion-plan --engine <id>` prints the `code-anim` command. Verify `yuv420p` +faststart via `studio verify-media`.
