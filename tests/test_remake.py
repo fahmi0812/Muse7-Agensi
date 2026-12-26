@@ -803,6 +803,8 @@ class TestRemakeAntiMeta(unittest.TestCase):
         self.assertIn("real_footage_remix", skill)
         self.assertIn("gambar bergerak", skill)
         self.assertIn("Seedance", skill)
+        self.assertIn("Wikimedia", skill)
+        self.assertIn("REMAKE-VISUAL-MISMATCH", skill)
         self.assertNotIn("GenerateVideo", skill)
 
     def test_internal_blueprint_stays_hidden_from_original_v2(self):

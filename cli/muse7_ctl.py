@@ -2650,6 +2650,10 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 force_720p=bool(getattr(args, "force_720p", False)),
                 dest_dir=Path(args.dest_dir) if getattr(args, "dest_dir", None) else None,
                 data_dir=cfg.data_dir,
+                allow_unmatched_broll=bool(getattr(args, "allow_unmatched_broll", False)),
+                silent_ok=bool(getattr(args, "silent_ok", False)),
+                bgm=Path(args.bgm) if getattr(args, "bgm", None) else None,
+                clip_map=_load_json_arg(getattr(args, "clip_map", None)),
             )
         elif action == "gates":
             plan = _load_json_arg(getattr(args, "plan_json", None))
@@ -3137,6 +3141,23 @@ def main() -> None:
     )
     remake_parser.add_argument("--force-720p", action="store_true", help="Force 720p remix profile")
     remake_parser.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    remake_parser.add_argument(
+        "--allow-unmatched-broll",
+        action="store_true",
+        help="Override Visual-Beat Relevance Gate (otherwise unmatched footage is REMAKE-VISUAL-MISMATCH)",
+    )
+    remake_parser.add_argument(
+        "--silent-ok",
+        action="store_true",
+        help="Allow mid/tail dead silence >= 1.5s in video_qa (default: fail-closed)",
+    )
+    remake_parser.add_argument("--bgm", type=str, default=None, help="Optional BGM bed ducked under clip audio")
+    remake_parser.add_argument(
+        "--clip-map",
+        type=str,
+        default=None,
+        help="JSON object mapping clip stems/paths to visual_anchors",
+    )
     remake_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     clip_parser = subparsers.add_parser(

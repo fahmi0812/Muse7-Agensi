@@ -1127,8 +1127,13 @@ def build_extract_audio_ffmpeg_command(
     out_m4a: Path,
     start_sec: float,
     duration_sec: float,
+    fade_sec: float = 0.0,
 ) -> List[str]:
     """Build low-memory audio-only (-vn) loudnorm extraction command."""
+    af = "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11"
+    fade_af = _audio_edge_fade_filter(duration_sec, fade_sec)
+    if fade_af:
+        af = f"{af},{fade_af}"
     return [
         "ffmpeg",
         "-nostdin",
@@ -1150,7 +1155,7 @@ def build_extract_audio_ffmpeg_command(
         "-sn",
         "-dn",
         "-af",
-        "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
+        af,
         "-c:a",
         "aac",
         "-b:a",
@@ -1234,6 +1239,7 @@ def _packaging_video_chain(
     subtitle_cues: List[Dict[str, Any]],
     overlay_dir: Optional[Path],
     font_path: Optional[str],
+    ass_path: Optional[Path] = None,
 ) -> Tuple[str, str]:
     """Append push-in + overlays after [vout]. Returns (graph_suffix, output_label)."""
     label = "vout"
@@ -1242,38 +1248,53 @@ def _packaging_video_chain(
         nxt = "vzoom"
         parts.append(f"[{label}]{_push_in_filter(width, height)}[{nxt}]")
         label = nxt
-    can_text = bool(font_path and overlay_dir is not None and (hook_text or subtitle_cues))
-    if can_text:
-        assert overlay_dir is not None
-        font = str(font_path)
-        is_portrait = height >= width
-        if hook_text:
-            hook_file = _write_overlay_textfile(overlay_dir, "hook.txt", hook_text)
-            nxt = "vhook"
-            y_frac = 0.10 if is_portrait else 0.08
-            f_size = max(28, int(height * 0.036))
-            parts.append(
-                f"[{label}]{_drawtext_filter(hook_file, font, y_frac=y_frac, fontsize=f_size, enable='between(t,0,3.0)')}[{nxt}]"
-            )
-            label = nxt
-        for idx, cue in enumerate(subtitle_cues[:8]):
-            body = str(cue.get("text") or "").strip()
-            if not body:
-                continue
-            t0 = float(cue.get("start_sec") or 0.0)
-            t1 = max(t0 + 0.35, float(cue.get("end_sec") or (t0 + 1.0)))
-            sub_file = _write_overlay_textfile(overlay_dir, f"sub_{idx}.txt", body)
-            nxt = f"vsub{idx}"
-            y_frac = 0.78 if is_portrait else 0.82
-            f_size = max(24, int(height * 0.032))
-            enable = f"between(t,{t0:.3f},{t1:.3f})"
-            parts.append(
-                f"[{label}]{_drawtext_filter(sub_file, font, y_frac=y_frac, fontsize=f_size, enable=enable)}[{nxt}]"
-            )
-            label = nxt
+    if ass_path is not None:
+        nxt = "vass"
+        parts.append(f"[{label}]ass=filename='{_escape_filter_path(Path(ass_path))}'[{nxt}]")
+        label = nxt
+    else:
+        can_text = bool(font_path and overlay_dir is not None and (hook_text or subtitle_cues))
+        if can_text:
+            assert overlay_dir is not None
+            font = str(font_path)
+            is_portrait = height >= width
+            if hook_text:
+                hook_file = _write_overlay_textfile(overlay_dir, "hook.txt", hook_text)
+                nxt = "vhook"
+                y_frac = 0.10 if is_portrait else 0.08
+                f_size = max(28, int(height * 0.036))
+                parts.append(
+                    f"[{label}]{_drawtext_filter(hook_file, font, y_frac=y_frac, fontsize=f_size, enable='between(t,0,3.0)')}[{nxt}]"
+                )
+                label = nxt
+            for idx, cue in enumerate(subtitle_cues[:8]):
+                body = str(cue.get("text") or "").strip()
+                if not body:
+                    continue
+                t0 = float(cue.get("start_sec") or 0.0)
+                t1 = max(t0 + 0.35, float(cue.get("end_sec") or (t0 + 1.0)))
+                sub_file = _write_overlay_textfile(overlay_dir, f"sub_{idx}.txt", body)
+                nxt = f"vsub{idx}"
+                y_frac = 0.78 if is_portrait else 0.82
+                f_size = max(24, int(height * 0.032))
+                enable = f"between(t,{t0:.3f},{t1:.3f})"
+                parts.append(
+                    f"[{label}]{_drawtext_filter(sub_file, font, y_frac=y_frac, fontsize=f_size, enable=enable)}[{nxt}]"
+                )
+                label = nxt
     if not parts:
         return "", "vout"
     return ";" + ";".join(parts), label
+
+
+def _audio_edge_fade_filter(duration_sec: float, fade_sec: float) -> str:
+    """Short fade-in/out to kill pops at beat cuts without changing duration."""
+    dur = max(0.05, float(duration_sec))
+    fade = min(max(0.0, float(fade_sec)), dur / 4.0)
+    if fade < 0.02:
+        return ""
+    st_out = max(0.0, dur - fade)
+    return f"afade=t=in:d={fade:.3f},afade=t=out:st={st_out:.3f}:d={fade:.3f}"
 
 
 def build_extract_ffmpeg_command(
@@ -1293,6 +1314,8 @@ def build_extract_ffmpeg_command(
     overlay_dir: Optional[Path] = None,
     sfx: str = "none",
     font_path: Optional[str] = None,
+    ass_path: Optional[Path] = None,
+    audio_fade_sec: float = 0.0,
 ) -> List[str]:
     """Build memory-safe input-seek (-ss before -i) FFmpeg clip extraction command."""
     # Always cap decoder/filter/encoder threading to 1 to stay well under 235 MiB PGID RSS at 1080p.
@@ -1300,6 +1323,9 @@ def build_extract_ffmpeg_command(
     sfx_n = resolve_clip_sfx(sfx)
     cues = [c for c in (subtitle_cues or []) if isinstance(c, dict) and str(c.get("text") or "").strip()]
     hook_line = str(hook_text or "").strip()
+    if ass_path is not None:
+        hook_line = ""
+        cues = []
     want_chime = bool(has_audio and sfx_n == "bell_chime")
     pack_suffix, v_label = _packaging_video_chain(
         width=int(width),
@@ -1309,6 +1335,7 @@ def build_extract_ffmpeg_command(
         subtitle_cues=cues,
         overlay_dir=overlay_dir,
         font_path=font_path,
+        ass_path=ass_path,
     )
     use_fc = reframe == "pillarbox" or bool(pack_suffix) or want_chime
 
@@ -1343,13 +1370,15 @@ def build_extract_ffmpeg_command(
             fc = _crop_graph(width, height)
         fc = fc + pack_suffix
         audio_label = ""
+        fade_af = _audio_edge_fade_filter(duration_sec, audio_fade_sec)
         if want_chime:
             ain = "1:a:0" if audio_input_path is not None else "0:a:0"
+            fade_tail = f",{fade_af}" if fade_af else ""
             fc += (
                 f";aevalsrc=exprs='0.15*sin(2*PI*1760*t)*exp(-12*t)':s=48000:d=0.18[chime];"
                 f"[{ain}]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a0];"
                 f"[a0][chime]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-                f"alimiter=limit=0.97[aout]"
+                f"alimiter=limit=0.97{fade_tail}[aout]"
             )
             audio_label = "aout"
         cmd.extend(["-filter_complex", fc, "-map", f"[{v_label}]"])
@@ -1369,15 +1398,19 @@ def build_extract_ffmpeg_command(
                         "2",
                     ]
                 )
-            elif audio_input_path is not None:
+            elif audio_input_path is not None and not fade_af:
                 cmd.extend(["-map", "1:a:0", "-c:a", "copy"])
             else:
+                ain = "1:a:0" if audio_input_path is not None else "0:a:0"
+                af = "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11"
+                if fade_af:
+                    af = f"{af},{fade_af}" if audio_input_path is None else fade_af
                 cmd.extend(
                     [
                         "-map",
-                        "0:a:0",
+                        ain,
                         "-af",
-                        "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
+                        af,
                         "-c:a",
                         "aac",
                         "-b:a",
@@ -1396,16 +1429,21 @@ def build_extract_ffmpeg_command(
             f"crop={width}:{height},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
         )
         cmd.extend(["-vf", vf, "-map", "0:v:0"])
+        fade_af = _audio_edge_fade_filter(duration_sec, audio_fade_sec)
         if has_audio:
-            if audio_input_path is not None:
+            if audio_input_path is not None and not fade_af:
                 cmd.extend(["-map", "1:a:0", "-c:a", "copy"])
             else:
+                ain = "1:a:0" if audio_input_path is not None else "0:a:0"
+                af = "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11"
+                if fade_af:
+                    af = f"{af},{fade_af}" if audio_input_path is None else fade_af
                 cmd.extend(
                     [
                         "-map",
-                        "0:a:0",
+                        ain,
                         "-af",
-                        "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11",
+                        af,
                         "-c:a",
                         "aac",
                         "-b:a",
