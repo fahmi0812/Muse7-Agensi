@@ -123,6 +123,8 @@ muse7agency remake search --query "hook produk" --json
 muse7agency remake plan --query "hook produk" --formula F03 --json
 muse7agency remake gates --json
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
+muse7agency studio clip --source ~/workspace/podcast.mp4 --extract --no-packaging
+muse7agency studio clip --source ~/workspace/podcast.mp4 --extract --sfx bell_chime --hook-text "3 detik pertama"
 muse7agency clip --json
 muse7agency studio learn --source qa_miss --rule "Jangan buka hook dengan sapaan generik" --topic dns --json
 muse7agency studio publish record --hook H02 --format 9:16 --views 800 --empty-views 700 --follows 30 --json

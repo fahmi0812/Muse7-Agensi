@@ -1181,6 +1181,59 @@ def _studio_qc(args: argparse.Namespace, trace_id: str) -> int:
     return int(ExitCode.OK) if ready else int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
 
 
+def _clip_packaging_kwargs(args: argparse.Namespace) -> Dict[str, Any]:
+    packaging = not bool(getattr(args, "no_packaging", False))
+    return {
+        "packaging": packaging,
+        "trim_dead_air": packaging and not bool(getattr(args, "no_trim_dead_air", False)),
+        "push_in": packaging and not bool(getattr(args, "no_push_in", False)),
+        "hook_overlay": packaging and not bool(getattr(args, "no_hook_overlay", False)),
+        "burn_subtitles": packaging and not bool(getattr(args, "no_subtitles", False)),
+        "hook_text": getattr(args, "hook_text", None),
+        "sfx": getattr(args, "sfx", None) or "none",
+    }
+
+
+def _add_clip_packaging_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--no-packaging",
+        action="store_true",
+        help="Disable TrendRadar Stage C packaging (dead-air trim, static push-in, hook, subs)",
+    )
+    parser.add_argument(
+        "--no-trim-dead-air",
+        action="store_true",
+        help="Keep leading 0-3s dead air (default: auto-trim)",
+    )
+    parser.add_argument(
+        "--no-push-in",
+        action="store_true",
+        help="Do not apply 1.00x-1.06x opening push-in on static clips",
+    )
+    parser.add_argument(
+        "--no-hook-overlay",
+        action="store_true",
+        help="Skip the 0-3s 1-line hook overlay",
+    )
+    parser.add_argument(
+        "--no-subtitles",
+        action="store_true",
+        help="Skip transcript subtitle burn-in",
+    )
+    parser.add_argument(
+        "--hook-text",
+        type=str,
+        default=None,
+        help="Override the 1-line opening hook overlay",
+    )
+    parser.add_argument(
+        "--sfx",
+        type=str,
+        default="none",
+        help="Natural audio (none, default) or optional bell_chime. Never whoosh/glitch/bass_drop",
+    )
+
+
 def _studio_clip(args: argparse.Namespace, trace_id: str) -> int:
     from studio.edl_clipper import clip_video
 
@@ -1193,6 +1246,7 @@ def _studio_clip(args: argparse.Namespace, trace_id: str) -> int:
         reframe=args.reframe,
         force_720p=bool(getattr(args, "force_720p", False)),
         dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+        **_clip_packaging_kwargs(args),
     )
     rc = int(res.get("exit_code", ExitCode.OK))
     ok = bool(res.get("ok"))
@@ -2065,6 +2119,7 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_clip.add_argument("--reframe", choices=["pillarbox", "crop"], default=None, help="Reframing mode")
     p_clip.add_argument("--force-720p", action="store_true", help="Force 720p extraction profile")
     p_clip.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
+    _add_clip_packaging_args(p_clip)
     p_clip.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_list = st_sub.add_parser("list", help="List studio episodes")
@@ -2628,6 +2683,7 @@ def cmd_clip(args: argparse.Namespace) -> None:
                 extract=bool(getattr(args, "extract", False)),
                 top_k=int(getattr(args, "top_k", 3) or 3),
                 aspect_ratio=getattr(args, "aspect", None) or "9:16",
+                **_clip_packaging_kwargs(args),
             )
             hub = build_clipper_sosmed_hub(cfg, home_dir=eff_home)
             res = {
@@ -3031,6 +3087,7 @@ def main() -> None:
     clip_parser.add_argument("--top-k", type=int, default=3, help="Number of top non-overlapping clips")
     clip_parser.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
     clip_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
+    _add_clip_packaging_args(clip_parser)
     clip_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     sosmed_parser = subparsers.add_parser(
