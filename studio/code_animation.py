@@ -204,6 +204,42 @@ def _default_palette(engine: str) -> Dict[str, str]:
     }
 
 
+def parse_whisper_words(raw: Any) -> List[Dict[str, Any]]:
+    """Normalize faster-whisper / whisperX word timestamps into [{word,start,end}]."""
+    items: List[Any] = []
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, dict):
+        if isinstance(raw.get("words"), list):
+            items = list(raw.get("words") or [])
+        elif isinstance(raw.get("segments"), list):
+            for seg in raw.get("segments") or []:
+                if isinstance(seg, dict) and isinstance(seg.get("words"), list):
+                    items.extend(seg.get("words") or [])
+    out: List[Dict[str, Any]] = []
+    for item in items[:96]:
+        if not isinstance(item, dict):
+            continue
+        word = str(item.get("word") or item.get("text") or "").strip()[:24]
+        if not word:
+            continue
+        start = max(0.0, float(item.get("start") or 0.0))
+        end = max(start, float(item.get("end") or start + 0.28))
+        out.append({"word": word, "start": round(start, 4), "end": round(end, 4)})
+    return out
+
+
+def _cues_as_words(cues: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    words: List[Dict[str, Any]] = []
+    for cue in cues:
+        text = str(cue.get("text") or "").strip()
+        if not text:
+            continue
+        start = max(0.0, float(cue.get("t") or 0.0))
+        words.append({"word": text, "start": start, "end": round(start + 0.45, 4)})
+    return words
+
+
 def default_scene_spec(
     engine: str = ENGINE_KINETIC,
     *,
@@ -218,6 +254,9 @@ def default_scene_spec(
     subject_image: Optional[str] = None,
     mesh_url: Optional[str] = None,
     seed: int = 7,
+    words: Optional[Any] = None,
+    fisheye_strength: float = 0.42,
+    affine: float = 0.85,
 ) -> Dict[str, Any]:
     """Build a parameterized JSON scene spec for one of the three engines."""
     eng = str(engine or ENGINE_KINETIC).strip().lower().replace("-", "_")
@@ -233,14 +272,24 @@ def default_scene_spec(
     dur = max(1.0, min(12.0, float(duration_sec)))
     rate = max(12, min(60, int(fps)))
     if eng == ENGINE_PIXEL:
-        internal_w, internal_h = 180, 320 if h >= w else 180
+        internal_w, internal_h = 180, 320
         if label == "1:1":
             internal_w, internal_h = 180, 180
+        elif label == "16:9":
+            internal_w, internal_h = 320, 180
     elif eng == ENGINE_RETRO:
-        internal_w = 240 if label == "1:1" else 180
-        internal_h = 240 if label == "1:1" else 320
+        if label == "1:1":
+            internal_w, internal_h = 240, 240
+        elif label == "16:9":
+            internal_w, internal_h = 320, 240
+        else:
+            internal_w, internal_h = 240, 426
     else:
         internal_w, internal_h = w, h
+    cue_list = list(cues) if cues is not None else _default_cues(eng)
+    word_list = parse_whisper_words(words) if words else []
+    if eng == ENGINE_KINETIC and not word_list:
+        word_list = _cues_as_words(cue_list)
     spec: Dict[str, Any] = {
         "engine": eng,
         "title": str(title or "code animation")[:80],
@@ -251,7 +300,10 @@ def default_scene_spec(
         "height": int(h),
         "internal_width": int(internal_w),
         "internal_height": int(internal_h),
-        "cues": list(cues) if cues is not None else _default_cues(eng),
+        "cues": cue_list,
+        "words": word_list,
+        "fisheye_strength": max(0.05, min(1.4, float(fisheye_strength if fisheye_strength is not None else 0.42))),
+        "affine": max(0.0, min(1.0, float(affine))),
         "palette": dict(palette) if palette else _default_palette(eng),
         "subject_image": str(subject_image or "") or None,
         "mesh_url": str(mesh_url or "") or None,
@@ -266,6 +318,13 @@ def validate_scene_spec(raw: Any) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("code-animation spec must be a JSON object")
     engine = str(raw.get("engine") or raw.get("code_animation_engine") or ENGINE_KINETIC)
+    affine_raw = raw.get("affine")
+    if affine_raw is True:
+        affine_val = 0.85
+    elif affine_raw is False:
+        affine_val = 0.0
+    else:
+        affine_val = float(affine_raw if affine_raw is not None else 0.85)
     spec = default_scene_spec(
         engine,
         title=str(raw.get("title") or "code animation"),
@@ -279,6 +338,12 @@ def validate_scene_spec(raw: Any) -> Dict[str, Any]:
         subject_image=str(raw.get("subject_image") or "") or None,
         mesh_url=str(raw.get("mesh_url") or raw.get("glb") or "") or None,
         seed=int(raw.get("seed") or 7),
+        words=raw.get("words")
+        or raw.get("whisper")
+        or raw.get("transcript")
+        or ({"segments": raw.get("segments")} if isinstance(raw.get("segments"), list) else None),
+        fisheye_strength=float(raw.get("fisheye_strength") if raw.get("fisheye_strength") is not None else 0.42),
+        affine=affine_val,
     )
     cues_out: List[Dict[str, Any]] = []
     for item in spec["cues"]:
@@ -347,6 +412,9 @@ def scene_spec_from_plan(
             aspect=aspect,
             cues=cues,
             subject_image=str(plan_d.get("subject_image") or "") or None,
+            words=plan_d.get("words") or spec.get("words") or v2.get("words"),
+            fisheye_strength=float(spec.get("fisheye_strength") or plan_d.get("fisheye_strength") or 0.42),
+            mesh_url=str(plan_d.get("mesh_url") or spec.get("mesh_url") or "") or None,
         )
     )
 
@@ -388,10 +456,14 @@ def build_scene_html(spec: Dict[str, Any]) -> str:
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
         f"<title>{title}</title>"
         f"<style>html,body{{margin:0;padding:0;width:{w}px;height:{h}px;overflow:hidden;background:#000;}}"
-        "canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;}</style>"
+        "canvas{image-rendering:pixelated;image-rendering:crisp-edges;}"
+        f"#c{{position:absolute;left:0;top:0;width:{w}px;height:{h}px;display:block;}}"
+        "#world,#buf,#hud{position:fixed;left:-10000px;top:0;}</style>"
         "</head><body>"
         f"<canvas id=\"c\" width=\"{w}\" height=\"{h}\"></canvas>"
-        f"<canvas id=\"buf\" width=\"{iw}\" height=\"{ih}\" style=\"display:none\"></canvas>"
+        f"<canvas id=\"world\" width=\"{iw}\" height=\"{ih}\"></canvas>"
+        f"<canvas id=\"buf\" width=\"{iw}\" height=\"{ih}\"></canvas>"
+        f"<canvas id=\"hud\" width=\"{w}\" height=\"{h}\"></canvas>"
         f"<script>window.__SCENE={_json_for_script(scene)};</script>"
         f"<script>{runtime}</script>"
         "</body></html>"
@@ -894,7 +966,15 @@ def produce_code_animation(
         if not frame_id:
             raise RuntimeError("Chrome Page.getFrameTree returned no frameId")
         session.call("Page.setDocumentContent", {"frameId": frame_id, "html": html_doc})
-        time.sleep(0.12)
+        ready_deadline = time.time() + 2.5
+        while time.time() < ready_deadline:
+            ready = session.call(
+                "Runtime.evaluate",
+                {"expression": "typeof window.__ready==='function'?window.__ready():true", "returnByValue": True},
+            )
+            if ((ready.get("result") or {}).get("value")) is True:
+                break
+            time.sleep(0.04)
         check = session.call(
             "Runtime.evaluate",
             {"expression": "typeof window.__renderFrame", "returnByValue": True},
@@ -953,3 +1033,84 @@ def produce_code_animation(
     if not qa.ok:
         raise CodeAnimationError("CODE-ANIM-QA-FAIL", "; ".join(qa.errors) or "verify_rendered_video failed")
     return payload
+
+
+def hash_render_frames(
+    spec: Optional[Dict[str, Any]] = None,
+    *,
+    frame: int = 11,
+    engine: Optional[str] = None,
+) -> Tuple[str, str]:
+    """Render the same (frame, fps) twice in one Chrome session. Return SHA-256 hex of each PNG."""
+    raw = dict(spec or {})
+    if engine:
+        raw["engine"] = engine
+    scene = validate_scene_spec(raw)
+    html_doc = build_scene_html(scene)
+    probe = probe_headless_browser()
+    if not probe.get("ok"):
+        raise CodeAnimationError("CODE-ANIM-BROWSER-MISSING", str(probe.get("error") or "browser missing"))
+    work = _scratch_root(None)
+    stamp = hashlib.sha1(f"hash:{scene['engine']}:{frame}:{time.time()}".encode("utf-8")).hexdigest()[:8]
+    user_data = Path.home() / ".muse7" / "tmp" / "c" / stamp
+    if _is_os_tmp(user_data):
+        user_data = work / f"c_{stamp}"
+    if user_data.exists():
+        shutil.rmtree(user_data, ignore_errors=True)
+    user_data.mkdir(parents=True, exist_ok=True)
+    proc: Optional[subprocess.Popen] = None
+    session: Optional[_CdpSession] = None
+    hashes: List[str] = []
+    fps = int(scene["fps"])
+    width = int(scene["width"])
+    height = int(scene["height"])
+    try:
+        proc, session = _chrome_connect(str(probe["chrome"]), user_data, width, height)
+        tree = session.call("Page.getFrameTree")
+        frame_id = str(((tree.get("frameTree") or {}).get("frame") or {}).get("id") or "")
+        if not frame_id:
+            raise RuntimeError("Chrome Page.getFrameTree returned no frameId")
+        session.call("Page.setDocumentContent", {"frameId": frame_id, "html": html_doc})
+        time.sleep(0.15)
+        kind = str(
+            (
+                (
+                    session.call(
+                        "Runtime.evaluate",
+                        {"expression": "typeof window.__renderFrame", "returnByValue": True},
+                    ).get("result")
+                    or {}
+                ).get("value")
+            )
+            or ""
+        )
+        if kind != "function":
+            raise RuntimeError("window.__renderFrame is not defined")
+        idx = max(0, int(frame))
+        for _repeat in range(2):
+            session.call(
+                "Runtime.evaluate",
+                {"expression": f"window.__renderFrame({idx},{fps})", "returnByValue": True},
+            )
+            shot = session.call(
+                "Page.captureScreenshot",
+                {
+                    "format": "png",
+                    "fromSurface": True,
+                    "captureBeyondViewport": False,
+                    "clip": {"x": 0, "y": 0, "width": width, "height": height, "scale": 1},
+                },
+                timeout_sec=20.0,
+            )
+            png = base64.b64decode(str(shot.get("data") or ""), validate=False)
+            if len(png) < 32 or png[:8] != b"\x89PNG\r\n\x1a\n":
+                raise RuntimeError("determinism screenshot was not a PNG")
+            hashes.append(hashlib.sha256(png).hexdigest())
+    finally:
+        if session is not None:
+            session.close()
+        _stop_chrome(proc)
+        shutil.rmtree(user_data, ignore_errors=True)
+    if len(hashes) != 2:
+        raise RuntimeError("determinism hash did not capture two frames")
+    return hashes[0], hashes[1]

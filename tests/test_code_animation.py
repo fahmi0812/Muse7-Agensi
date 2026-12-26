@@ -17,7 +17,9 @@ from studio.code_animation import (
     build_ffmpeg_mux_cmd,
     build_scene_html,
     default_scene_spec,
+    hash_render_frames,
     is_code_animation_spec,
+    parse_whisper_words,
     produce_code_animation,
     recommend_code_animation_engine,
     scene_spec_from_plan,
@@ -92,6 +94,9 @@ class TestSceneSpec(unittest.TestCase):
             self.assertIn(engine, html_doc)
             self.assertIn("id=\"c\"", html_doc)
             self.assertIn("id=\"buf\"", html_doc)
+            self.assertIn("id=\"world\"", html_doc)
+            self.assertIn("id=\"hud\"", html_doc)
+            self.assertIn("image-rendering:pixelated", html_doc)
 
     def test_ffmpeg_and_audio_commands(self) -> None:
         mux = build_ffmpeg_mux_cmd(
@@ -145,6 +150,42 @@ class TestSceneSpec(unittest.TestCase):
         )
         self.assertEqual(scene["engine"], ENGINE_PIXEL)
         self.assertEqual(scene["title"], "heal loop")
+
+    def test_whisper_words_and_fisheye(self) -> None:
+        words = parse_whisper_words(
+            {
+                "segments": [
+                    {
+                        "words": [
+                            {"word": "hellooo", "start": 0.4, "end": 0.9},
+                            {"text": "hiiii", "start": 1.2, "end": 1.5},
+                        ]
+                    }
+                ]
+            }
+        )
+        self.assertEqual(len(words), 2)
+        self.assertEqual(words[0]["word"], "hellooo")
+        spec = validate_scene_spec(
+            default_scene_spec(ENGINE_KINETIC, words=words, fisheye_strength=0.7, affine=0.5)
+        )
+        self.assertEqual(spec["words"][0]["word"], "hellooo")
+        self.assertAlmostEqual(spec["fisheye_strength"], 0.7)
+        self.assertAlmostEqual(spec["affine"], 0.5)
+        kinetic = validate_scene_spec(default_scene_spec(ENGINE_KINETIC))
+        self.assertGreaterEqual(len(kinetic["words"]), 1)
+
+    def test_runtime_is_frame_pure(self) -> None:
+        runtime = (REPO_ROOT / "studio" / "code_animation_runtime.js").read_text(encoding="utf-8")
+        self.assertNotIn("Date.now", runtime)
+        self.assertNotIn("Math.random", runtime)
+        self.assertNotIn("requestAnimationFrame", runtime)
+        self.assertNotIn("performance.now", runtime)
+        self.assertIn("window.__renderFrame", runtime)
+        self.assertIn("uBayer", runtime)
+        self.assertIn("__applyGLBHints", runtime)
+        self.assertIn("_unlit", runtime)
+        self.assertIn("_nofog", runtime)
 
 
 class TestMode3Routing(unittest.TestCase):
@@ -271,6 +312,20 @@ class TestMotionPlanWiring(unittest.TestCase):
         typing.get_type_hints(produce_code_animation)
         typing.get_type_hints(build_scene_html)
         typing.get_type_hints(recommend_code_animation_engine)
+
+
+class TestFrameDeterminism(unittest.TestCase):
+    def test_same_frame_hashes_equal(self) -> None:
+        from studio.code_animation import probe_headless_browser
+
+        probe = probe_headless_browser()
+        if not probe.get("ok"):
+            self.skipTest("headless Chrome/FFmpeg missing")
+        for engine in CODE_ANIMATION_ENGINES:
+            spec = default_scene_spec(engine, duration_sec=4.0, title="hash")
+            first, second = hash_render_frames(spec, frame=9)
+            self.assertEqual(first, second, msg=f"{engine} frame 9 hash mismatch")
+            self.assertEqual(len(first), 64)
 
 
 class TestSkillBudgets(unittest.TestCase):

@@ -10,7 +10,7 @@ Produce deterministic `.mp4` from code. Prefer `code_animation_render` (zero AI 
 
 ## Production (`code-anim`)
 1. `muse7agency code-anim --engine kinetic_meme_2d|pixel_sim_explainer|threejs_retro_3d --aspect 9:16|1:1 --duration 5 --json`
-2. Optional `--spec-file scene.json` (cues, palette, `subject_image`, `mesh_url` `.glb` hook). `--dry-run` writes HTML + FFmpeg cmd.
+2. Optional `--spec-file scene.json` (cues, `words` whisper JSON, `fisheye_strength`, palette, `subject_image`, `mesh_url` `.glb` `_unlit`/`_nofog`). `--dry-run` writes HTML + FFmpeg cmd.
 3. Headless Chrome steps `window.__renderFrame(frame, fps)`; FFmpeg muxes H.264 `yuv420p` + AAC. Missing Chrome: set `MUSE7_CHROME`.
 4. Mode 3: `remake produce --route code_animation_render --engine <id>`. Recommended on `animation_2d_3d` or engine tokens. Stylized-meme 1:1 still Seedance unless `--route` override.
 

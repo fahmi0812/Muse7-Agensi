@@ -2606,7 +2606,12 @@ def cmd_code_anim(args: argparse.Namespace) -> None:
                 aspect=str(getattr(args, "aspect", None) or "9:16"),
                 subject_image=getattr(args, "subject_image", None),
                 mesh_url=getattr(args, "mesh", None),
+                fisheye_strength=float(getattr(args, "fisheye", None) or 0.42),
             )
+            words_file = getattr(args, "words_file", None)
+            if words_file:
+                spec["words"] = json.loads(Path(words_file).read_text(encoding="utf-8"))
+                spec = validate_scene_spec(spec)
         else:
             if getattr(args, "engine", None):
                 spec_raw["engine"] = args.engine
@@ -2614,6 +2619,11 @@ def cmd_code_anim(args: argparse.Namespace) -> None:
                 spec_raw["subject_image"] = args.subject_image
             if getattr(args, "mesh", None):
                 spec_raw["mesh_url"] = args.mesh
+            if getattr(args, "fisheye", None) is not None:
+                spec_raw["fisheye_strength"] = args.fisheye
+            words_file = getattr(args, "words_file", None)
+            if words_file:
+                spec_raw["words"] = json.loads(Path(words_file).read_text(encoding="utf-8"))
             spec = validate_scene_spec(spec_raw)
         res = produce_code_animation(
             spec,
@@ -3085,6 +3095,8 @@ def main() -> None:
     ca_parser.add_argument("--aspect", type=str, default="9:16", help="9:16, 1:1, or 16:9")
     ca_parser.add_argument("--spec-file", type=str, default=None, help="JSON scene spec path")
     ca_parser.add_argument("--subject-image", type=str, default=None, help="Optional subject still for kinetic_meme_2d")
+    ca_parser.add_argument("--fisheye", type=float, default=None, help="Barrel fisheye strength for kinetic_meme_2d")
+    ca_parser.add_argument("--words-file", type=str, default=None, help="faster-whisper / whisperX JSON word timestamps")
     ca_parser.add_argument("--mesh", type=str, default=None, help="Optional local .glb/.gltf path hook for threejs_retro_3d")
     ca_parser.add_argument("--dest-dir", type=str, default=None, help="Work/output directory")
     ca_parser.add_argument("--output", type=str, default=None, help="Output MP4 path")

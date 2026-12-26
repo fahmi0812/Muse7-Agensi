@@ -87,7 +87,7 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
 6. **Code-Animation Render (`studio/code_animation.py`, `muse7agency code-anim`)**:
    - First-class Mode 3 route `code_animation_render` beside real-footage remix / Seedance / stylized composite / opt-in Ken Burns. Recommended when `visual_style=animation_2d_3d` or overlay/anchor tokens name an engine (`kinetic_meme_2d`, `pixel_sim_explainer`, `threejs_retro_3d`). Explicit `--route code_animation_render --engine …` always wins. Stylized-meme 1:1 still defaults to Seedance (`REMAKE-ROUTE-MISMATCH` on stock mashup). Never Grok `GenerateVideo`.
    - Self-contained HTML/JS scene with `window.__renderFrame(frame, fps)`. Headless Chrome DevTools captures PNG frames (software WebGL + 2D fallback); FFmpeg muxes H.264 `yuv420p` BT.709 tv + AAC lavfi ambient (`-23 LUFS`) `+faststart`. Missing Chrome/FFmpeg fail closed with an install hint. Zero pip / Remotion.
-   - Engines: `kinetic_meme_2d` (fisheye subject, waving 2D hands, spring kinetic type), `pixel_sim_explainer` (nearest-neighbor canvas, swarm/heal, terminal HUD), `threejs_retro_3d` (unlit low-poly WebGL, pixel upscale, snow, optional `.glb` hook).
+   - Engines: `kinetic_meme_2d` (barrel-fisheye photo or fallback, whisper word timestamps, waving 2D hands), `pixel_sim_explainer` (low-res tissue sim + full-res HUD overlay), `threejs_retro_3d` (PS1 vertex-snap/dither/fog/affine, nearest upscale, optional `.glb` `_unlit`/`_nofog` hook). `__renderFrame(frame,fps)` is a pure function of those args (seeded PRNG, no wall clock).
 
 ---
 
