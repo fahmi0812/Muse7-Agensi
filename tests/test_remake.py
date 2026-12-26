@@ -19,6 +19,7 @@ from studio.remake import (
     GATE_SEQUENCE,
     MONID_RUN_URL,
     PRESERVE_CORE_LABEL,
+    detect_egm_meta,
     evaluate_egm_brainstorm,
     evaluate_egm_review,
     evaluate_ugc_reviewtest,
@@ -71,6 +72,10 @@ class TestFourModeOnboarding(unittest.TestCase):
                 [t["wake"] for t in state["card"]["creator_tracks"]],
                 ["/ugc", "/komik", "/remake", "/clip + /sosmed"],
             )
+            remake_card = next(t for t in state["card"]["creator_tracks"] if t["id"] == "remake_viral")
+            self.assertIn("bedah hook", remake_card["note"].lower())
+            self.assertIn("internal", remake_card["note"].lower())
+            self.assertEqual(remake_card["example_query"], "sketsa anak kost")
 
     def test_step1_stores_remake_and_clipper_tracks(self):
         with tempfile.TemporaryDirectory() as td:
@@ -196,6 +201,15 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertLessEqual(len(plan["preserve_core"]["elements"]), 2)
             self.assertFalse(plan["uses_s00_assets"])
             self.assertEqual(plan["gate_sequence"], list(GATE_SEQUENCE))
+            self.assertFalse(plan["borrow"]["audience_visible"])
+            self.assertFalse(plan["internal_blueprint"]["audience_visible"])
+            self.assertTrue(plan["original_v2"]["audience_facing"])
+            self.assertEqual(plan["borrow"]["hook_0_3s"], matched["hook_0_3s"])
+            self.assertNotEqual(plan["original_v2"]["hook"], plan["borrow"]["hook_0_3s"])
+            self.assertNotIn(plan["formula_name"].lower(), plan["original_v2"]["title"].lower())
+            self.assertNotRegex(plan["original_v2"]["title"], r"\bF0[0-9]\b")
+            self.assertNotIn("formula", plan["original_v2"]["title"].lower())
+            self.assertEqual(plan["original_v2"]["title"].lower(), "emoji asmr")
 
     def test_egm_and_reviewtest_and_video_qa_fail_closed(self):
         with tempfile.TemporaryDirectory() as td:
@@ -314,6 +328,11 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertEqual(brainstorm["angle_count"], 3)
             self.assertTrue(all(a["keeps_preserve_core"] for a in brainstorm["angles"]))
             self.assertTrue(brainstorm["passed"])
+            pitch_blob = " ".join(a["pitch"] for a in brainstorm["angles"]).lower()
+            self.assertNotIn("bedah hook", pitch_blob)
+            self.assertNotIn("trendradar", pitch_blob)
+            self.assertNotIn("formula f0", pitch_blob)
+            self.assertIn("desk lighting", pitch_blob)
 
             flatten_critic = {
                 "findings": [
@@ -458,6 +477,11 @@ class TestRemakeCli(unittest.TestCase):
             self.assertEqual(plan.returncode, 0, msg=plan.stderr)
             plan_data = json.loads(plan.stdout)
             self.assertEqual(plan_data["formula_id"], "F03")
+            self.assertFalse(plan_data["borrow"]["audience_visible"])
+            self.assertTrue(plan_data["original_v2"]["audience_facing"])
+            self.assertNotIn(plan_data["formula_name"].lower(), plan_data["original_v2"]["title"].lower())
+            self.assertNotEqual(plan_data["original_v2"]["hook"], plan_data["borrow"]["hook_tension"])
+            self.assertFalse(plan_data["allow_meta_content"])
 
             plan_core = subprocess.run(
                 [
@@ -510,6 +534,29 @@ class TestRemakeCli(unittest.TestCase):
             self.assertEqual(gates_data["ugc_reviewtest"]["status"], "skipped")
             self.assertEqual(gates_data["ugc_reviewtest"]["reason"], "not_applicable")
 
+            plan_meta_flag = subprocess.run(
+                [
+                    sys.executable,
+                    str(ctl),
+                    "remake",
+                    "plan",
+                    "--query",
+                    "sketsa anak kost",
+                    "--formula",
+                    "F01",
+                    "--allow-meta-content",
+                    "--json",
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(plan_meta_flag.returncode, 0, msg=plan_meta_flag.stderr)
+            meta_flag_data = json.loads(plan_meta_flag.stdout)
+            self.assertTrue(meta_flag_data["allow_meta_content"])
+            self.assertEqual(meta_flag_data["original_v2"]["title"].lower(), "sketsa anak kost")
+
             hub = subprocess.run(
                 [sys.executable, str(ctl), "clip", "--json"],
                 cwd=str(REPO_ROOT),
@@ -524,6 +571,145 @@ class TestRemakeCli(unittest.TestCase):
             self.assertEqual(hub_data["ugc_reviewtest"]["reason"], "not_applicable")
             self.assertTrue(hub_data["preserve_raw_delivery"])
             self.assertGreaterEqual(hub_data["egm_brainstorm"]["angle_count"], 2)
+
+
+class TestRemakeAntiMeta(unittest.TestCase):
+    def test_skill_and_examples_reject_meta_query(self):
+        skill = (REPO_ROOT / "custom-skills" / "muse7-remake-viral" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertLess(len(skill.encode("utf-8")), 6144)
+        self.assertIn("Anti-meta", skill)
+        self.assertIn("sketsa anak kost", skill)
+        self.assertIn("review kopi susu", skill)
+        self.assertNotIn("hook produk", skill)
+        self.assertIn("audience_visible", skill)
+        self.assertIn("EGM-META", skill)
+
+    def test_internal_blueprint_stays_hidden_from_original_v2(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            _sync_fixture(cfg)
+            plan = plan_remake(
+                {"title": "anak kost masak mie", "query": "sketsa anak kost", "kind": "query"},
+                formula_id="F01",
+                data_dir=cfg.data_dir,
+                persist=False,
+            )
+            v2 = plan["original_v2"]
+            borrow = plan["borrow"]
+            blueprint = plan["internal_blueprint"]
+            self.assertFalse(borrow["audience_visible"])
+            self.assertFalse(blueprint["audience_visible"])
+            self.assertTrue(v2["audience_facing"])
+            self.assertEqual(v2["title"].lower(), "sketsa anak kost")
+            self.assertNotIn("formula", v2["title"].lower())
+            self.assertNotIn("F01", v2["title"])
+            self.assertNotIn(plan["formula_name"], v2["title"])
+            self.assertNotEqual(v2["hook"], borrow["hook_0_3s"])
+            self.assertNotIn("F01", v2["hook"])
+            self.assertNotIn("TrendRadar", v2["hook"])
+            self.assertIn("sketsa anak kost", v2["hook"].lower())
+            self.assertTrue(any("sketsa anak kost" in line.lower() for line in v2["script_lines"]))
+            self.assertEqual(borrow["hook_0_3s"], blueprint["hook_0_3s"])
+            self.assertIn("internal", borrow["notes"].lower())
+
+            leaky = json.loads(json.dumps(plan))
+            leaky["borrow"]["notes"] = "bedah hook konten viral TrendRadar formula F01"
+            leaky["internal_blueprint"]["hook_0_3s"] = "rahasia hook rumus viral"
+            self.assertEqual(detect_egm_meta(leaky), [])
+            self.assertTrue(evaluate_egm_review(leaky)["passed"])
+
+            hook_seed = plan_remake(
+                {"query": "hook", "kind": "query"},
+                formula_id="F01",
+                data_dir=cfg.data_dir,
+                persist=False,
+            )
+            self.assertNotEqual(hook_seed["original_v2"]["title"].lower(), "hook")
+            self.assertEqual(hook_seed["original_v2"]["title"], "sketsa singkat")
+
+            brainstorm = evaluate_egm_brainstorm(plan)
+            self.assertEqual([a["name"] for a in brainstorm["angles"]], ["cold_open", "visual_first", "proof_then_twist"])
+            blob = " ".join(a["pitch"] for a in brainstorm["angles"]).lower()
+            self.assertIn("sketsa anak kost", blob)
+            self.assertNotIn("bedah hook", blob)
+            self.assertNotIn("why this went viral", blob)
+
+    def test_egm_meta_blocks_id_and_en_unless_opt_in(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            _sync_fixture(cfg)
+            plan = plan_remake(
+                {"title": "review kopi susu", "query": "review kopi susu", "kind": "query"},
+                formula_id="F01",
+                preserve_core=["timing komedi"],
+                data_dir=cfg.data_dir,
+                persist=False,
+            )
+            self.assertTrue(evaluate_egm_review(plan)["passed"])
+            self.assertEqual(detect_egm_meta(plan), [])
+
+            id_draft = json.loads(json.dumps(plan))
+            id_draft["original_v2"]["title"] = "Bedah hook konten viral"
+            id_draft["original_v2"]["hook"] = "Kenapa video ini viral, rumus viral F03"
+            id_draft["original_v2"]["script_lines"] = ["Cara bikin konten viral", "Rahasia hook TrendRadar"]
+            id_egm = evaluate_egm_review(id_draft)
+            self.assertFalse(id_egm["passed"])
+            self.assertTrue(any(b["id"] == "EGM-META" for b in id_egm["blockers"]))
+            id_hits = {h.lower() for h in detect_egm_meta(id_draft)}
+            self.assertTrue(any("bedah hook" in h for h in id_hits))
+            self.assertTrue(any("kenapa video ini viral" in h for h in id_hits))
+            self.assertTrue(any("cara bikin konten viral" in h for h in id_hits))
+            self.assertTrue(any("rahasia hook" in h for h in id_hits))
+            self.assertTrue(any("trendradar" in h for h in id_hits) or "formula-id" in id_hits)
+
+            en_draft = json.loads(json.dumps(plan))
+            en_draft["original_v2"]["title"] = "Why this went viral"
+            en_draft["original_v2"]["hook"] = "How to make a viral hook"
+            en_draft["original_v2"]["script_lines"] = ["Dissecting the viral hook"]
+            en_egm = evaluate_egm_review(en_draft)
+            self.assertFalse(en_egm["passed"])
+            self.assertTrue(any(b["id"] == "EGM-META" for b in en_egm["blockers"]))
+            en_hits = {h.lower() for h in detect_egm_meta(en_draft)}
+            self.assertTrue(any("why this went viral" in h for h in en_hits))
+            self.assertTrue(any("how to make a viral hook" in h for h in en_hits))
+
+            formula_draft = json.loads(json.dumps(plan))
+            formula_draft["original_v2"]["title"] = "V2 formula F12"
+            formula_egm = evaluate_egm_review(formula_draft)
+            self.assertFalse(formula_egm["passed"])
+            self.assertTrue(any(b["id"] == "EGM-META" for b in formula_egm["blockers"]))
+
+            name_draft = json.loads(json.dumps(plan))
+            name_draft["original_v2"]["title"] = f"V2 {plan['formula_name']}: hook"
+            self.assertTrue(any(b["id"] == "EGM-META" for b in evaluate_egm_review(name_draft)["blockers"]))
+
+            allowed = evaluate_egm_review(id_draft, allow_meta_content=True)
+            self.assertFalse(any(b["id"] == "EGM-META" for b in allowed["blockers"]))
+            self.assertTrue(allowed["passed"])
+            self.assertTrue(allowed["allow_meta_content"])
+
+            opted = json.loads(json.dumps(id_draft))
+            opted["allow_meta_content"] = True
+            inherited = evaluate_egm_review(opted)
+            self.assertTrue(inherited["passed"])
+            self.assertFalse(any(b["id"] == "EGM-META" for b in inherited["blockers"]))
+
+            gated = run_gates(
+                id_draft,
+                video_qa_report={"ok": True, "status": "PASS", "errors": []},
+                persist=False,
+            )
+            self.assertFalse(gated["ok"])
+            self.assertTrue(any(b["id"] == "EGM-META" for b in gated["egm_review"]["blockers"]))
+
+            gated_ok = run_gates(
+                id_draft,
+                video_qa_report={"ok": True, "status": "PASS", "errors": []},
+                allow_meta_content=True,
+                persist=False,
+            )
+            self.assertTrue(gated_ok["ok"])
+            self.assertFalse(any(b["id"] == "EGM-META" for b in gated_ok["egm_review"]["blockers"]))
 
 
 if __name__ == "__main__":

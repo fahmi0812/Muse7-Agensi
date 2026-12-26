@@ -306,10 +306,22 @@ def _archetype_summaries() -> List[Dict[str, str]]:
 
 
 def _creator_track_cards() -> List[Dict[str, str]]:
-    return [
-        {"id": track, "label": CREATOR_TRACK_LABELS[track], "wake": CREATOR_TRACK_WAKES[track]}
-        for track in VALID_CREATOR_TRACKS
-    ]
+    cards: List[Dict[str, str]] = []
+    for track in VALID_CREATOR_TRACKS:
+        card = {
+            "id": track,
+            "label": CREATOR_TRACK_LABELS[track],
+            "wake": CREATOR_TRACK_WAKES[track],
+        }
+        if track == "remake_viral":
+            card["note"] = (
+                "Mode 3 output is the actual audience V2 (sketch, product demo, story, "
+                "visual short). TrendRadar dissection stays internal. Never a meta "
+                "'bedah hook' / 'why this went viral' tutorial unless the user asks."
+            )
+            card["example_query"] = "sketsa anak kost"
+        cards.append(card)
+    return cards
 
 
 def _safe_track(value: Any) -> str:
@@ -328,8 +340,8 @@ def _quick_commands_for_track(track: str) -> List[str]:
         ]
     if track == "remake_viral":
         return [
-            'muse7agency remake search --query "..." --json',
-            "muse7agency remake plan --json",
+            'muse7agency remake search --query "sketsa anak kost" --json',
+            'muse7agency remake plan --query "review kopi susu" --formula F03 --json',
             "muse7agency remake gates --json",
         ]
     if track == "clipper_sosmed":

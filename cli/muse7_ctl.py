@@ -2621,6 +2621,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 uses_character_assets=uses_s00,
                 uses_s00_assets=uses_s00,
                 preserve_core=getattr(args, "preserve_core", None),
+                allow_meta_content=bool(getattr(args, "allow_meta_content", False)),
                 data_dir=cfg.data_dir,
             )
         elif action == "gates":
@@ -2638,6 +2639,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 character_profile=_load_json_arg(getattr(args, "character_json", None)),
                 mp4_path=Path(args.mp4) if getattr(args, "mp4", None) else None,
                 data_dir=cfg.data_dir,
+                allow_meta_content=True if getattr(args, "allow_meta_content", False) else None,
             )
         elif action == "status":
             res = remake_status(cfg.data_dir)
@@ -3075,6 +3077,11 @@ def main() -> None:
     remake_parser.add_argument("--video-qa-json", type=str, default=None, help="video_qa report JSON object or file")
     remake_parser.add_argument("--character-json", type=str, default=None, help="Character profile JSON object or file")
     remake_parser.add_argument("--mp4", type=str, default=None, help="Mastered MP4 path for video_qa")
+    remake_parser.add_argument(
+        "--allow-meta-content",
+        action="store_true",
+        help="Opt in to creator-education / meta V2 (otherwise EGM-META blocks bedah-hook tutorials)",
+    )
     remake_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     clip_parser = subparsers.add_parser(
