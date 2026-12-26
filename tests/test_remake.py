@@ -31,10 +31,10 @@ from studio.remake import (
     match_formula,
     monid_run,
     monid_status,
-    plan_remake,
+    plan_remake as _plan_remake_impl,
     produce_remake,
     resolve_production_route,
-    run_gates,
+    run_gates as _run_gates_impl,
     search_sources,
 )
 from studio.trend import parse_formulas_bytes, sync_formulas, STAGE_C_CLIP_NOTES
@@ -62,6 +62,46 @@ def _make_config(tmp_root: Path) -> Muse7Config:
 def _sync_fixture(cfg: Muse7Config) -> None:
     payload = parse_formulas_bytes(FIXTURE.read_bytes())
     sync_formulas(payload, data_dir=cfg.data_dir, source_url="fixture")
+
+
+def _verified_source_spec(**overrides):
+    spec = {
+        "source_visual_verified": True,
+        "visual_style": "real_world_single_shot",
+        "camera_lens": "standard",
+        "background_type": "real_room",
+        "overlay_props": [],
+        "audio_vibe": "natural_clip_audio",
+        "mood": "neutral",
+        "preserve_core_visual": "live-action room beat with desk lighting",
+        "contact_sheet_path": "",
+        "visual_anchors": ["desk_lighting", "live_action_room"],
+        "qa_stamp": "PASS",
+    }
+    spec.update(overrides)
+    return spec
+
+
+def _stamp_verified(plan, **overrides):
+    out = json.loads(json.dumps(plan))
+    spec = _verified_source_spec(**overrides)
+    out["source_visual_spec"] = spec
+    out["source_visual_verified"] = True
+    out["qa_stamp"] = "PASS"
+    return out
+
+
+def plan_remake(*args, **kwargs):
+    kwargs.setdefault("allow_unverified_source", True)
+    return _plan_remake_impl(*args, **kwargs)
+
+
+def run_gates(plan, *args, **kwargs):
+    if isinstance(plan, dict):
+        spec = plan.get("source_visual_spec") if isinstance(plan.get("source_visual_spec"), dict) else {}
+        if not spec.get("source_visual_verified"):
+            plan = _stamp_verified(plan)
+    return _run_gates_impl(plan, *args, **kwargs)
 
 
 class TestFourModeOnboarding(unittest.TestCase):
@@ -98,6 +138,7 @@ class TestFourModeOnboarding(unittest.TestCase):
             self.assertEqual(remake["draft"]["creator_track"], "remake_viral")
             self.assertNotIn("visual_mode", remake["draft"])
             self.assertEqual(remake["draft"]["production_route"], "real_footage_remix")
+            self.assertEqual(remake["draft"]["remake_fidelity"], "concept_1to1")
             self.assertFalse(remake["card"].get("ask_character_visual"))
             self.assertTrue(remake["card"].get("skip_s00"))
             clipper = apply_onboarding_step(
@@ -168,6 +209,7 @@ class TestFourModeOnboarding(unittest.TestCase):
             self.assertNotIn("self-photo", prompt2)
             self.assertNotIn("s00", prompt2)
             self.assertIn("footage", prompt2)
+            self.assertIn("fidelity", prompt2)
             r2 = apply_onboarding_step(
                 cfg,
                 Path(td),
@@ -176,9 +218,11 @@ class TestFourModeOnboarding(unittest.TestCase):
                     "topic": "sketsa anak kost",
                     "footage_source": "url",
                     "footage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "remake_fidelity": "concept_1to1",
                 },
             )
             self.assertFalse(r2["card"].get("ask_character_visual"))
+            self.assertEqual(r2["draft"]["remake_fidelity"], "concept_1to1")
             self.assertIn("audio", r2["card"]["prompt"].lower())
             r3 = apply_onboarding_step(
                 cfg,
@@ -339,6 +383,7 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertNotIn("formula", plan["original_v2"]["title"].lower())
             self.assertEqual(plan["original_v2"]["title"].lower(), "emoji asmr")
             self.assertEqual(plan["production_route"], ROUTE_REAL_FOOTAGE)
+            self.assertEqual(plan["remake_fidelity"], "concept_1to1")
             self.assertEqual(plan["secondary_route"], ROUTE_EXTERNAL_AI)
             self.assertFalse(plan["allow_static_slideshow"])
             self.assertIn(ROUTE_STATIC_SLIDESHOW, plan["forbidden_routes"])
@@ -600,6 +645,7 @@ class TestRemakeCli(unittest.TestCase):
                     "emoji asmr",
                     "--formula",
                     "F03",
+                    "--allow-unverified-source",
                     "--json",
                 ],
                 cwd=str(REPO_ROOT),
@@ -630,6 +676,7 @@ class TestRemakeCli(unittest.TestCase):
                     "comedic timing",
                     "--preserve-core",
                     "visual twist at second 2",
+                    "--allow-unverified-source",
                     "--json",
                 ],
                 cwd=str(REPO_ROOT),
@@ -658,12 +705,14 @@ class TestRemakeCli(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(gates.returncode, 0, msg=gates.stderr)
+            self.assertEqual(gates.returncode, 1, msg=gates.stderr)
             gates_data = json.loads(gates.stdout)
-            self.assertEqual(gates_data["status"], "PASS")
+            self.assertEqual(gates_data["status"], "FAIL")
+            self.assertEqual(gates_data["error_code"], "REMAKE-SOURCE-UNVERIFIED")
+            self.assertEqual(gates_data["qa_stamp"], "BLOCKED")
+            self.assertFalse(gates_data["ok"])
             self.assertEqual(gates_data["gate_sequence"][0], "egm_brainstorm")
             self.assertTrue(gates_data["egm_brainstorm"]["passed"])
-            self.assertTrue(gates_data["egm_review"]["passed"])
             self.assertEqual(gates_data["ugc_reviewtest"]["status"], "skipped")
             self.assertEqual(gates_data["ugc_reviewtest"]["reason"], "not_applicable")
 
@@ -678,6 +727,7 @@ class TestRemakeCli(unittest.TestCase):
                     "--formula",
                     "F01",
                     "--allow-meta-content",
+                    "--allow-unverified-source",
                     "--json",
                 ],
                 cwd=str(REPO_ROOT),
@@ -712,6 +762,7 @@ class TestRemakeCli(unittest.TestCase):
                     "remake",
                     "produce",
                     "--allow-static-slideshow",
+                    "--allow-unverified-source",
                     "--route",
                     "static_photo_slideshow",
                     "--json",
@@ -773,6 +824,7 @@ class TestRemakeProductionRoute(unittest.TestCase):
                 plan,
                 production_route=ROUTE_STATIC_SLIDESHOW,
                 allow_static_slideshow=True,
+                allow_unverified_source=True,
                 persist=False,
             )
             self.assertFalse(produced["ok"])
@@ -782,6 +834,7 @@ class TestRemakeProductionRoute(unittest.TestCase):
             external = produce_remake(
                 plan,
                 production_route="seedance_2_6",
+                allow_unverified_source=True,
                 persist=False,
             )
             self.assertFalse(external["ok"])
@@ -805,6 +858,8 @@ class TestRemakeAntiMeta(unittest.TestCase):
         self.assertIn("Seedance", skill)
         self.assertIn("Wikimedia", skill)
         self.assertIn("REMAKE-VISUAL-MISMATCH", skill)
+        self.assertIn("REMAKE-SOURCE-UNVERIFIED", skill)
+        self.assertIn("concept_1to1", skill)
         self.assertNotIn("GenerateVideo", skill)
 
     def test_internal_blueprint_stays_hidden_from_original_v2(self):

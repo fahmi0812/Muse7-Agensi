@@ -13,7 +13,7 @@ Layer 2: tools/* (including tools/capsule.py — zero studio/* imports),
                  prompt_compiler, linter, edl_clipper, footage_remix,
                  ffmpeg_renderer, delivery, onboarding, research,
                  growth, shortform, testreview, ugc_qc, remake, video_qa,
-                 feedback, analytics, critic, iterate}.py
+                 source_dissect, feedback, analytics, critic, iterate}.py
    |  (L2 rules: home_wiring !-> self_updater; studio !-> office_humanizer;
    |             tools -> studio allowed only for tools.media_qa -> studio.contracts)
    v
@@ -78,10 +78,12 @@ Designed for `/home/hatch` (`~400–480 MiB` idle `MemAvailable`, `1.5`-core CPU
    - Scores `.srt`/`.vtt`/`.json` transcripts (`QA-10` scrubbed) or `-vn` `silencedetect` speech windows with `IoU <= 0.40` non-overlap suppression.
    - Splits `-vn` audio `loudnorm` into an isolated pre-pass before input-seek (`-ss` before `-i`) video extraction, enforcing `-threads 1 -filter_threads 1 -filter_complex_threads 1`, `format=yuv420p` in the `180x320` blur-pyramid `pillarbox` graph, `-preset superfast`, and `-x264-params "threads=1:lookahead-threads=1:sync-lookahead=0:rc-lookahead=8:ref=1:bframes=2"` to stay well under the `235 MiB` PGID RSS cap at `1080x1920`.
    - Default TrendRadar Stage C packaging: trim 0–3s leading dead air; record opening motion (`tblend` YAVG) and apply `1.00x→1.06x` push-in only on static openings; 1-line upper-third hook + punchy subs when fonts/`drawtext` exist; natural audio (`bell_chime` only if `--sfx bell_chime`; never whoosh/glitch/bass_drop or cut-on-beat). `--no-packaging` restores raw cut + reframe.
-5. **Real-Footage Remix (`studio/footage_remix.py`, `muse7agency remake produce`)**:
-   - Mode 3 default production route. Sources moving video via `yt-dlp` (safe URL, timeout, size cap), optional Pexels/Pixabay B-roll (`PEXELS_API_KEY` / `PIXABAY_API_KEY` unset = `skipped`), or local files/`~/workspace/footage/`. Wikimedia Commons is never an unverified dump of unrelated clips.
-   - Visual-Beat Relevance Gate matches clip filename/title/tags/`--clip-map` against per-beat `visual_anchors`; unmatched core anchors fail closed with `REMAKE-VISUAL-MISMATCH` unless `--allow-unmatched-broll`.
-   - FFmpeg `select='gt(scene,...)'` with uniform-window fallback, `tblend` YAVG motion scoring, round-robin multi-clip assignment (no 4-beat collapse to 1 source), role-based beat durations, ASS/SSA 9:16 safe-zone captions (wrap `<=24` chars; drawtext fallback), per-clip `loudnorm` + 80ms edge fades + room-tone bed, then `video_qa` (mid/tail silence `>=1.5s`, loudness cliffs, clip diversity) + contact sheet + `FactGate`. Static Ken Burns slideshow is blocked unless `--allow-static-slideshow`. Never Grok video.
+5. **Real-Footage Remix (`studio/footage_remix.py`, `studio/source_dissect.py`, `muse7agency remake produce`)**:
+   - Mode 3 requires `remake dissect` first (`source_visual_verified=true`). Caption/bio guesses fail closed (`REMAKE-SOURCE-UNVERIFIED`) unless `--allow-unverified-source` (stamps WARN/BLOCKED, never PASS).
+   - Fidelity: `concept_1to1` (default for a specific source video) preserves lens/mood/overlay/audio vibe; `loose_formula` borrows F01–F12 skeleton only. Stylized/meme/fisheye/2D overlay 1:1 routes to Seedance 2.6 / `stylized_composite_1to1` and hard-blocks stock mashup (`REMAKE-ROUTE-MISMATCH`) unless `--force-stock-remix`.
+   - Sources moving video via `yt-dlp`, optional Pexels/Pixabay (`PEXELS_API_KEY` / `PIXABAY_API_KEY` unset = `skipped`), or local files. Wikimedia Commons is fail-closed (`REMAKE-WIKIMEDIA-BLOCKED`) unless `--allow-wikimedia-broll`.
+   - Visual-Beat Relevance Gate matches clips to `source_visual_spec` anchors; generic words (`cat`/`video`/`clip`) cannot score coverage 1.0. Unmatched core anchors fail with `REMAKE-VISUAL-MISMATCH` unless `--allow-unmatched-broll`.
+   - Default reframe is full-bleed 9:16 crop (`scale=W:H:force_original_aspect_ratio=increase,crop=W:H`). `video_qa` fails `QA-LETTERBOX-DETECTED` on black/blurry bars unless `--allow-letterbox`. Static Ken Burns slideshow is blocked unless `--allow-static-slideshow`. Never Grok video.
 
 ---
 
@@ -163,7 +165,7 @@ Optional monthly TrendRadar bedah (1st 07:00 WIB): `videos` then `bedah` into `~
 ### 8.1 State-Aware Onboarding (`studio/onboarding.py`)
 - `muse7agency onboard --check --json` inspects `$MUSE7_DATA_DIR/onboarding.json` and legacy `Muse 7` breadcrumbs (`~/Muse_7`, `cutover_*.json`, `muse7.v1.pre-upgrade.db`, `cutover_home_*`, and outside-marker user prose via `tools.home_wiring.extract_outside_marker_sections()`).
 - States: `NEW` (Step 1 mode picker), `LEGACY_DETECTED` (read-only Soul/Memory preview with `[1] Convert & Keep Soul`, `[2] Start Fresh`, `[3] Restore from Capsule`, `[4] Skip`), `IN_PROGRESS` (resumes at `current_step` 1..3), and `COMPLETED`/`DEFERRED` (compact 1-line status summary without reopening the wizard).
-- Three langkah, branched by mode. Langkah 1 is always the 4-mode picker (`ugc`, `komik_bersuara`, `remake_viral`, `clipper_sosmed`). Mode 1/2 Langkah 2 asks character visual (`anime`, `photorealistic_fictional`, `self_photo`; UGC also `real_footage_product`) and optional S00. Mode 3/4 skip character visual and S00: Remake Langkah 2 is topic + moving-footage source (`real_footage_remix`); Clipper Langkah 2 is long-form source + clip count. Langkah 3 is product/CTA (UGC), genre/voice (Komik), audio+platform (Remake), or distro+packaging (Clipper).
+- Three langkah, branched by mode. Langkah 1 is always the 4-mode picker (`ugc`, `komik_bersuara`, `remake_viral`, `clipper_sosmed`). Mode 1/2 Langkah 2 asks character visual (`anime`, `photorealistic_fictional`, `self_photo`; UGC also `real_footage_product`) and optional S00. Mode 3/4 skip character visual and S00: Remake Langkah 2 is topic + moving-footage source + fidelity (`concept_1to1` | `loose_formula`); Clipper Langkah 2 is long-form source + clip count. Langkah 3 is product/CTA (UGC), genre/voice (Komik), audio+platform (Remake), or distro+packaging (Clipper).
 - Character overlays (Mode 1/2 only): EXIF/GPS stripped via FFmpeg `-map_metadata -1` with pure-Python JPEG/PNG/WebP fallback, `<= 5 MiB`, stored at `characters/<slug>/s00.<ext>` mode `0o600` inside `0o700` dir; or `PENDING_ANCHOR` when deferred.
 
 ### 8.2 User Overlays & Open-Reference Catalogs (`studio/presets.py`)

@@ -65,6 +65,9 @@ AUDIO_FADE_SEC = 0.08
 AUDIO_XFADE_SEC = 0.12
 LOUDNESS_JUMP_LUFS = 12.0
 VISUAL_MISMATCH_CODE = "REMAKE-VISUAL-MISMATCH"
+WIKIMEDIA_BLOCKED_CODE = "REMAKE-WIKIMEDIA-BLOCKED"
+GENERIC_ANCHOR_CODE = "REMAKE-GENERIC-ANCHOR"
+FULL_BLEED_CROP_VF = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
 ROLE_DURATION_RANGE = {
     "hook": (1.6, 2.2),
     "escalation": (1.8, 2.6),
@@ -74,6 +77,47 @@ _HOOK_ROLE_RE = re.compile(r"\b(?:hook|open|cold[\s_-]?open|opening)\b", re.IGNO
 _REVEAL_ROLE_RE = re.compile(
     r"\b(?:payoff|reveal|twist|punch(?:line)?|close|ending|cta|result|culprit)\b",
     re.IGNORECASE,
+)
+_GENERIC_ANCHOR_TOKS = frozenset(
+    {
+        "cat",
+        "cats",
+        "kucing",
+        "dog",
+        "dogs",
+        "anjing",
+        "video",
+        "clip",
+        "clips",
+        "footage",
+        "broll",
+        "b_roll",
+        "stock",
+        "animal",
+        "pet",
+        "file",
+        "media",
+        "hello",
+        "hi",
+    }
+)
+_SPECIFIC_VISUAL_TOKS = frozenset(
+    {
+        "fisheye",
+        "closeup",
+        "white",
+        "background",
+        "hands",
+        "cartoon",
+        "overlay",
+        "bowl",
+        "empty",
+        "kittens",
+        "running",
+        "masked",
+        "studio",
+        "waving",
+    }
 )
 _ABSTRACT_ANCHOR_TOKS = frozenset(
     {
@@ -103,6 +147,36 @@ _ABSTRACT_ANCHOR_TOKS = frozenset(
         "camera",
         "opening",
         "directive",
+        "standard",
+        "natural",
+        "scene",
+        "audio",
+        "neutral",
+    }
+)
+_CLASSIFICATION_ANCHOR_SKIP = frozenset(
+    {
+        "standard",
+        "closeup",
+        "real_room",
+        "outdoor",
+        "masked_clean",
+        "real_world_single_shot",
+        "real_world_multi_clip",
+        "talking_head",
+        "animation_2d_3d",
+        "stylized_meme_composite",
+        "natural_clip_audio",
+        "voiceover",
+        "natural",
+        "clip",
+        "audio",
+        "scene",
+        "neutral",
+        "cute_wholesome",
+        "funny_absurd",
+        "dramatic",
+        "tense",
     }
 )
 _WIKIMEDIA_RE = re.compile(r"wikimedia|commons\.wikimedia|upload\.wikimedia", re.IGNORECASE)
@@ -484,11 +558,17 @@ def source_footage(
     ytdlp_runner: Any = subprocess.run,
     ytdlp_which: Any = shutil.which,
     stock_http_get: Optional[HttpGet] = None,
+    allow_wikimedia_broll: bool = False,
 ) -> Dict[str, Any]:
     """Collect combinable footage from URL, local files/dir, and optional stock APIs."""
     videos: List[Dict[str, Any]] = []
     notes: List[Dict[str, Any]] = []
     if url:
+        if _WIKIMEDIA_RE.search(str(url)) and not allow_wikimedia_broll:
+            raise RuntimeError(
+                f"{WIKIMEDIA_BLOCKED_CODE}: Wikimedia/Commons URLs are blocked by default. "
+                "Pass --allow-wikimedia-broll only as an explicit user override."
+            )
         ytd = download_url_via_ytdlp(url, work_dir / "ytdlp", which=ytdlp_which, runner=ytdlp_runner)
         notes.append({"kind": "ytdlp", **{k: v for k, v in ytd.items() if k != "path" or ytd.get("path")}})
         if ytd.get("path"):
@@ -511,6 +591,11 @@ def source_footage(
         if key in seen:
             continue
         seen.add(key)
+        if _WIKIMEDIA_RE.search(key) and not allow_wikimedia_broll:
+            raise RuntimeError(
+                f"{WIKIMEDIA_BLOCKED_CODE}: Wikimedia/Commons clips are blocked by default. "
+                "Pass --allow-wikimedia-broll only as an explicit user override."
+            )
         videos.append({"kind": "local", "path": key})
     stock: Dict[str, Any] = {"clips": [], "providers": stock_api_status()}
     if use_stock:
@@ -604,6 +689,19 @@ def _is_concrete_anchor(anchor_id: str) -> bool:
     return any(t not in _ABSTRACT_ANCHOR_TOKS and len(t) >= 3 for t in toks)
 
 
+def _is_specific_visual_anchor(anchor_id: str) -> bool:
+    """Reject single generic words (cat/video/clip/footage/broll) as coverage 1.0."""
+    toks = [t for t in str(anchor_id or "").split("_") if t and len(t) >= 3]
+    if not toks:
+        return False
+    useful = [t for t in toks if t not in _ABSTRACT_ANCHOR_TOKS and t not in _GENERIC_ANCHOR_TOKS]
+    if not useful:
+        return False
+    if any(t in _SPECIFIC_VISUAL_TOKS for t in toks):
+        return True
+    return len(useful) >= 2 or (len(useful) == 1 and len(useful[0]) >= 6)
+
+
 def extract_visual_anchors(plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Collect per-beat visual_anchors from V2, preserve_core, and script."""
     plan_d = plan if isinstance(plan, dict) else {}
@@ -650,7 +748,13 @@ def extract_visual_anchors(plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any
     return found
 
 
-def attach_plan_visual_beats(plan: Dict[str, Any], *, user_preserve: bool = False) -> Dict[str, Any]:
+def attach_plan_visual_beats(
+    plan: Dict[str, Any],
+    *,
+    user_preserve: bool = False,
+    source_visual_spec: Optional[Dict[str, Any]] = None,
+    remake_fidelity: Optional[str] = None,
+) -> Dict[str, Any]:
     """Stamp role + visual_anchors onto original_v2 beats (planner side)."""
     out = dict(plan)
     v2 = dict(out.get("original_v2") if isinstance(out.get("original_v2"), dict) else {})
@@ -662,9 +766,39 @@ def attach_plan_visual_beats(plan: Dict[str, Any], *, user_preserve: bool = Fals
         structure = structure[:n]
     if user_preserve:
         out["preserve_core_user_supplied"] = True
+    if source_visual_spec is not None:
+        out["source_visual_spec"] = source_visual_spec
+    if remake_fidelity:
+        out["remake_fidelity"] = remake_fidelity
     out["original_v2"] = v2
+    spec = source_visual_spec if isinstance(source_visual_spec, dict) else out.get("source_visual_spec")
+    fidelity = str(remake_fidelity or out.get("remake_fidelity") or "")
+    if isinstance(spec, dict) and spec.get("source_visual_verified") and fidelity != "loose_formula":
+        spec_ids: List[str] = []
+        extra = list(spec.get("overlay_props") or [])
+        lens = str(spec.get("camera_lens") or "")
+        bg = str(spec.get("background_type") or "")
+        if "fisheye" in lens:
+            extra.append(lens)
+        if bg in ("solid_white", "masked_clean"):
+            extra.append(bg)
+        for raw in list(spec.get("visual_anchors") or []) + extra:
+            aid = _anchor_id(raw)
+            if not aid or aid in spec_ids or aid in _CLASSIFICATION_ANCHOR_SKIP:
+                continue
+            toks = {t for t in aid.split("_") if t}
+            if toks and toks <= _CLASSIFICATION_ANCHOR_SKIP:
+                continue
+            if _is_specific_visual_anchor(aid):
+                spec_ids.append(aid)
+        if spec_ids:
+            existing = list(v2.get("visual_anchors") or [])
+            v2["visual_anchors"] = list(dict.fromkeys([_anchor_id(x) or str(x) for x in existing] + spec_ids))
+            out["original_v2"] = v2
     anchors = extract_visual_anchors(out)
-    required_ids = [a["id"] for a in anchors if a.get("required")]
+    required_ids = [a["id"] for a in anchors if a.get("required") and _is_specific_visual_anchor(a["id"])]
+    if not required_ids:
+        required_ids = [a["id"] for a in anchors if a.get("required")]
     beats: List[Dict[str, Any]] = []
     existing = v2.get("beats") if isinstance(v2.get("beats"), list) else []
     for idx, label in enumerate(structure[:n]):
@@ -765,6 +899,7 @@ def evaluate_visual_relevance(
     *,
     clip_map: Optional[Dict[str, Any]] = None,
     allow_unmatched_broll: bool = False,
+    allow_wikimedia_broll: bool = False,
     stock_status: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Fail-closed coverage of required visual_anchors against candidate footage."""
@@ -775,6 +910,27 @@ def evaluate_visual_relevance(
     if explicit:
         required = list(dict.fromkeys(explicit + required))
     wiki_clips = [c for c in clips if isinstance(c, dict) and _looks_wikimedia_dump(c)]
+    allow_wiki = bool(allow_wikimedia_broll)
+    if wiki_clips and not allow_wiki:
+        error = (
+            f"{WIKIMEDIA_BLOCKED_CODE}: Wikimedia/Commons clips are blocked by default. "
+            "Ask for matching local/yt-dlp footage, Pexels/Pixabay keys, or Seedance 2.6. "
+            "Pass --allow-wikimedia-broll only as an explicit user override."
+        )
+        return {
+            "ok": False,
+            "passed": False,
+            "code": WIKIMEDIA_BLOCKED_CODE,
+            "error": error,
+            "required_anchors": required,
+            "covered_anchors": [],
+            "missing_anchors": list(required),
+            "visual_anchor_coverage": 0.0,
+            "clips": [{"path": str(c.get("path") or ""), "wikimedia": True} for c in wiki_clips],
+            "allow_unmatched_broll": bool(allow_unmatched_broll),
+            "wikimedia_clips": len(wiki_clips),
+            "generic_anchor_rejected": False,
+        }
     if wiki_clips and not required:
         required = ["matched_story_beat"]
     matched_by_anchor: Dict[str, List[str]] = {a: [] for a in required}
@@ -793,13 +949,25 @@ def evaluate_visual_relevance(
         per_clip.append({"path": path, "matched_anchors": hits, "wikimedia": _looks_wikimedia_dump(clip)})
     covered = [a for a in required if matched_by_anchor.get(a)]
     missing = [a for a in required if a not in covered]
+    specific_required = [a for a in required if _is_specific_visual_anchor(a)]
+    generic_only = bool(required) and not specific_required
     coverage = (float(len(covered)) / float(len(required))) if required else 1.0
+    if generic_only:
+        coverage = 0.0
     stock = stock_status if isinstance(stock_status, dict) else {}
     pexels_off = str((stock.get("pexels") or {}).get("status") or "") in {"skipped", ""}
     pixabay_off = str((stock.get("pixabay") or {}).get("status") or "") in {"skipped", ""}
     passed = True
     error = ""
-    if required and missing and not allow_unmatched_broll:
+    if generic_only:
+        passed = False
+        error = (
+            f"{GENERIC_ANCHOR_CODE}: generic single-word anchors "
+            f"({', '.join(required)}) cannot score visual_anchor_coverage=1.0. "
+            "Require subject+action/setting anchors from source_visual_spec "
+            "(e.g. fisheye_closeup, white_background, waving_2d_hands)."
+        )
+    elif required and missing and not allow_unmatched_broll:
         passed = False
         error = (
             f"{VISUAL_MISMATCH_CODE}: footage does not cover required visual_anchors "
@@ -814,7 +982,7 @@ def evaluate_visual_relevance(
     return {
         "ok": passed,
         "passed": passed,
-        "code": None if passed else VISUAL_MISMATCH_CODE,
+        "code": None if passed else (GENERIC_ANCHOR_CODE if generic_only else VISUAL_MISMATCH_CODE),
         "error": error,
         "required_anchors": required,
         "covered_anchors": covered,
@@ -823,6 +991,7 @@ def evaluate_visual_relevance(
         "clips": per_clip,
         "allow_unmatched_broll": bool(allow_unmatched_broll),
         "wikimedia_clips": len(wiki_clips),
+        "generic_anchor_rejected": bool(generic_only),
     }
 
 
@@ -1398,6 +1567,8 @@ def produce_real_footage_remix(
     silent_ok: bool = False,
     bgm: Optional[Path] = None,
     clip_map: Optional[Dict[str, Any]] = None,
+    allow_wikimedia_broll: bool = False,
+    allow_letterbox: bool = False,
 ) -> Dict[str, Any]:
     """Slice moving source footage onto V2 beats and stage a verified 9:16 MP4."""
     from studio.video_qa import evaluate_video_qa
@@ -1426,6 +1597,7 @@ def produce_real_footage_remix(
         ytdlp_runner=ytdlp_runner,
         ytdlp_which=ytdlp_which,
         stock_http_get=stock_http_get,
+        allow_wikimedia_broll=allow_wikimedia_broll,
     )
     if not sourced["videos"]:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -1438,6 +1610,7 @@ def produce_real_footage_remix(
         sourced["videos"],
         clip_map=clip_map,
         allow_unmatched_broll=allow_unmatched_broll,
+        allow_wikimedia_broll=allow_wikimedia_broll,
         stock_status=(sourced.get("stock") or {}).get("providers"),
     )
     if not visual["passed"]:
@@ -1581,7 +1754,8 @@ def produce_real_footage_remix(
                 overlay_status = "ok"
             elif hook_lines or beat_lines:
                 overlay_status = "skipped"
-            reframe = "pillarbox" if int(probe.get("width") or 0) > int(probe.get("height") or 0) else "crop"
+            landscape = int(probe.get("width") or 0) > int(probe.get("height") or 0)
+            reframe = "pillarbox" if (allow_letterbox and landscape) else "crop"
             cmd = build_extract_ffmpeg_command(
                 src,
                 work_mp4,
@@ -1712,6 +1886,7 @@ def produce_real_footage_remix(
             contact_sheet_path=sheet,
             require_audio=True,
             silent_ok=silent_ok,
+            allow_letterbox=allow_letterbox,
             produce_meta=produce_meta,
         )
         if not vqa.get("ok"):
@@ -1723,16 +1898,19 @@ def produce_real_footage_remix(
         dest_sheet = _atomic_stage_file(sheet, dest_slug / f"{slug}_sheet6.jpg")
         fg = FactGate(resolved_cfg.db_path)
         evidence_id = f"remake_{slug}"
+        spec = working_plan.get("source_visual_spec") if isinstance(working_plan.get("source_visual_spec"), dict) else {}
+        verified = bool(spec.get("source_visual_verified")) if spec else True
         quality = {
             "visual_anchor_coverage": visual.get("visual_anchor_coverage"),
             "distinct_clips_used": distinct_clips_used,
             "max_silence_sec": vqa.get("max_silence_sec"),
             "text_max_line_chars": text_max_line_chars,
+            "source_visual_verified": bool(spec.get("source_visual_verified")) if spec else None,
         }
         fg.record_evidence(
             evidence_id=evidence_id,
             task_name=f"studio_remake:{slug}",
-            status="ATTESTED",
+            status="ATTESTED" if verified else "BLOCKED",
             stdout=f"Real-footage remix V2 staged to {dest_slug} quality={json.dumps(quality)}",
             watched_paths=[dest_mp4, dest_sheet],
             command_kind="media_verify",

@@ -1246,6 +1246,7 @@ def _studio_clip(args: argparse.Namespace, trace_id: str) -> int:
         reframe=args.reframe,
         force_720p=bool(getattr(args, "force_720p", False)),
         dest_dir=Path(args.dest_dir) if args.dest_dir else None,
+        allow_letterbox=bool(getattr(args, "allow_letterbox", False)),
         **_clip_packaging_kwargs(args),
     )
     rc = int(res.get("exit_code", ExitCode.OK))
@@ -2116,7 +2117,12 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_clip.add_argument("--extract", action="store_true", help="Extract, verify, and deliver top-K clips")
     p_clip.add_argument("--top-k", type=int, default=3, help="Number of top non-overlapping clips")
     p_clip.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
-    p_clip.add_argument("--reframe", choices=["pillarbox", "crop"], default=None, help="Reframing mode")
+    p_clip.add_argument("--reframe", choices=["pillarbox", "crop"], default=None, help="Reframing mode (default: crop)")
+    p_clip.add_argument(
+        "--allow-letterbox",
+        action="store_true",
+        help="Allow blurry 16:9-in-9:16 letterbox padding (default: full-bleed crop)",
+    )
     p_clip.add_argument("--force-720p", action="store_true", help="Force 720p extraction profile")
     p_clip.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")
     _add_clip_packaging_args(p_clip)
@@ -2590,6 +2596,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
         run_gates,
         search_sources,
     )
+    from studio.source_dissect import RemakeClosedError, dissect_source_video
 
     cfg = load_config()
     as_json = bool(getattr(args, "json", False))
@@ -2605,16 +2612,31 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 market=getattr(args, "market", None),
                 data_dir=cfg.data_dir,
             )
+        elif action == "dissect":
+            videos = [p for p in (getattr(args, "source_video", None) or []) if p]
+            target = (
+                videos[0]
+                if videos
+                else (getattr(args, "source_file", None) or getattr(args, "url", None))
+            )
+            if not target:
+                raise ValueError("remake dissect requires --source-video, --file, or --url")
+            dest = cfg.data_dir / "remake" / "dissect"
+            dest.mkdir(parents=True, exist_ok=True)
+            res = dissect_source_video(str(target), dest)
         elif action == "plan":
             source = _load_json_arg(getattr(args, "source_json", None))
             uses_s00 = bool(
                 getattr(args, "uses_s00_assets", False) or getattr(args, "uses_assets", False)
             ) or None
+            videos = [p for p in (getattr(args, "source_video", None) or []) if p]
             res = plan_remake(
                 source,
                 query=str(getattr(args, "query", None) or ""),
                 url=getattr(args, "url", None),
-                source_file=Path(args.source_file) if getattr(args, "source_file", None) else None,
+                source_file=Path(args.source_file) if getattr(args, "source_file", None) else (
+                    Path(videos[0]) if videos else None
+                ),
                 formula_id=getattr(args, "formula", None),
                 market=getattr(args, "market", None),
                 character_preset=getattr(args, "character", None),
@@ -2625,6 +2647,10 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 allow_meta_content=bool(getattr(args, "allow_meta_content", False)),
                 allow_static_slideshow=bool(getattr(args, "allow_static_slideshow", False)),
                 production_route=getattr(args, "route", None),
+                remake_fidelity=getattr(args, "fidelity", None),
+                source_visual_spec=_load_json_arg(getattr(args, "source_visual_spec", None)),
+                allow_unverified_source=bool(getattr(args, "allow_unverified_source", False)),
+                force_stock_remix=bool(getattr(args, "force_stock_remix", False)),
                 data_dir=cfg.data_dir,
             )
         elif action == "produce":
@@ -2647,6 +2673,7 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 hook_text=getattr(args, "hook_text", None),
                 allow_static_slideshow=bool(getattr(args, "allow_static_slideshow", False)),
                 production_route=getattr(args, "route", None),
+                remake_fidelity=getattr(args, "fidelity", None),
                 force_720p=bool(getattr(args, "force_720p", False)),
                 dest_dir=Path(args.dest_dir) if getattr(args, "dest_dir", None) else None,
                 data_dir=cfg.data_dir,
@@ -2654,6 +2681,11 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 silent_ok=bool(getattr(args, "silent_ok", False)),
                 bgm=Path(args.bgm) if getattr(args, "bgm", None) else None,
                 clip_map=_load_json_arg(getattr(args, "clip_map", None)),
+                allow_unverified_source=bool(getattr(args, "allow_unverified_source", False)),
+                force_stock_remix=bool(getattr(args, "force_stock_remix", False)),
+                allow_wikimedia_broll=bool(getattr(args, "allow_wikimedia_broll", False)),
+                allow_letterbox=bool(getattr(args, "allow_letterbox", False)),
+                source_visual_spec=_load_json_arg(getattr(args, "source_visual_spec", None)),
             )
         elif action == "gates":
             plan = _load_json_arg(getattr(args, "plan_json", None))
@@ -2671,6 +2703,9 @@ def cmd_remake(args: argparse.Namespace) -> None:
                 mp4_path=Path(args.mp4) if getattr(args, "mp4", None) else None,
                 data_dir=cfg.data_dir,
                 allow_meta_content=True if getattr(args, "allow_meta_content", False) else None,
+                allow_unverified_source=bool(getattr(args, "allow_unverified_source", False)),
+                allow_letterbox=bool(getattr(args, "allow_letterbox", False)),
+                silent_ok=bool(getattr(args, "silent_ok", False)),
             )
         elif action == "status":
             res = remake_status(cfg.data_dir)
@@ -2691,6 +2726,9 @@ def cmd_remake(args: argparse.Namespace) -> None:
             _print_json_cmd(err_payload, as_json, "Remake")
             sys.exit(int(ExitCode.POLICY_OR_DEAD_END))
         err_payload = {"ok": False, "error": str(exc)}
+        code = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+        if code:
+            err_payload["error_code"] = str(code)
         if as_json:
             print(json.dumps(err_payload, indent=2, ensure_ascii=False))
         else:
@@ -2716,6 +2754,7 @@ def cmd_clip(args: argparse.Namespace) -> None:
                 extract=bool(getattr(args, "extract", False)),
                 top_k=int(getattr(args, "top_k", 3) or 3),
                 aspect_ratio=getattr(args, "aspect", None) or "9:16",
+                allow_letterbox=bool(getattr(args, "allow_letterbox", False)),
                 **_clip_packaging_kwargs(args),
             )
             hub = build_clipper_sosmed_hub(cfg, home_dir=eff_home)
@@ -3079,7 +3118,7 @@ def main() -> None:
         "action",
         nargs="?",
         default="menu",
-        choices=["menu", "search", "plan", "produce", "gates", "status"],
+        choices=["menu", "search", "dissect", "plan", "produce", "gates", "status"],
         help="Remake action (default: menu)",
     )
     remake_parser.add_argument("--query", type=str, default=None, help="Search or plan query")
@@ -3158,6 +3197,38 @@ def main() -> None:
         default=None,
         help="JSON object mapping clip stems/paths to visual_anchors",
     )
+    remake_parser.add_argument(
+        "--fidelity",
+        type=str,
+        default=None,
+        help="Remake fidelity: concept_1to1 (default for a specific source video) or loose_formula",
+    )
+    remake_parser.add_argument(
+        "--source-visual-spec",
+        type=str,
+        default=None,
+        help="source_visual_spec.json object or file path",
+    )
+    remake_parser.add_argument(
+        "--allow-unverified-source",
+        action="store_true",
+        help="Override source visual dissection (offline/unit-test only; stamps QA WARN/BLOCKED, never PASS)",
+    )
+    remake_parser.add_argument(
+        "--force-stock-remix",
+        action="store_true",
+        help="Force real_footage_remix on a stylized 1:1 concept (otherwise REMAKE-ROUTE-MISMATCH)",
+    )
+    remake_parser.add_argument(
+        "--allow-wikimedia-broll",
+        action="store_true",
+        help="Allow Wikimedia Commons clips (blocked by default: REMAKE-WIKIMEDIA-BLOCKED)",
+    )
+    remake_parser.add_argument(
+        "--allow-letterbox",
+        action="store_true",
+        help="Allow 16:9-in-9:16 blurry letterbox padding (default: full-bleed crop)",
+    )
     remake_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     clip_parser = subparsers.add_parser(
@@ -3171,6 +3242,11 @@ def main() -> None:
     clip_parser.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
     clip_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
     _add_clip_packaging_args(clip_parser)
+    clip_parser.add_argument(
+        "--allow-letterbox",
+        action="store_true",
+        help="Allow blurry 16:9-in-9:16 letterbox padding (default: full-bleed crop)",
+    )
     clip_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     sosmed_parser = subparsers.add_parser(

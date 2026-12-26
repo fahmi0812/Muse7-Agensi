@@ -1,25 +1,20 @@
 ---
 name: Muse7 Remake Viral
 domain: creator_studio
-description: Remake viral V2 from real footage remix, TrendRadar F01-F12, Stage C. Query: remake viral.
+description: Remake viral V2 from dissected source, F01-F12, Stage C. Query: remake viral.
 ---
 
 # Muse7 Remake Viral
 
-Chat: `/remake`. Terminal: `muse7agency remake search|plan|produce|gates|status --json`.
-Onboard Mode 3 skips character visual / S00. Langkah 2 = topik + footage. Langkah 3 = audio + platform.
-Default produce = **real_footage_remix** (yt-dlp / Pexels / Pixabay / local MP4). Secondary = Seedance 2.6. Never Grok video. Never default Ken Burns "gambar bergerak".
+Chat: `/remake`. Terminal: `muse7agency remake search|dissect|plan|produce|gates|status --json`.
+Onboard Mode 3 skips S00. Langkah 2 = topik + sumber + fidelity (`concept_1to1` default | `loose_formula`). Langkah 3 = audio + platform.
 
-**Anti-meta:** F01–F12 = bedah internal (`audience_visible=false`). V2 = video viral untuk audiens. Dilarang tutorial "bedah hook" kecuali `--allow-meta-content`. `EGM-META` blocks meta V2. Examples: `sketsa anak kost`, `review kopi susu`.
+**Dissect first (fail-closed):** `remake dissect --source-video <mp4|url> --json`. Writes contact sheet + `source_visual_spec.json`. Caption/bio is not FACT. Plan/produce/gates HARD FAIL `REMAKE-SOURCE-UNVERIFIED` unless `--allow-unverified-source` (stamps WARN/BLOCKED, never PASS).
 
-## Visual-Beat Relevance
-Each V2 beat carries `visual_anchors` from `preserve_core` + script (e.g. `empty_bowl`). Match clips by filename/title/tags/`--clip-map`. Unmatched footage = `REMAKE-VISUAL-MISMATCH` (fail-closed) unless `--allow-unmatched-broll`. Do not dump unrelated Wikimedia Commons clips when `PEXELS_API_KEY`/`PIXABAY_API_KEY` are unset. Ask for matching local/`yt-dlp` footage, stock keys, or Seedance 2.6.
+**Fidelity:** `concept_1to1` keeps lens/mood/overlay/audio vibe; change subject/language only. `loose_formula` borrows F01–F12 skeleton.
 
-## Alur
-1. **Cari sumber**: TrendRadar, URL/file, opsional Monid. `MONID_API_KEY` kosong = `skipped`.
-2. **Kunci `preserve_core`** (1–2 elemen sakral, do-not-cut). `--preserve-core`.
-3. **`/egm brainstorm`**: 3 sudut V2 penonton, 0 kritik.
-4. **Produce V2**: `muse7agency remake produce --source-video <mp4> --json` (repeatable). Multi-clip round-robin; no 4-beat collapse to 1 clip. Dynamic role pacing (not 3.5s slabs). ASS/SSA 9:16 safe-zone text (wrap <=24 chars). Per-clip loudnorm + 80ms fades + room-tone bed. Mixed sources: recommend `--voiceover` ducking or `--bgm`. Stage C: no whoosh/glitch/bass_drop, no cut-on-beat.
-5. **`/egm review`**: slop, opening statis, payoff kacau, salinan, meta, visual mismatch, slideshow statis kecuali `--allow-static-slideshow`.
-6. **`/ugc reviewtest`** hanya `uses_s00_assets=True`.
-7. `video_qa` + FactGate: fail mid/tail silence >=1.5s, loudness cliffs, clip collapse. Draft `/sosmed` (A5).
+**Route:** stylized/fisheye/2D overlay/`concept_1to1` meme → Seedance 2.6 / `stylized_composite_1to1`. Hard-block stock mashup (`REMAKE-ROUTE-MISMATCH`) unless `--force-stock-remix`. Real-world → `real_footage_remix`. Never Grok video. Never default Ken Burns gambar bergerak.
+
+**Anti-meta:** F01–F12 internal (`audience_visible=false`). V2 is the audience video. `EGM-META` blocks tutorial V2 unless `--allow-meta-content`. Examples: `sketsa anak kost`, `review kopi susu`.
+
+**QA:** Visual anchors from `source_visual_spec` (not `cat`/`video` alone). Wikimedia fail-closed (`REMAKE-WIKIMEDIA-BLOCKED`; `--allow-wikimedia-broll`). Full-bleed 9:16 crop; `QA-LETTERBOX-DETECTED` unless `--allow-letterbox`. Unmatched beats = `REMAKE-VISUAL-MISMATCH`. Multi-clip round-robin, ASS safe-zone, loudnorm + room-tone. Draft `/sosmed` (A5).

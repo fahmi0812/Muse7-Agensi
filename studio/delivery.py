@@ -60,6 +60,20 @@ def _atomic_stage_text(content: str, dst_path: Path) -> Path:
     return dst
 
 
+def _remake_gates_stamp(episode: Dict[str, Any]) -> Optional[str]:
+    """Never stamp Gates: PASS when source_visual_verified is False."""
+    spec = episode.get("source_visual_spec") if isinstance(episode.get("source_visual_spec"), dict) else {}
+    if "source_visual_verified" not in episode and not spec:
+        return None
+    verified = bool(episode.get("source_visual_verified")) or bool(spec.get("source_visual_verified"))
+    if not verified:
+        return "BLOCKED"
+    qa = str(episode.get("qa_stamp") or spec.get("qa_stamp") or "").upper()
+    if qa in {"PASS", "OK"}:
+        return "PASS"
+    return "BLOCKED"
+
+
 def compile_publish_pack(episode: Dict[str, Any]) -> str:
     """Compile a 7-platform publish_pack.md draft validated against QA-01, QA-06, QA-10, QA-14, and QA-15."""
     ep_id = str(episode.get("episode_id") or "episode")
@@ -73,6 +87,8 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
     disclosure = str(brief.get("ai_disclosure") or "stylized_exempt")
     hook = str(brief.get("hook_tension") or title)
     payoff = str(brief.get("payoff_loop") or topic)
+    gates_stamp = _remake_gates_stamp(episode)
+    gates_line = f"- Gates: `{gates_stamp}`" if gates_stamp else None
 
     if lang == "id":
         if disclosure == "realistic_synthetic":
@@ -94,6 +110,7 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
                 f"- Status Pengungkapan (`ai_disclosure`): `{disclosure}`",
                 f"- {disc_line}",
                 "- Gerbang Manusia (`A5`): Wajib konfirmasi pengguna sebelum unggah ke akun eksternal.",
+                *([gates_line] if gates_line else []),
                 "",
                 "## Ringkasan Inti",
                 f"- Pembuka: {hook}",
@@ -145,6 +162,7 @@ def compile_publish_pack(episode: Dict[str, Any]) -> str:
                 f"- Disclosure Tier (`ai_disclosure`): `{disclosure}`",
                 f"- {disc_line}",
                 "- Human Gate (`A5`): Explicit human confirmation is required before external posting.",
+                *([gates_line] if gates_line else []),
                 "",
                 "## Core Summary",
                 f"- Hook: {hook}",
