@@ -5,9 +5,14 @@ from studio.comic_plan import (
 )
 
 class ComicPlanTest(unittest.TestCase):
-    def test_two_tracks_and_legacy_alias(self):
-        self.assertEqual(CREATOR_TRACKS, ("ugc", "komik_bersuara"))
+    def test_tracks_and_legacy_alias(self):
+        self.assertEqual(
+            CREATOR_TRACKS,
+            ("ugc", "komik_bersuara", "remake_viral", "clipper_sosmed"),
+        )
         self.assertEqual(normalize_track("manhwa_manga_animation"), "komik_bersuara")
+        self.assertEqual(normalize_track("remake"), "remake_viral")
+        self.assertEqual(normalize_track("/clip"), "clipper_sosmed")
         with self.assertRaises(ValueError):
             normalize_track("nope")
 

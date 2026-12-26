@@ -108,10 +108,10 @@ class TestSkillRouter(unittest.TestCase):
                 if r["skill_id"] == expected_skill:
                     self.assertEqual(r["status"], "AVAILABLE")
 
-    def test_25_skills_count_and_creator_social_skills_routed(self):
+    def test_26_skills_count_and_creator_social_skills_routed(self):
         custom_skills_dir = REPO_ROOT / "custom-skills"
         skill_files = sorted(custom_skills_dir.glob("*/SKILL.md"))
-        self.assertEqual(len(skill_files), 25)
+        self.assertEqual(len(skill_files), 26)
         slugs = {p.parent.name for p in skill_files}
         self.assertNotIn("simple-codebase-design", slugs)
         self.assertNotIn("software-architecture-superpowers", slugs)
@@ -132,6 +132,8 @@ class TestSkillRouter(unittest.TestCase):
             ("instagram carousel caption audit", "muse7-social-agent"),
             ("youtube threads facebook social caption plan", "muse7-social-agent"),
             ("linkedin distro radar cuan semua sosmed", "muse7-social-agent"),
+            ("remake viral v2 trendradar formula F03", "muse7-remake-viral"),
+            ("bedah video viral jadi v2 original", "muse7-remake-viral"),
         ]
 
         for query, expected_skill in creator_queries:

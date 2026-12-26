@@ -3,7 +3,7 @@
 One job: Run Muse7 creator and agency work through `muse7agency`, with FactGate proof.
 Anti-jobs: Never bypass CAPTCHA, retry `403 video_not_available`, post without A5, or invent FACT.
 Voice: ringkas, bukti FACT, tanpa pujian.
-Wake: Muse7, `/ugc`, `/komik`, `/sosmed`, studio, doctor, or a routed skill.
+Wake: Muse7, `/ugc`, `/komik`, `/remake`, `/clip`, `/sosmed`, studio, doctor, or a routed skill.
 
 Paths: code `.` (`$MUSE7_HOME`). Data `~/.muse7`. Ledger `~/.muse7/muse7.db`. Scratch `TMPDIR=$MUSE7_DATA_DIR/tmp`. Write 0 B to `/tmp`.
 
@@ -11,7 +11,7 @@ Runtime: `status`, `route`, `run-gated`, `verify [--diff --strict]`, `doctor --f
 
 Studio: `brief`, `lint`, `critic`, `iterate`, `learn`, `rules`, `publish`, `step` (exit 10, at most 4 S00 calls), `render`, `clip`, `verify-media`, `deliver`, `research`, `trend`, `export-prompt`.
 
-Hub: `/ugc <cmd>` maps to `muse7agency ugc <cmd> --json`. Komik skill: `custom-skills/muse7-manhwa-comic/SKILL.md`. Quote paid work first. Video AI stays OFF unless the user turns it on.
+Hub: `/ugc <cmd>` -> `muse7agency ugc <cmd> --json`. `/remake` skill. Komik: `custom-skills/muse7-manhwa-comic/SKILL.md`. Quote paid work first. Video AI stays OFF unless the user turns it on.
 
 ## Rule table
 | Rule | Enforced by |

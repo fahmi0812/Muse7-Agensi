@@ -2503,6 +2503,156 @@ def cmd_ugc(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _load_json_arg(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if text.startswith("{") or text.startswith("["):
+        parsed = json.loads(text)
+    else:
+        parsed = json.loads(Path(text).read_text(encoding="utf-8"))
+    if isinstance(parsed, dict):
+        return parsed
+    raise ValueError("JSON argument must decode to an object")
+
+
+def _print_json_cmd(res: Any, as_json: bool, label: str) -> None:
+    payload = json.dumps(res, indent=2, ensure_ascii=False)
+    if as_json:
+        print(payload)
+    else:
+        print(f"=== Muse7-Agency {label} ===")
+        print(payload)
+
+
+def cmd_remake(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from studio.remake import (
+        build_remake_hub,
+        plan_remake,
+        remake_status,
+        run_gates,
+        search_sources,
+    )
+
+    cfg = load_config()
+    as_json = bool(getattr(args, "json", False))
+    action = getattr(args, "action", "menu") or "menu"
+    try:
+        if action == "menu":
+            res: Any = build_remake_hub()
+        elif action == "search":
+            res = search_sources(
+                query=getattr(args, "query", None),
+                url=getattr(args, "url", None),
+                source_file=Path(args.source_file) if getattr(args, "source_file", None) else None,
+                market=getattr(args, "market", None),
+                data_dir=cfg.data_dir,
+            )
+        elif action == "plan":
+            source = _load_json_arg(getattr(args, "source_json", None))
+            uses_s00 = bool(
+                getattr(args, "uses_s00_assets", False) or getattr(args, "uses_assets", False)
+            ) or None
+            res = plan_remake(
+                source,
+                query=str(getattr(args, "query", None) or ""),
+                url=getattr(args, "url", None),
+                source_file=Path(args.source_file) if getattr(args, "source_file", None) else None,
+                formula_id=getattr(args, "formula", None),
+                market=getattr(args, "market", None),
+                character_preset=getattr(args, "character", None),
+                product_ref=getattr(args, "product_ref", None),
+                uses_character_assets=uses_s00,
+                uses_s00_assets=uses_s00,
+                preserve_core=getattr(args, "preserve_core", None),
+                data_dir=cfg.data_dir,
+            )
+        elif action == "gates":
+            plan = _load_json_arg(getattr(args, "plan_json", None))
+            if plan is None:
+                st = remake_status(cfg.data_dir)
+                plan = st.get("plan") if isinstance(st.get("plan"), dict) else None
+            if not isinstance(plan, dict):
+                raise ValueError("remake gates requires a plan (run remake plan first or pass --plan-json)")
+            res = run_gates(
+                plan,
+                critic_report=_load_json_arg(getattr(args, "critic_json", None)),
+                reviewtest_report=_load_json_arg(getattr(args, "reviewtest_json", None)),
+                video_qa_report=_load_json_arg(getattr(args, "video_qa_json", None)),
+                character_profile=_load_json_arg(getattr(args, "character_json", None)),
+                mp4_path=Path(args.mp4) if getattr(args, "mp4", None) else None,
+                data_dir=cfg.data_dir,
+            )
+        elif action == "status":
+            res = remake_status(cfg.data_dir)
+        else:
+            raise ValueError(f"unknown remake action: {action}")
+        _print_json_cmd(res, as_json, f"Remake ({action})")
+        if isinstance(res, dict) and res.get("ok") is False:
+            sys.exit(1)
+        sys.exit(0)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError, OSError, json.JSONDecodeError) as exc:
+        if str(exc).startswith("CAPTCHA_GATE_DETECTED:"):
+            err_payload = {
+                "ok": False,
+                "status": "BLOCKED_CAPTCHA",
+                "error_code": "BLOCKED_CAPTCHA",
+                "error": str(exc),
+            }
+            _print_json_cmd(err_payload, as_json, "Remake")
+            sys.exit(int(ExitCode.POLICY_OR_DEAD_END))
+        err_payload = {"ok": False, "error": str(exc)}
+        if as_json:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_clip(args: argparse.Namespace) -> None:
+    from core.config import load_config
+    from studio.onboarding import build_clipper_sosmed_hub
+
+    cfg = load_config()
+    as_json = bool(getattr(args, "json", False))
+    eff_home = Path(args.home_dir).resolve() if getattr(args, "home_dir", None) else Path.home().resolve()
+    try:
+        if getattr(args, "source", None):
+            from studio.edl_clipper import clip_video
+            from tools.social_ops import A5_NOTE
+
+            clip_res = clip_video(
+                source_path=Path(args.source),
+                transcript_path=Path(args.transcript) if getattr(args, "transcript", None) else None,
+                extract=bool(getattr(args, "extract", False)),
+                top_k=int(getattr(args, "top_k", 3) or 3),
+                aspect_ratio=getattr(args, "aspect", None) or "9:16",
+            )
+            hub = build_clipper_sosmed_hub(cfg, home_dir=eff_home)
+            res = {
+                **clip_res,
+                "trigger": "/clip",
+                "sosmed_command": hub["sosmed_command"],
+                "a5": A5_NOTE,
+                "stage_c_notes": hub["stage_c_notes"],
+                "creative_gates": clip_res.get("creative_gates") or hub.get("creative_gates"),
+                "preserve_raw_delivery": True,
+            }
+            _print_json_cmd(res, as_json, "Clip")
+            sys.exit(0 if clip_res.get("ok") else int(clip_res.get("exit_code") or 1))
+        res = build_clipper_sosmed_hub(cfg, home_dir=eff_home)
+        _print_json_cmd(res, as_json, "Clip")
+        sys.exit(0)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError, OSError) as exc:
+        err_payload = {"ok": False, "error": str(exc)}
+        if as_json:
+            print(json.dumps(err_payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _resolve_capsule_passphrase(passphrase_env: Optional[str], required: bool = False) -> Optional[str]:
     if passphrase_env:
         val = os.environ.get(passphrase_env)
@@ -2832,6 +2982,57 @@ def main() -> None:
     ugc_parser.add_argument("--redact-secrets", action="store_true", help="Redact detected secret tokens in backup copy")
     ugc_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    remake_parser = subparsers.add_parser(
+        "remake",
+        help="Remake Viral (/remake) search, plan, gates, and status",
+    )
+    remake_parser.add_argument(
+        "action",
+        nargs="?",
+        default="menu",
+        choices=["menu", "search", "plan", "gates", "status"],
+        help="Remake action (default: menu)",
+    )
+    remake_parser.add_argument("--query", type=str, default=None, help="Search or plan query")
+    remake_parser.add_argument("--url", type=str, default=None, help="Manual source URL")
+    remake_parser.add_argument("--file", dest="source_file", type=str, default=None, help="Manual local source file")
+    remake_parser.add_argument("--formula", type=str, default=None, help="TrendRadar formula id F01-F12")
+    remake_parser.add_argument("--market", type=str, default=None, help="Market filter (JP, KR, ID, US, CN, GLOBAL)")
+    remake_parser.add_argument("--source-json", type=str, default=None, help="Source JSON object or file path")
+    remake_parser.add_argument("--plan-json", type=str, default=None, help="Plan JSON object or file path for gates")
+    remake_parser.add_argument("--character", type=str, default=None, help="Character preset slug when S00 assets are used")
+    remake_parser.add_argument("--product-ref", type=str, default=None, help="Product reference id or path")
+    remake_parser.add_argument(
+        "--preserve-core",
+        action="append",
+        default=None,
+        help="Sacred Jiwa Viral element (repeat up to 2; do-not-cut across gates)",
+    )
+    remake_parser.add_argument(
+        "--uses-s00-assets",
+        action="store_true",
+        help="Remake uses recurring S00 character/product assets (enables /ugc reviewtest)",
+    )
+    remake_parser.add_argument("--uses-assets", action="store_true", help="Alias of --uses-s00-assets")
+    remake_parser.add_argument("--critic-json", type=str, default=None, help="EGM/critic report JSON object or file")
+    remake_parser.add_argument("--reviewtest-json", type=str, default=None, help="UGC reviewtest report JSON object or file")
+    remake_parser.add_argument("--video-qa-json", type=str, default=None, help="video_qa report JSON object or file")
+    remake_parser.add_argument("--character-json", type=str, default=None, help="Character profile JSON object or file")
+    remake_parser.add_argument("--mp4", type=str, default=None, help="Mastered MP4 path for video_qa")
+    remake_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    clip_parser = subparsers.add_parser(
+        "clip",
+        help="Clipper hub (/clip) wired to studio clip and /sosmed drafts",
+    )
+    clip_parser.add_argument("--source", type=str, default=None, help="Source video path (omit for hub menu)")
+    clip_parser.add_argument("--transcript", type=str, default=None, help="Optional transcript path")
+    clip_parser.add_argument("--extract", action="store_true", help="Extract, verify, and deliver top-K clips")
+    clip_parser.add_argument("--top-k", type=int, default=3, help="Number of top non-overlapping clips")
+    clip_parser.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
+    clip_parser.add_argument("--home-dir", type=str, default=None, help="Override home directory")
+    clip_parser.add_argument("--json", action="store_true", help="Output JSON")
+
     sosmed_parser = subparsers.add_parser(
         "sosmed",
         help="Multi-social drafts and growth loop (/sosmed)",
@@ -3038,14 +3239,28 @@ def main() -> None:
             elif args.action == "list":
                 res = {"projects": list_projects(cfg.data_dir)}
             else:
-                res = {"menu": ["1. UGC", "2. Komik Bersuara"],
-                       "projects": list_projects(cfg.data_dir),
-                       "next": "komik new --title \"...\" untuk judul baru"}
+                from studio.comic_plan import CREATOR_TRACK_LABELS, CREATOR_TRACKS
+                res = {
+                    "menu": [f"{idx}. {CREATOR_TRACK_LABELS[track]}" for idx, track in enumerate(CREATOR_TRACKS, 1)],
+                    "tracks": list(CREATOR_TRACKS),
+                    "projects": list_projects(cfg.data_dir),
+                    "next": "komik new --title \"...\" untuk judul baru",
+                    "commands": {
+                        "ugc": "muse7agency ugc --json",
+                        "komik_bersuara": "muse7agency komik new --title \"...\" --json",
+                        "remake_viral": "muse7agency remake --json",
+                        "clipper_sosmed": "muse7agency clip --json",
+                    },
+                }
             print(json.dumps(res, indent=2, ensure_ascii=False))
         except Exception as e:
             print(json.dumps({"status": "ERROR", "error": str(e)})); sys.exit(5)
     elif args.subcommand == "ugc":
         cmd_ugc(args)
+    elif args.subcommand == "remake":
+        cmd_remake(args)
+    elif args.subcommand == "clip":
+        cmd_clip(args)
     elif args.subcommand == "studio":
         cmd_studio(args)
     elif args.subcommand == "trend":

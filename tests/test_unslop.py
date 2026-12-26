@@ -160,7 +160,7 @@ class TestDoctorStructureChecks(unittest.TestCase):
                     report = run_doctor(cfg=Muse7Config(), fix=False)
         self.assertEqual(report["checks"]["agent_files"]["status"], "OK", report["checks"]["agent_files"])
         self.assertEqual(report["checks"]["skill_structure"]["status"], "OK", report["checks"]["skill_structure"])
-        self.assertEqual(report["checks"]["skill_structure"]["skill_count"], 25)
+        self.assertEqual(report["checks"]["skill_structure"]["skill_count"], 26)
 
     def test_doctor_agent_files_fail_on_sloppy_agents(self) -> None:
         from core.resource_governor import GovDecision

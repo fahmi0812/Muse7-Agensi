@@ -1,0 +1,955 @@
+"""Remake Viral: discover a proven source, match F01-F12, plan an original V2, fail-closed gates."""
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from core.taint_guard import TaintGuard, check_captcha_text, check_json_depth
+from studio.critic import evaluate_critic
+from studio.episodes import atomic_write_json, now_iso
+from studio.trend import (
+    STAGE_C_CLIP_NOTES,
+    formula_brief_overrides,
+    get_formula,
+    list_formulas,
+    select_formula,
+    stage_c_audio_vfx,
+)
+from studio.video_qa import evaluate_video_qa
+from tools.media_qa import assert_safe_media_path
+from tools.unslop import scan_unslop
+
+MONID_RUN_URL = "https://api.monid.ai/v1/run"
+MONID_PROVIDER = "sft"
+MONID_ENDPOINTS: Dict[str, str] = {
+    "tiktok_search": "/free/tiktok/search",
+    "tiktok_video": "/free/tiktok/video",
+    "tiktok_transcript": "/free/tiktok/transcript",
+    "youtube_search": "/free/youtube/search",
+    "youtube_transcript": "/free/youtube/transcript",
+}
+MONID_MAX_BYTES = 2 * 1024 * 1024
+MONID_TIMEOUT_S = 15.0
+MONID_JSON_DEPTH = 16
+_USER_AGENT = "Muse7-Remake/1.0"
+_FORMULA_ID_RE = re.compile(r"^F[0-9]{2}$")
+_SPAM_SFX_RE = re.compile(r"\b(?:whoosh|glitch|bass[\s-]?drop)\b", re.IGNORECASE)
+_STATIC_OPENING_RE = re.compile(r"\b(?:static|no camera|tanpa gerak|diam di tempat)\b", re.IGNORECASE)
+_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+_FLATTEN_RE = re.compile(
+    r"\b(?:sanitize|sanitiz(?:e|ing)|textbook|flatten|tone\s*down|soften|"
+    r"make\s+(?:it\s+)?safe|over[- ]?polish|rewrite(?: the)? (?:hook|charm|timing))\b",
+    re.IGNORECASE,
+)
+_EXECUTION_DEFECT_RE = re.compile(
+    r"\b(?:slop|static|plagiar|copy(?:ing)?|whoosh|glitch|bass[_ -]?drop|"
+    r"payoff|confus(?:ed|ing)?)\b",
+    re.IGNORECASE,
+)
+PRESERVE_CORE_LABEL = "Jiwa Viral"
+MAX_PRESERVE_CORE = 2
+GATE_SEQUENCE = ("egm_brainstorm", "egm_review", "ugc_reviewtest", "video_qa")
+EGM_REVIEW_SCOPE = ("ai_slop", "static_0_3s", "confusing_payoff", "raw_copying")
+
+Fetcher = Callable[[str, bytes], bytes]
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            "Redirects are disabled for Monid fetch",
+            headers,
+            fp,
+        )
+
+
+def _redact(text: Any) -> str:
+    out = str(text or "")
+    key = os.environ.get("MONID_API_KEY")
+    if key and str(key).strip():
+        secret = str(key).strip()
+        out = out.replace(secret, "[REDACTED]")
+        out = out.replace(urllib.parse.quote(secret, safe=""), "[REDACTED]")
+    return out
+
+
+def _scrub_text(value: Any, field: str) -> str:
+    text = " ".join(str(value or "").split()).strip()
+    if not text:
+        return ""
+    guard = TaintGuard()
+    cleaned, hits = guard.scrub_untrusted_text(text)
+    if hits:
+        raise ValueError(f"Unsafe {field} blocked by TaintGuard: {', '.join(hits)}")
+    check_captcha_text(cleaned)
+    return cleaned
+
+
+def _monid_key() -> str:
+    return str(os.environ.get("MONID_API_KEY") or "").strip()
+
+
+def monid_status() -> Dict[str, Any]:
+    """Report Monid availability without echoing the key."""
+    if not _monid_key():
+        return {
+            "status": "skipped",
+            "configured": False,
+            "fallback": "trendradar_manual",
+            "reason": "MONID_API_KEY unset",
+        }
+    return {"status": "ready", "configured": True, "fallback": None}
+
+
+def _post_monid(payload: Dict[str, Any], api_key: str, fetcher: Optional[Fetcher] = None) -> bytes:
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(body) > MONID_MAX_BYTES:
+        raise ValueError("Monid request exceeds size cap")
+    if fetcher is not None:
+        raw = fetcher(MONID_RUN_URL, body)
+        if not isinstance(raw, (bytes, bytearray)):
+            raise OSError("Monid fetcher must return bytes")
+        return bytes(raw)
+    req = urllib.request.Request(
+        MONID_RUN_URL,
+        data=body,
+        method="POST",
+        headers={
+            "User-Agent": _USER_AGENT,
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + api_key,
+        },
+    )
+    opener = urllib.request.build_opener(_NoRedirectHandler)
+    try:
+        with opener.open(req, timeout=MONID_TIMEOUT_S) as resp:
+            chunks: List[bytes] = []
+            total = 0
+            while True:
+                chunk = resp.read(16384)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > MONID_MAX_BYTES:
+                    raise OSError("Monid payload exceeds size cap")
+            return b"".join(chunks)
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except Exception:
+            pass
+        raise OSError(_redact(f"Monid fetch failed: {exc}")) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OSError(_redact(f"Monid fetch failed: {exc}")) from None
+
+
+def monid_run(
+    endpoint_key: str,
+    params: Optional[Dict[str, Any]] = None,
+    *,
+    fetcher: Optional[Fetcher] = None,
+) -> Dict[str, Any]:
+    """Call one Monid Free Social endpoint. Missing key degrades to skipped (no network)."""
+    status = monid_status()
+    if status["status"] == "skipped":
+        return {**status, "endpoint": MONID_ENDPOINTS.get(endpoint_key, endpoint_key), "items": []}
+    endpoint = MONID_ENDPOINTS.get(str(endpoint_key or "").strip())
+    if not endpoint:
+        raise ValueError(f"Unknown Monid endpoint {endpoint_key!r}")
+    clean_params: Dict[str, Any] = {}
+    for key, value in dict(params or {}).items():
+        if value is None:
+            continue
+        if isinstance(value, (int, float, bool)):
+            clean_params[str(key)] = value
+        else:
+            clean_params[str(key)] = _scrub_text(value, f"monid.{key}")
+    payload = {"provider": MONID_PROVIDER, "endpoint": endpoint, "input": clean_params}
+    try:
+        raw = _post_monid(payload, _monid_key(), fetcher=fetcher)
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "error",
+            "configured": True,
+            "endpoint": endpoint,
+            "items": [],
+            "error": _redact(exc),
+            "fallback": "trendradar_manual",
+        }
+    text = raw.decode("utf-8", errors="replace")
+    check_captcha_text(text)
+    check_json_depth(text, max_depth=MONID_JSON_DEPTH)
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        return {
+            "status": "error",
+            "configured": True,
+            "endpoint": endpoint,
+            "items": [],
+            "error": _redact(f"Monid JSON decode failed: {exc}"),
+            "fallback": "trendradar_manual",
+        }
+    items: List[Any]
+    if isinstance(parsed, list):
+        items = parsed
+    elif isinstance(parsed, dict):
+        raw_items = parsed.get("items") or parsed.get("data") or parsed.get("results") or []
+        items = list(raw_items) if isinstance(raw_items, list) else [parsed]
+    else:
+        items = []
+    return {
+        "status": "ok",
+        "configured": True,
+        "endpoint": endpoint,
+        "items": items[:25],
+        "fallback": None,
+    }
+
+
+def _tokenize(blob: str) -> List[str]:
+    return [tok for tok in re.findall(r"[a-z0-9]+", str(blob or "").lower()) if len(tok) >= 3]
+
+
+def _formula_query_score(formula: Dict[str, Any], blob: str) -> int:
+    tokens = set(_tokenize(blob))
+    if not tokens:
+        return 0
+    hay = " ".join(
+        [
+            str(formula.get("id") or ""),
+            str(formula.get("name") or ""),
+            str(formula.get("hook_0_3s") or ""),
+            str(formula.get("type") or ""),
+            " ".join(str(x) for x in (formula.get("structure") or [])),
+            " ".join(str(x) for x in (formula.get("markets") or [])),
+            " ".join(str(x) for x in (formula.get("platforms") or [])),
+            str(formula.get("sound_design") or ""),
+        ]
+    ).lower()
+    score = 0
+    for tok in tokens:
+        if tok in hay:
+            score += 2
+    fid = str(formula.get("id") or "").upper()
+    if fid.lower() in tokens:
+        score += 12
+    return score
+
+
+def match_formula(
+    source: Optional[Dict[str, Any]] = None,
+    *,
+    query: str = "",
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    data_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Pick F01-F12 for a source. Explicit id wins; else score against cached TrendRadar formulas."""
+    if formula_id:
+        clean = str(formula_id).strip().upper()
+        if not _FORMULA_ID_RE.fullmatch(clean):
+            raise ValueError(f"Invalid formula_id {formula_id!r}")
+        return get_formula(clean, data_dir=data_dir)
+    src = source if isinstance(source, dict) else {}
+    blob = " ".join(
+        [
+            query,
+            str(src.get("title") or ""),
+            str(src.get("query") or ""),
+            str(src.get("platform") or ""),
+            str(src.get("url") or ""),
+            str(src.get("excerpt") or ""),
+        ]
+    )
+    candidates = list_formulas(market=market, data_dir=data_dir)
+    if not candidates:
+        candidates = list_formulas(data_dir=data_dir)
+    if not candidates:
+        return select_formula(market=market, data_dir=data_dir)
+    ranked = sorted(
+        candidates,
+        key=lambda item: (_formula_query_score(item, blob), str(item.get("id") or "")),
+        reverse=True,
+    )
+    if blob.strip() and _formula_query_score(ranked[0], blob) > 0:
+        return ranked[0]
+    return select_formula(market=market, data_dir=data_dir) or ranked[0]
+
+
+def _manual_url_source(url: str) -> Dict[str, Any]:
+    clean = _scrub_text(url, "source.url")
+    if not _URL_RE.match(clean):
+        raise ValueError("Manual source URL must be http(s)")
+    parsed = urllib.parse.urlparse(clean)
+    if parsed.username or parsed.password or ".." in parsed.path:
+        raise ValueError("Manual source URL failed safety checks")
+    host = (parsed.hostname or "").lower()
+    platform = "youtube" if "youtu" in host else ("tiktok" if "tiktok" in host else "web")
+    return {"kind": "manual_url", "url": clean, "platform": platform, "title": host}
+
+
+def _manual_file_source(path: Path) -> Dict[str, Any]:
+    safe = assert_safe_media_path(Path(path))
+    if not safe.is_file():
+        raise FileNotFoundError(f"Source file not found: {safe}")
+    return {"kind": "manual_file", "path": str(safe), "title": safe.stem, "platform": "file"}
+
+
+def search_sources(
+    query: Optional[str] = None,
+    url: Optional[str] = None,
+    source_file: Optional[Path] = None,
+    market: Optional[str] = None,
+    *,
+    data_dir: Optional[Path] = None,
+    monid_fetcher: Optional[Fetcher] = None,
+) -> Dict[str, Any]:
+    """Discover remake sources: TrendRadar formulas, optional Monid, and manual URL/file."""
+    clean_query = _scrub_text(query, "query") if query else ""
+    sources: List[Dict[str, Any]] = []
+    if url:
+        sources.append(_manual_url_source(url))
+    if source_file is not None:
+        sources.append(_manual_file_source(Path(source_file)))
+
+    formulas = list_formulas(market=market, data_dir=data_dir)
+    trend_hits: List[Dict[str, Any]] = []
+    for formula in formulas:
+        score = _formula_query_score(formula, clean_query) if clean_query else 1
+        if not clean_query or score > 0:
+            trend_hits.append(
+                {
+                    "kind": "trendradar",
+                    "formula_id": str(formula.get("id") or ""),
+                    "name": str(formula.get("name") or ""),
+                    "score": score,
+                    "hook_0_3s": str(formula.get("hook_0_3s") or ""),
+                    "stage_c": stage_c_audio_vfx(formula),
+                }
+            )
+    trend_hits.sort(key=lambda item: (-int(item["score"]), str(item["formula_id"])))
+
+    monid = monid_status()
+    monid_items: List[Dict[str, Any]] = []
+    if clean_query:
+        yt = monid_run("youtube_search", {"query": clean_query}, fetcher=monid_fetcher)
+        tt = monid_run("tiktok_search", {"query": clean_query}, fetcher=monid_fetcher)
+        monid = {
+            "youtube": {k: yt[k] for k in ("status", "configured", "endpoint", "error", "fallback") if k in yt},
+            "tiktok": {k: tt[k] for k in ("status", "configured", "endpoint", "error", "fallback") if k in tt},
+            "status": yt.get("status") if yt.get("status") == tt.get("status") else "mixed",
+            "configured": bool(yt.get("configured") or tt.get("configured")),
+        }
+        for platform, payload, kind in (
+            ("youtube", yt, "monid_youtube"),
+            ("tiktok", tt, "monid_tiktok"),
+        ):
+            for item in payload.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                monid_items.append(
+                    {
+                        "kind": kind,
+                        "platform": platform,
+                        "title": str(item.get("title") or item.get("desc") or "")[:180],
+                        "url": str(item.get("url") or item.get("link") or "")[:300],
+                    }
+                )
+                if len(monid_items) >= 12:
+                    break
+    else:
+        monid = {**monid, "youtube": None, "tiktok": None}
+
+    skipped = not bool((monid.get("configured") if isinstance(monid.get("configured"), bool) else False))
+    return {
+        "ok": True,
+        "query": clean_query,
+        "monid": monid,
+        "monid_items": monid_items,
+        "trendradar": trend_hits[:12],
+        "sources": sources,
+        "fallback": "trendradar_manual" if skipped or monid.get("status") in ("skipped", "error") else None,
+    }
+
+
+def _v2_title(source: Dict[str, Any], formula: Dict[str, Any]) -> str:
+    src_title = str(source.get("title") or "").strip()
+    fname = str(formula.get("name") or "formula").strip()
+    seed = src_title or str(source.get("query") or "hook")
+    return f"V2 {fname}: {seed}"[:120]
+
+
+def _split_preserve_texts(raw: Any) -> List[str]:
+    chunks: List[str] = []
+    if raw is None:
+        return chunks
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            chunks.extend(_split_preserve_texts(item))
+        return chunks
+    text = str(raw or "")
+    for part in re.split(r"[;\n]+", text):
+        cleaned = " ".join(part.split()).strip()
+        if cleaned:
+            chunks.append(cleaned)
+    return chunks
+
+
+def lock_preserve_core(
+    source: Optional[Dict[str, Any]] = None,
+    formula: Optional[Dict[str, Any]] = None,
+    original_v2: Optional[Dict[str, Any]] = None,
+    *,
+    preserve_core: Any = None,
+) -> Dict[str, Any]:
+    """Lock 1-2 sacred source elements (Jiwa Viral) as do-not-cut before critique."""
+    texts: List[str] = []
+    seen = set()
+    for item in _split_preserve_texts(preserve_core):
+        cleaned = _scrub_text(item, "preserve_core")
+        key = cleaned.lower()
+        if not cleaned or key in seen:
+            continue
+        seen.add(key)
+        texts.append(cleaned)
+        if len(texts) >= MAX_PRESERVE_CORE:
+            break
+    elements: List[Dict[str, Any]] = []
+    if texts:
+        kinds = ("sacred", "sacred")
+        for idx, text in enumerate(texts):
+            elements.append(
+                {
+                    "id": f"pc{idx + 1}",
+                    "kind": kinds[idx],
+                    "text": text[:180],
+                    "do_not_cut": True,
+                }
+            )
+    else:
+        src = source if isinstance(source, dict) else {}
+        form = formula if isinstance(formula, dict) else {}
+        v2 = original_v2 if isinstance(original_v2, dict) else {}
+        hook = str(form.get("hook_0_3s") or v2.get("hook") or "").strip()
+        visual = str(v2.get("opening_directive") or form.get("hook_0_3s") or "").strip()
+        if hook:
+            elements.append(
+                {
+                    "id": "pc1",
+                    "kind": "hook_tension",
+                    "text": hook[:180],
+                    "do_not_cut": True,
+                }
+            )
+        if visual and visual.lower() not in seen:
+            seen.add(visual.lower())
+            if visual.lower() != hook.lower() and len(elements) < MAX_PRESERVE_CORE:
+                elements.append(
+                    {
+                        "id": f"pc{len(elements) + 1}",
+                        "kind": "visual_beat",
+                        "text": visual[:180],
+                        "do_not_cut": True,
+                    }
+                )
+        if not elements:
+            seed = str(src.get("title") or src.get("query") or "raw energy").strip() or "raw energy"
+            elements.append(
+                {
+                    "id": "pc1",
+                    "kind": "raw_energy",
+                    "text": seed[:180],
+                    "do_not_cut": True,
+                }
+            )
+    return {
+        "label": PRESERVE_CORE_LABEL,
+        "do_not_cut": True,
+        "elements": elements[:MAX_PRESERVE_CORE],
+    }
+
+
+def _preserve_core_texts(plan: Dict[str, Any]) -> List[str]:
+    pc = plan.get("preserve_core") if isinstance(plan.get("preserve_core"), dict) else {}
+    out: List[str] = []
+    for item in pc.get("elements") or []:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if text:
+            out.append(text)
+    return out
+
+
+def _uses_s00_assets(plan: Dict[str, Any]) -> bool:
+    if plan.get("uses_s00_assets") is not None:
+        return bool(plan.get("uses_s00_assets"))
+    return bool(
+        plan.get("uses_character_assets") or plan.get("character_preset") or plan.get("product_ref")
+    )
+
+
+def plan_remake(
+    source: Optional[Dict[str, Any]] = None,
+    *,
+    query: str = "",
+    url: Optional[str] = None,
+    source_file: Optional[Path] = None,
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    character_preset: Optional[str] = None,
+    product_ref: Optional[str] = None,
+    uses_character_assets: Optional[bool] = None,
+    uses_s00_assets: Optional[bool] = None,
+    preserve_core: Any = None,
+    data_dir: Optional[Path] = None,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    """Build an original V2 plan: lock preserve_core, then borrow skeleton, never copy the source."""
+    src = dict(source or {})
+    if url:
+        src.update(_manual_url_source(url))
+    if source_file is not None:
+        src.update(_manual_file_source(Path(source_file)))
+    if query and not src.get("query"):
+        src["query"] = _scrub_text(query, "query")
+    if not src.get("kind"):
+        src["kind"] = "query" if src.get("query") else "unspecified"
+
+    formula = match_formula(
+        src,
+        query=str(src.get("query") or query or ""),
+        formula_id=formula_id,
+        market=market,
+        data_dir=data_dir,
+    )
+    if not isinstance(formula, dict):
+        raise ValueError("No TrendRadar formula cached; run muse7agency trend sync --json or pass --formula Fxx")
+
+    overrides = formula_brief_overrides(formula)
+    stage_c = stage_c_audio_vfx(formula)
+    if uses_s00_assets is not None:
+        uses_assets = bool(uses_s00_assets)
+    elif uses_character_assets is not None:
+        uses_assets = bool(uses_character_assets)
+    else:
+        uses_assets = bool(character_preset or product_ref)
+    markets = {str(item).strip().upper() for item in (formula.get("markets") or []) if str(item).strip()}
+    sfx_palette = ["bell_chime"] if markets & {"JP", "KR"} else ["diegetic", "bell_chime"]
+    borrow = {
+        "hook_tension": str(formula.get("hook_0_3s") or "Open with a concrete stake in the first 3s."),
+        "pacing": list(formula.get("structure") or []),
+        "visual_beat": str(stage_c.get("opening_directive") or STAGE_C_CLIP_NOTES["opening_0_3s"]),
+        "copy_policy": "borrow structural skeleton only; never copy shots, script, audio, or likeness",
+    }
+    original_v2 = {
+        "title": _v2_title(src, formula),
+        "hook": borrow["hook_tension"],
+        "opening_camera": stage_c["opening_camera"],
+        "opening_directive": stage_c["opening_directive"],
+        "sfx_palette": sfx_palette,
+        "forbidden_sfx": ["whoosh", "glitch", "bass_drop"],
+        "cut_on_beat": False,
+        "structure": list(borrow["pacing"]),
+        "duration_sec": overrides.get("target_duration_sec"),
+    }
+    locked = lock_preserve_core(
+        src,
+        formula,
+        original_v2,
+        preserve_core=preserve_core if preserve_core is not None else src.get("preserve_core"),
+    )
+    plan = {
+        "ok": True,
+        "created_at": now_iso(),
+        "source": src,
+        "formula_id": str(formula.get("id") or ""),
+        "formula_name": str(formula.get("name") or ""),
+        "hook_id": overrides.get("hook_id"),
+        "preserve_core": locked,
+        "stage_c": {
+            **stage_c,
+            "sfx_rule": STAGE_C_CLIP_NOTES["sfx"],
+            "cut_on_beat": STAGE_C_CLIP_NOTES["cut_on_beat"],
+            "notes": dict(STAGE_C_CLIP_NOTES),
+        },
+        "borrow": borrow,
+        "original_v2": original_v2,
+        "anti_plagiarism": True,
+        "uses_s00_assets": uses_assets,
+        "uses_character_assets": uses_assets,
+        "character_preset": str(character_preset or "") or None,
+        "product_ref": str(product_ref or "") or None,
+        "gate_sequence": list(GATE_SEQUENCE),
+        "gates_required": list(GATE_SEQUENCE),
+    }
+    if persist and data_dir is not None:
+        _write_remake_state(Path(data_dir), {"plan": plan, "updated_at": now_iso()})
+    return plan
+
+
+def _plan_corpus(plan: Dict[str, Any]) -> str:
+    v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
+    borrow = plan.get("borrow") if isinstance(plan.get("borrow"), dict) else {}
+    protected = {t.lower() for t in _preserve_core_texts(plan)}
+    parts = [
+        str(v2.get("title") or ""),
+        str(v2.get("hook") or ""),
+        str(borrow.get("hook_tension") or ""),
+        str(borrow.get("copy_policy") or ""),
+        " ".join(str(x) for x in (v2.get("sfx_palette") or [])),
+        " ".join(str(x) for x in (v2.get("structure") or [])),
+    ]
+    kept: List[str] = []
+    for part in parts:
+        low = part.lower()
+        if low and low not in protected:
+            kept.append(part)
+    return " ".join(kept)
+
+
+def evaluate_egm_brainstorm(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Diverge first: 3 V2 angles that keep preserve_core. Zero critique."""
+    elements = _preserve_core_texts(plan)
+    core_join = "; ".join(elements) if elements else ""
+    v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
+    hook = str(v2.get("hook") or "concrete stake in 3s")
+    keep = core_join or "locked source charm"
+    angles = [
+        {
+            "id": "A1",
+            "name": "sharper_hook",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Front-load the stake faster than the source.",
+        },
+        {
+            "id": "A2",
+            "name": "visual_first",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Open on the visual beat, then land: {hook[:80]}",
+        },
+        {
+            "id": "A3",
+            "name": "proof_then_twist",
+            "keeps_preserve_core": True,
+            "pitch": f"Keep {keep}. Show one proof beat, then the original twist.",
+        },
+    ]
+    passed = len(elements) >= 1 and len(angles) == 3 and all(a["keeps_preserve_core"] for a in angles)
+    return {
+        "command": "/egm brainstorm",
+        "mode": "diverge",
+        "zero_critique": True,
+        "passed": passed,
+        "status": "READY" if passed else "FAIL",
+        "angles": angles,
+        "angle_count": len(angles),
+        "preserve_core_intact": bool(elements),
+        "note": "explore 3 V2 angles; do not critique; do not cut preserve_core",
+    }
+
+
+def _finding_targets_preserve_core(message: str, core_texts: List[str]) -> bool:
+    blob = str(message or "").lower()
+    if not blob:
+        return False
+    for text in core_texts:
+        token = text.lower().strip()
+        if token and token in blob:
+            return True
+        for word in re.findall(r"[a-z0-9]{4,}", token):
+            if word in blob:
+                return True
+    return False
+
+
+def _is_flatten_finding(rule_id: str, message: str, core_texts: List[str]) -> bool:
+    rid = str(rule_id or "").upper()
+    msg = str(message or "")
+    if rid in {"CRITIC-05"}:
+        return True
+    if _FLATTEN_RE.search(msg) and (not _EXECUTION_DEFECT_RE.search(msg) or _finding_targets_preserve_core(msg, core_texts)):
+        return True
+    if _finding_targets_preserve_core(msg, core_texts) and not _EXECUTION_DEFECT_RE.search(msg):
+        return True
+    return False
+
+
+def evaluate_egm_review(
+    plan: Dict[str, Any],
+    critic_report: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Execution-only critic: slop, static 0-3s, confusing payoff, copying. Never cut preserve_core."""
+    blockers: List[Dict[str, str]] = []
+    majors: List[Dict[str, str]] = []
+    nits: List[Dict[str, str]] = []
+    dropped: List[Dict[str, str]] = []
+    v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
+    src = plan.get("source") if isinstance(plan.get("source"), dict) else {}
+    core_texts = _preserve_core_texts(plan)
+    pc = plan.get("preserve_core") if isinstance(plan.get("preserve_core"), dict) else {}
+    if not pc.get("do_not_cut") or not core_texts:
+        blockers.append({"id": "EGM-CORE", "message": "preserve_core (Jiwa Viral) is missing or not locked do-not-cut"})
+
+    if not plan.get("anti_plagiarism"):
+        blockers.append({"id": "EGM-COPY", "message": "Plan missing anti-plagiarism lock"})
+    src_title = str(src.get("title") or "").strip()
+    v2_title = str(v2.get("title") or "").strip()
+    if src_title and v2_title and src_title.lower() == v2_title.lower():
+        blockers.append({"id": "EGM-COPY", "message": "V2 title copies the source title"})
+
+    cam = str(v2.get("opening_camera") or "").strip().lower()
+    directive = str(v2.get("opening_directive") or "").strip()
+    if not cam or cam in ("static", "none", "still", "no_motion"):
+        blockers.append({"id": "EGM-STAGE-C", "message": "Opening 0-3s is static or missing camera motion"})
+    elif _STATIC_OPENING_RE.search(directive) and not re.search(
+        r"\b(?:never|not|jangan|bukan)\s+static\b", directive, re.IGNORECASE
+    ):
+        blockers.append({"id": "EGM-STAGE-C", "message": "Opening 0-3s is static or missing camera motion"})
+
+    palette = " ".join(str(x) for x in (v2.get("sfx_palette") or []))
+    if _SPAM_SFX_RE.search(palette):
+        blockers.append({"id": "EGM-SFX", "message": "SFX palette includes whoosh/glitch/bass_drop"})
+    if v2.get("cut_on_beat") is True:
+        majors.append({"id": "EGM-BEAT", "message": "Plan forces cut-on-beat against Stage C K03"})
+
+    structure = v2.get("structure") if isinstance(v2.get("structure"), list) else []
+    payoff_blob = " ".join(str(x) for x in structure).lower()
+    if not structure:
+        majors.append({"id": "EGM-PAYOFF", "message": "Confusing payoff: V2 structure is empty"})
+    elif not re.search(r"\b(?:payoff|reveal|twist|result|close|ending|cta)\b", payoff_blob):
+        nits.append({"id": "EGM-PAYOFF", "message": "Payoff beat is implicit; keep it readable without flattening preserve_core"})
+
+    corpus = _plan_corpus(plan)
+    for hit in scan_unslop(corpus, severity="ERROR"):
+        span = str(hit.get("matched_span") or hit.get("message") or "")
+        if _finding_targets_preserve_core(span, core_texts) and not _EXECUTION_DEFECT_RE.search(span):
+            dropped.append(
+                {
+                    "id": str(hit.get("rule_id") or "UNSLOP"),
+                    "message": "dropped: would flatten preserve_core",
+                }
+            )
+            continue
+        blockers.append(
+            {
+                "id": str(hit.get("rule_id") or "UNSLOP"),
+                "message": str(hit.get("message") or "anti-slop"),
+            }
+        )
+
+    if isinstance(critic_report, dict):
+        for finding in critic_report.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            sev = str(finding.get("severity") or "").upper()
+            item = {
+                "id": str(finding.get("rule_id") or "CRITIC"),
+                "message": str(finding.get("message") or sev),
+            }
+            if _is_flatten_finding(item["id"], item["message"], core_texts):
+                dropped.append({**item, "reason": "preserve_core_do_not_cut"})
+                continue
+            if sev == "ERROR" or sev == "BLOCKER":
+                blockers.append(item)
+            elif sev in ("WARN", "MAJOR"):
+                majors.append(item)
+            else:
+                nits.append(item)
+
+    passed = len(blockers) == 0 and len(majors) <= 2
+    return {
+        "command": "/egm review full critic",
+        "scope": "execution",
+        "scope_defects": list(EGM_REVIEW_SCOPE),
+        "preserve_core_protected": True,
+        "forbidden": "do not sanitize or cut preserve_core to make it safe or textbook",
+        "dropped_flatten_attempts": dropped,
+        "passed": passed,
+        "blockers": blockers,
+        "majors": majors,
+        "nits": nits,
+        "blocker_count": len(blockers),
+        "major_count": len(majors),
+        "anti_slop": len(blockers) == 0,
+    }
+
+
+def evaluate_ugc_reviewtest(
+    plan: Dict[str, Any],
+    *,
+    character_profile: Optional[Dict[str, Any]] = None,
+    reviewtest_report: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """S00 QC only when uses_s00_assets=True. Faceless remakes skip as not_applicable."""
+    uses_assets = _uses_s00_assets(plan)
+    if not uses_assets:
+        return {
+            "command": "/ugc reviewtest",
+            "passed": True,
+            "status": "skipped",
+            "reason": "not_applicable",
+            "blocks": False,
+            "s00_required": False,
+            "note": "faceless/motion/diagram/stylized remakes skip S00 reviewtest",
+        }
+    findings: List[str] = []
+    profile = character_profile if isinstance(character_profile, dict) else {}
+    if plan.get("character_preset"):
+        anchor = str(profile.get("anchor_status") or "")
+        if anchor != "LOCKED":
+            findings.append("S00 character anchor is not LOCKED")
+    if plan.get("product_ref") and not str(plan.get("product_ref") or "").strip():
+        findings.append("product_ref empty")
+    if reviewtest_report is None:
+        findings.append("ugc reviewtest report missing")
+    elif isinstance(reviewtest_report, dict):
+        status = str(reviewtest_report.get("status") or "").upper()
+        ok = bool(reviewtest_report.get("ok") or reviewtest_report.get("passed")) or status in {
+            "PASS",
+            "OK",
+        }
+        if not ok:
+            findings.append("ugc reviewtest did not PASS")
+    else:
+        findings.append("ugc reviewtest report invalid")
+    passed = not findings
+    return {
+        "command": "/ugc reviewtest",
+        "passed": passed,
+        "status": "PASS" if passed else "FAIL",
+        "findings": findings,
+        "s00_required": True,
+        "blocks": True,
+        "reason": "uses_s00_assets",
+    }
+
+
+def run_gates(
+    plan: Dict[str, Any],
+    *,
+    critic_report: Optional[Dict[str, Any]] = None,
+    reviewtest_report: Optional[Dict[str, Any]] = None,
+    video_qa_report: Optional[Dict[str, Any]] = None,
+    character_profile: Optional[Dict[str, Any]] = None,
+    mp4_path: Optional[Path] = None,
+    episode: Optional[Dict[str, Any]] = None,
+    data_dir: Optional[Path] = None,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    """Fail-closed sequence: brainstorm -> execution review -> conditional S00 -> video_qa."""
+    critic = critic_report
+    if critic is None and isinstance(episode, dict):
+        critic = evaluate_critic(episode, strict=True, data_dir=data_dir)
+    brainstorm = evaluate_egm_brainstorm(plan)
+    egm = evaluate_egm_review(plan, critic)
+    ugc = evaluate_ugc_reviewtest(
+        plan,
+        character_profile=character_profile,
+        reviewtest_report=reviewtest_report,
+    )
+    vqa = evaluate_video_qa(mp4_path=mp4_path, report=video_qa_report)
+    ugc_ok = bool(ugc.get("passed")) or (
+        ugc.get("status") == "skipped" and ugc.get("reason") == "not_applicable"
+    )
+    passed = bool(brainstorm.get("passed") and egm.get("passed") and ugc_ok and vqa.get("ok"))
+    payload = {
+        "ok": passed,
+        "status": "PASS" if passed else "FAIL",
+        "gate_sequence": list(GATE_SEQUENCE),
+        "preserve_core": plan.get("preserve_core"),
+        "egm_brainstorm": brainstorm,
+        "egm_review": egm,
+        "ugc_reviewtest": ugc,
+        "video_qa": vqa,
+        "formula_id": plan.get("formula_id"),
+        "updated_at": now_iso(),
+    }
+    if persist and data_dir is not None:
+        _write_remake_state(
+            Path(data_dir),
+            {"plan": plan, "gates": payload, "updated_at": payload["updated_at"]},
+        )
+    return payload
+
+
+def remake_state_path(data_dir: Path) -> Path:
+    return Path(data_dir) / "remake" / "status.json"
+
+
+def _write_remake_state(data_dir: Path, payload: Dict[str, Any]) -> None:
+    path = remake_state_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = _read_remake_state(data_dir) or {}
+    merged = dict(existing)
+    merged.update(payload)
+    atomic_write_json(path, merged)
+
+
+def _read_remake_state(data_dir: Path) -> Optional[Dict[str, Any]]:
+    path = remake_state_path(data_dir)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def remake_status(data_dir: Path) -> Dict[str, Any]:
+    state = _read_remake_state(data_dir) or {}
+    plan = state.get("plan") if isinstance(state.get("plan"), dict) else None
+    gates = state.get("gates") if isinstance(state.get("gates"), dict) else None
+    return {
+        "ok": True,
+        "has_plan": plan is not None,
+        "has_gates": gates is not None,
+        "plan": plan,
+        "gates": gates,
+        "monid": monid_status(),
+        "updated_at": state.get("updated_at"),
+    }
+
+
+def build_remake_hub() -> Dict[str, Any]:
+    return {
+        "trigger": "/remake",
+        "action": "menu",
+        "commands": [
+            "muse7agency remake search --query \"...\" --json",
+            "muse7agency remake plan --query \"...\" --formula F03 --preserve-core \"...\" --json",
+            "muse7agency remake gates --json",
+            "muse7agency remake status --json",
+        ],
+        "preserve_core": {
+            "label": PRESERVE_CORE_LABEL,
+            "do_not_cut": True,
+            "note": "lock 1-2 sacred source elements before brainstorm or critique",
+        },
+        "gate_sequence": [
+            "dissect_lock_preserve_core",
+            "/egm brainstorm (diverge, 3 V2 angles, zero critique)",
+            "/egm review (execution-only; never cut preserve_core)",
+            "/ugc reviewtest (only uses_s00_assets=True; else skipped not_applicable)",
+            "FFmpeg mastering + video_qa.py PASS",
+        ],
+        "gates": [
+            "lock preserve_core (Jiwa Viral, do-not-cut)",
+            "/egm brainstorm (3 V2 angles, zero critique)",
+            "/egm review full critic (execution-only: slop, static 0-3s, confusing payoff, copying)",
+            "/ugc reviewtest (S00 only when uses_s00_assets=True)",
+            "FFmpeg mastering + video_qa.py PASS",
+        ],
+        "stage_c": dict(STAGE_C_CLIP_NOTES),
+        "monid": monid_status(),
+        "copy_policy": "borrow structural skeleton only; never copy shots, script, audio, or likeness",
+    }
