@@ -140,20 +140,20 @@ class TestAdjustView(unittest.TestCase):
             src_img.write_bytes(_MIN_PNG)
 
             # Onboard a character with locked S00 anchor
-            apply_onboarding_step(cfg, home_dir, 1, {"visual_mode": "self_photo"})
+            apply_onboarding_step(cfg, home_dir, 1, {"creator_track": "ugc", "visual_mode": "self_photo"})
             apply_onboarding_step(
                 cfg,
                 home_dir,
                 2,
                 {
+                    "visual_mode": "self_photo",
                     "name": "Raka Host",
                     "slug": "raka-host",
                     "anatomy_traits": {"height_cm": 175, "hair_overall": "short black hair"},
+                    "anchor_source_path": str(src_img),
                 },
             )
-            apply_onboarding_step(cfg, home_dir, 3, {})
-            apply_onboarding_step(cfg, home_dir, 4, {"anchor_source_path": str(src_img)})
-            apply_onboarding_step(cfg, home_dir, 5, {"confirm": True})
+            apply_onboarding_step(cfg, home_dir, 3, {"confirm": True})
 
             # Starter pack: 12 cards -> 3 waves x 4
             w1 = build_adjustview_response(cfg, pack="starter", wave=1, home_dir=home_dir)

@@ -5,11 +5,11 @@ description: Komik bersuara vertikal, cast terkunci, gate G1-G6, mesin Full Muse
 
 # Muse7 Manhwa Comic — Produksi Komik Bersuara
 
-Chat: `/komik setup` sesi baru, `/komik new "Judul"` judul baru (banyak judul), `/komik list`. Terminal: `muse7agency komik setup|new|list`. Pakai skill ini untuk animasi manhwa, manga, manhua, webtoon, atau komik bersuara vertikal. Di awal WAJIB tanya:
+Chat: `/komik setup` sesi baru, `/komik new "Judul"` judul baru (banyak judul), `/komik list`. Terminal: `muse7agency komik setup|new|list`. Pakai skill ini untuk animasi manhwa, manga, manhua, webtoon, atau komik bersuara vertikal. Onboard Langkah 1: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper. Mode 3/4 jangan tanya visual karakter/S00. Jika Komik:
 
-1. **Jalur**: UGC saja, animasi manhwa/manga saja, atau keduanya.
-2. **Alat storyboard** (terpisah dari mesin): `muse` (bawaan, gratis), `elevenlabs` (kredit; quote dulu), atau `canva` (layout panel/contact sheet). Cek konektor Canva sebelum menjanjikan; jika tidak ada, tawarkan connect atau fallback Muse. Canva = storyboard, bukan panel final. Generate Canva berbayar wajib disebut dulu.
-3. **Mesin**: `full_muse` (gambar+suara Muse, render lokal, 0 kredit ElevenLabs); `mix` (konsep/sheet di Muse, panel/suara final di ElevenLabs); `full_elevenlabs` (semua di ElevenLabs per mode low/normal/high).
+1. **Visual** (Langkah 2): `anime` / `photorealistic_fictional` / `self_photo` + S00.
+2. **Alat storyboard** (Langkah 3, terpisah dari mesin): `muse` (bawaan, gratis), `elevenlabs` (kredit; quote dulu), atau `canva` (layout panel/contact sheet). Cek konektor Canva sebelum menjanjikan; jika tidak ada, tawarkan connect atau fallback Muse. Canva = storyboard, bukan panel final. Generate Canva berbayar wajib disebut dulu.
+3. **Mesin** (Langkah 3): `full_muse` (gambar+suara Muse, render lokal, 0 kredit ElevenLabs); `mix` (konsep/sheet di Muse, panel/suara final di ElevenLabs); `full_elevenlabs` (semua di ElevenLabs per mode low/normal/high).
 
 ## Aturan keras
 

@@ -18,7 +18,6 @@ from studio.episodes import validate_episode_schema
 from studio.linter import LIKENESS_RE, TRADEMARK_IP_RE, lint_episode
 from studio.onboarding import (
     STARTER_ARCHETYPES,
-    VALID_VISUAL_MODES,
     apply_onboarding_step,
     build_ugc_hub,
     build_ugc_setup_entry,
@@ -254,9 +253,11 @@ class TestOnboardingStateMachineAndPhotoIngest(unittest.TestCase):
             state = check_onboarding_state(cfg, home_dir=home_dir)
             self.assertEqual(state["state"], "NEW")
             self.assertTrue(state["open_wizard"])
-            self.assertEqual(state["visual_modes"], list(VALID_VISUAL_MODES))
+            self.assertNotIn("visual_modes", state)
+            self.assertNotIn("visual_modes", state["card"])
+            self.assertFalse(state["card"].get("ask_character_visual"))
 
-    def test_legacy_detected_readonly_convert_and_5_step_flow(self):
+    def test_legacy_detected_readonly_convert_and_3_step_flow(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             home_dir = tmp_path / "home"
@@ -297,12 +298,13 @@ class TestOnboardingStateMachineAndPhotoIngest(unittest.TestCase):
             self.assertEqual(resumed["state"], "IN_PROGRESS")
             self.assertEqual(resumed["current_step"], 2)
 
-            # Step 2: Modular anatomy traits + persona
+            # Step 2: Visual + identity + deferred S00
             s2 = apply_onboarding_step(
                 cfg,
                 home_dir,
                 2,
                 {
+                    "visual_mode": "photorealistic_fictional",
                     "name": "Aria Lin",
                     "anatomy_traits": {
                         "height_cm": 165,
@@ -312,11 +314,13 @@ class TestOnboardingStateMachineAndPhotoIngest(unittest.TestCase):
                         "eye_shape": "warm almond eyes",
                     },
                     "voice_style": "kalem dan jelas",
+                    "defer_anchor": True,
                 },
             )
             self.assertEqual(s2["current_step"], 3)
+            self.assertEqual(s2["draft"]["anchor_status"], "PENDING_ANCHOR")
 
-            # Step 3: Freeform surreal reference
+            # Step 3: Product/platform + optional wardrobe, then complete
             s3 = apply_onboarding_step(
                 cfg,
                 home_dir,
@@ -325,19 +329,14 @@ class TestOnboardingStateMachineAndPhotoIngest(unittest.TestCase):
                     "wardrobe": "wardrobe-kr-seoul-blazer",
                     "location": "floating cedar greenhouse above misty pines",
                     "weather": "misty_dawn",
+                    "product": "desk mic",
+                    "cta": "coba setup-nya",
+                    "platforms": ["tiktok", "ig_reels"],
                 },
             )
-            self.assertEqual(s3["current_step"], 4)
-
-            # Step 4: Defer anchor -> PENDING_ANCHOR
-            s4 = apply_onboarding_step(cfg, home_dir, 4, {"defer_anchor": True})
-            self.assertEqual(s4["current_step"], 5)
-            self.assertEqual(s4["draft"]["anchor_status"], "PENDING_ANCHOR")
-
-            # Step 5: Confirm & save
-            s5 = apply_onboarding_step(cfg, home_dir, 5, {"confirm": True})
-            self.assertEqual(s5["state"], "COMPLETED")
-            self.assertEqual(s5["active_character"], "aria-lin")
+            self.assertEqual(s3["state"], "COMPLETED")
+            self.assertEqual(s3["current_step"], 3)
+            self.assertEqual(s3["active_character"], "aria-lin")
             self.assertEqual(get_active_character_id(data_dir=cfg.data_dir), "aria-lin")
 
             char_dir = cfg.characters_dir / "aria-lin"
@@ -610,7 +609,8 @@ class TestUgcHubAndCli(unittest.TestCase):
 
             setup_entry = build_ugc_setup_entry(cfg, home_dir=home_dir)
             self.assertEqual(setup_entry["trigger"], "/ugc setup")
-            self.assertEqual(setup_entry["card"]["step"], 1)
+            self.assertEqual(setup_entry["card"]["step"], 2)
+            self.assertTrue(setup_entry["card"]["ask_character_visual"])
             self.assertGreaterEqual(len(setup_entry["quick_roll_archetypes"]), 6)
             self.assertEqual(len(setup_entry["existing_characters"]), 2)
 
@@ -659,7 +659,8 @@ class TestUgcHubAndCli(unittest.TestCase):
             self.assertEqual(res_setup.returncode, 0, msg=res_setup.stderr)
             setup_data = json.loads(res_setup.stdout)
             self.assertEqual(setup_data["trigger"], "/ugc setup")
-            self.assertEqual(setup_data["card"]["step"], 1)
+            self.assertEqual(setup_data["card"]["step"], 2)
+            self.assertTrue(setup_data["card"]["ask_character_visual"])
             self.assertEqual([c["slug"] for c in setup_data["existing_characters"]], ["hana-ugc"])
 
             res_wild = self._run_ctl(env, "ugc", "wild", "--seed", "7", "--json")

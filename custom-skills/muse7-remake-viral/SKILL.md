@@ -7,6 +7,7 @@ description: Remake viral V2 from real footage remix, TrendRadar F01-F12, Stage 
 # Muse7 Remake Viral
 
 Chat: `/remake`. Terminal: `muse7agency remake search|plan|produce|gates|status --json`.
+Onboard Mode 3 skips character visual / S00. Langkah 2 = topik + footage. Langkah 3 = audio + platform.
 Default produce = **real_footage_remix** (yt-dlp / Pexels / Pixabay / local MP4). Secondary = Seedance 2.6. Never Grok video. Never default Ken Burns "gambar bergerak".
 
 **Anti-meta:** F01–F12 = bedah internal (`audience_visible=false`). V2 = video viral untuk audiens. Dilarang tutorial "bedah hook" kecuali `--allow-meta-content`. `EGM-META` blocks meta V2. Examples: `sketsa anak kost`, `review kopi susu`.

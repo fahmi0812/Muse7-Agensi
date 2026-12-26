@@ -40,14 +40,15 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    platforms harus berisi instagram, tiktok, youtube, x, threads, linkedin, facebook. Alias youtube_shorts dipetakan ke youtube.
 5. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md. Laporkan commit terpasang, status doctor, hasil tes, dan daftar platforms.
 6. Jalankan muse7agency onboard --check --json.
-   Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
-   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
-   Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
-   full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
-   mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
-   full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
-   Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
-   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
+   Jika status NEW atau LEGACY_DETECTED, mulai panduan 3 langkah di chat dari langkah 1.
+   Langkah 1: pilih satu mode: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
+   Langkah 2 dan 3 HARUS cabang sesuai mode. Jangan pakai skrip linear visual karakter untuk semua mode.
+   Mode 1 UGC — Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
+   Mode 2 Komik Bersuara — Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
+   Mode 3 Remake Viral — default `real_footage_remix`. JANGAN tanya visual karakter atau S00. Langkah 2: topik/niche dan sumber footage bergerak (link YouTube/TikTok/X via yt-dlp, file/folder lokal, atau B-roll Pexels/Pixabay; opsional Seedance 2.6 hanya jika user minta karakter AI). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau teks/subtitle saja) dan platform.
+   Mode 4 Clipper dan Distro Sosmed — JANGAN tanya visual karakter atau S00. Langkah 2: sumber video panjang (YouTube/podcast/livestream atau file lokal) dan jumlah/durasi klip. Langkah 3: platform distribusi (draft-only, tidak auto-upload) dan packaging (default TrendRadar Stage C; `--no-packaging` untuk opt-out).
+   Tawarkan pakai data lama atau pulihkan dari file backup.
+   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris. Setup tidak dibuka ulang.
 7. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
    Jika ~/TrendRadar sudah ada: git -C "$HOME/TrendRadar" pull. Jika belum: git clone https://github.com/fahmi0812/TrendRadar.git "$HOME/TrendRadar".
    python3 -m venv "$HOME/TrendRadar/.venv" && "$HOME/TrendRadar/.venv/bin/pip" install -r "$HOME/TrendRadar/requirements.txt"
@@ -77,14 +78,15 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
 5. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests". doctor --fix mengulang adopsi skill repo yang masih unmanaged. Pastikan checks.workspace_skills.unmanaged_bundled kosong. Lalu jalankan muse7agency sosmed --json dan pastikan platforms berisi 7 kunci: instagram, tiktok, youtube, x, threads, linkedin, facebook.
 6. Laporkan jalur yang diambil, commit sebelum dan sesudah, skill yang diadopsi, status doctor, hasil tes, dan platforms.
 7. Setelah tes selesai, jalankan muse7agency onboard --check --json.
-   Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
-   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
-   Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
-   full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
-   mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
-   full_elevenlabs: semua di ElevenLabs per mode low, normal, atau high.
-   Lanjut setup karakter. Tawarkan pakai data lama atau pulihkan dari file backup.
-   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris karakter aktif. Setup tidak dibuka ulang.
+   Jika status NEW atau LEGACY_DETECTED, mulai panduan 3 langkah di chat dari langkah 1.
+   Langkah 1: pilih satu mode: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
+   Langkah 2 dan 3 HARUS cabang sesuai mode. Jangan pakai skrip linear visual karakter untuk semua mode.
+   Mode 1 UGC — Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
+   Mode 2 Komik Bersuara — Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
+   Mode 3 Remake Viral — default `real_footage_remix`. JANGAN tanya visual karakter atau S00. Langkah 2: topik/niche dan sumber footage bergerak (link YouTube/TikTok/X via yt-dlp, file/folder lokal, atau B-roll Pexels/Pixabay; opsional Seedance 2.6 hanya jika user minta karakter AI). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau teks/subtitle saja) dan platform.
+   Mode 4 Clipper dan Distro Sosmed — JANGAN tanya visual karakter atau S00. Langkah 2: sumber video panjang (YouTube/podcast/livestream atau file lokal) dan jumlah/durasi klip. Langkah 3: platform distribusi (draft-only, tidak auto-upload) dan packaging (default TrendRadar Stage C; `--no-packaging` untuk opt-out).
+   Tawarkan pakai data lama atau pulihkan dari file backup.
+   Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris. Setup tidak dibuka ulang.
 8. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
    Jika ~/TrendRadar sudah ada: git -C "$HOME/TrendRadar" pull. Jika belum: clone https://github.com/fahmi0812/TrendRadar.git ke ~/TrendRadar.
    Perbarui venv + pip install -r requirements.txt. Tanya kunci satu per satu (kosong = skip; jangan echo): YOUTUBE_API_KEY, APIFY_TOKEN, KEENABLE_API_KEY, TREND_RADAR_ADMIN_TOKEN (generate: openssl rand -hex 32; tulis juga ADMIN_TOKEN). APIFY_ENABLED tetap kosong kecuali pengguna minta.
@@ -173,7 +175,7 @@ Terminal: `muse7agency remake menu|search|plan|produce|gates|status --json`.
 
 Clipper memotong video panjang jadi Shorts, lalu `/sosmed` menyusun draft native 7 platform. Hasil tetap draft. Manusia menyetujui dan mengirim.
 
-- `/clip` membuka hub clipper plus perintah distro sosmed.
+- `/clip` membuka hub clipper plus perintah distro sosmed. Onboard Mode 4 tidak tanya visual karakter atau S00.
 - `/clip` dengan sumber video memanggil `studio clip` (skor 5D EDL, opsi extract) dan menempelkan catatan Stage C 0–3 detik plus SFX hemat.
 - Gate ringan: skip `/ugc reviewtest` (`not_applicable`; footage manusia/podcast bukan S00). `/egm brainstorm` ringan untuk 2–3 sudut judul/hook teks. `/egm review` ringan hanya memotong dead air 0–3 detik dan caption slop AI. Dilarang merapikan atau menulis ulang delivery mentah pembicara.
 - Lanjut `/sosmed distro` untuk draft 7 platform. Anti-job: tidak pernah auto-post tanpa A5.

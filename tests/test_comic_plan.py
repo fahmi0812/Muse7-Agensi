@@ -1,7 +1,9 @@
 import unittest
 from studio.comic_plan import (
     AUTONOMOUS_BRAKES, CREATOR_TRACKS, EPISODE_DEFAULTS, FLOW_STEPS,
-    REVIEW_COMMANDS, SFX_SOURCES, STYLE_CATALOG, STUDIO_REFERENCES, movie_scale, normalize_track, season_estimate,
+    ONBOARDING_MAX_STEP, REVIEW_COMMANDS, SFX_SOURCES, STYLE_CATALOG,
+    STUDIO_REFERENCES, TRACKS_NEED_CHARACTER_VISUAL, TRACKS_SKIP_CHARACTER_VISUAL,
+    movie_scale, normalize_track, season_estimate, track_needs_character_visual,
 )
 
 class ComicPlanTest(unittest.TestCase):
@@ -15,6 +17,13 @@ class ComicPlanTest(unittest.TestCase):
         self.assertEqual(normalize_track("/clip"), "clipper_sosmed")
         with self.assertRaises(ValueError):
             normalize_track("nope")
+        self.assertEqual(ONBOARDING_MAX_STEP, 3)
+        self.assertEqual(TRACKS_NEED_CHARACTER_VISUAL, ("ugc", "komik_bersuara"))
+        self.assertEqual(TRACKS_SKIP_CHARACTER_VISUAL, ("remake_viral", "clipper_sosmed"))
+        self.assertTrue(track_needs_character_visual("ugc"))
+        self.assertTrue(track_needs_character_visual("komik_bersuara"))
+        self.assertFalse(track_needs_character_visual("remake_viral"))
+        self.assertFalse(track_needs_character_visual("clipper_sosmed"))
 
     def test_defaults(self):
         self.assertEqual(EPISODE_DEFAULTS["format"], "9:16")

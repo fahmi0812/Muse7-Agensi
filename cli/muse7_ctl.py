@@ -2985,15 +2985,15 @@ def main() -> None:
 
     onb_parser = subparsers.add_parser("onboard", help="Interactive creator onboarding and character setup")
     onb_parser.add_argument("--check", action="store_true", help="Check onboarding state without mutating disk")
-    onb_parser.add_argument("--step", type=int, default=None, help="Advance onboarding step (1..5)")
+    onb_parser.add_argument("--step", type=int, default=None, help="Advance onboarding step (1..3)")
     onb_parser.add_argument("--input-json", type=str, default=None, help="JSON payload for onboarding step")
     onb_parser.add_argument("--quick-roll", type=str, default=None, help="Quick-create character from starter archetype")
     onb_parser.add_argument("--name", type=str, default=None, help="Character display name")
     onb_parser.add_argument(
         "--mode",
-        choices=["anime", "photorealistic_fictional", "self_photo"],
+        choices=["anime", "photorealistic_fictional", "self_photo", "real_footage_product"],
         default=None,
-        help="Character visual mode",
+        help="Character visual mode (UGC/Komik only; ignored for Remake Viral and Clipper)",
     )
     onb_parser.add_argument("--ingest-photo", type=str, default=None, help="Path to user self-photo for EXIF-stripped S00 lock")
     onb_parser.add_argument("--slug", type=str, default=None, help="Character slug")
