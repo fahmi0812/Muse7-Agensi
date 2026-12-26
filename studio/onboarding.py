@@ -25,9 +25,10 @@ from tools.home_wiring import extract_outside_marker_sections
 _LOGGER = logging.getLogger(__name__)
 
 VALID_VISUAL_MODES: Tuple[str, ...] = ("anime", "photorealistic_fictional", "self_photo")
-# Creator track chosen at install/onboarding: exactly two choices.
+# Creator track chosen at install/onboarding: four first-class modes.
 # Legacy values normalize via studio.comic_plan.normalize_track.
 from studio.comic_plan import CREATOR_TRACKS as VALID_CREATOR_TRACKS
+from studio.comic_plan import CREATOR_TRACK_LABELS, CREATOR_TRACK_WAKES
 from studio.comic_plan import normalize_track as _normalize_track
 # Production engine for the manhwa/manga track, matched to what the user has:
 # full_muse (built-in image+voice, no ElevenLabs credits), mix (Muse concept/
@@ -304,16 +305,53 @@ def _archetype_summaries() -> List[Dict[str, str]]:
     ]
 
 
+def _creator_track_cards() -> List[Dict[str, str]]:
+    return [
+        {"id": track, "label": CREATOR_TRACK_LABELS[track], "wake": CREATOR_TRACK_WAKES[track]}
+        for track in VALID_CREATOR_TRACKS
+    ]
+
+
+def _safe_track(value: Any) -> str:
+    try:
+        return _normalize_track(value or "ugc")
+    except ValueError:
+        return "ugc"
+
+
+def _quick_commands_for_track(track: str) -> List[str]:
+    if track == "komik_bersuara":
+        return [
+            "muse7agency komik setup --json",
+            'muse7agency komik new --title "..." --json',
+            "muse7agency capsule export --json",
+        ]
+    if track == "remake_viral":
+        return [
+            'muse7agency remake search --query "..." --json',
+            "muse7agency remake plan --json",
+            "muse7agency remake gates --json",
+        ]
+    if track == "clipper_sosmed":
+        return [
+            "muse7agency studio clip --source <video> --json",
+            'muse7agency sosmed distro --text "..." --enqueue --json',
+            "muse7agency sosmed --json",
+        ]
+    return [
+        'muse7agency studio brief --prompt "..." --surprise --json',
+        "muse7agency studio presets --kind character --json",
+        "muse7agency capsule export --json",
+    ]
+
+
 def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
     if step == 1:
         return {
             "step": 1,
             "title": "Origin & Visual Mode",
             "prompt": "Pick your creator track and character visual mode (or Quick-Roll a starter archetype).",
-            "creator_tracks": [
-                {"id": "ugc", "label": "UGC"},
-                {"id": "komik_bersuara", "label": "Komik Bersuara"},
-            ],
+            "creator_tracks": _creator_track_cards(),
             "comic_flow": "fondasi -> grafis -> judul -> story bible -> karakter -> season/mesin/estimasi -> pilot 3 halaman -> produksi -> rilis -> manual/otonom",
             "engine_modes": [
                 {"id": "full_muse", "label": "Full Muse (gambar+suara bawaan, tanpa kredit ElevenLabs)"},
@@ -380,6 +418,8 @@ def check_onboarding_state(config: Muse7Config, home_dir: Optional[Path] = None)
         status = str(state.get("status") or "").upper()
         active_char = state.get("active_character")
         if status in ("COMPLETED", "DEFERRED"):
+            draft = state.get("draft") if isinstance(state.get("draft"), dict) else {}
+            track = _safe_track(draft.get("creator_track") if isinstance(draft, dict) else "ugc")
             summary_line = (
                 f"Muse7-Agency ready — active character: {active_char}"
                 if status == "COMPLETED" and active_char
@@ -388,12 +428,9 @@ def check_onboarding_state(config: Muse7Config, home_dir: Optional[Path] = None)
             return {
                 "state": status,
                 "active_character": active_char,
+                "creator_track": track,
                 "summary_line": summary_line,
-                "quick_commands": [
-                    "muse7agency studio brief --prompt \"...\" --surprise --json",
-                    "muse7agency studio presets --kind character --json",
-                    "muse7agency capsule export --json",
-                ],
+                "quick_commands": _quick_commands_for_track(track),
                 "open_wizard": False,
             }
         if status == "IN_PROGRESS":
@@ -1178,4 +1215,24 @@ def build_ugc_setup_entry(config: Muse7Config, home_dir: Optional[Path] = None) 
         "existing_characters": existing_chars,
         "existing_characters_count": len(existing_chars),
         "open_wizard": True,
+    }
+
+
+def build_clipper_sosmed_hub(config: Muse7Config, home_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Return /clip + /sosmed first-class hub: EDL clipper wired to 7-platform drafts."""
+    from studio.trend import STAGE_C_CLIP_NOTES
+    from tools.social_ops import A5_NOTE, ALL_PLATFORMS
+
+    state_payload = check_onboarding_state(config, home_dir=home_dir)
+    return {
+        "trigger": "/clip",
+        "action": "menu",
+        "onboarding_state": state_payload.get("state"),
+        "clip_command": "muse7agency studio clip --source <video> [--transcript <file>] --top-k 3 --json",
+        "extract_command": "muse7agency studio clip --source <video> --extract --aspect 9:16 --json",
+        "sosmed_command": 'muse7agency sosmed distro --text "..." --enqueue --json',
+        "platforms": list(ALL_PLATFORMS),
+        "a5": A5_NOTE,
+        "stage_c_notes": dict(STAGE_C_CLIP_NOTES),
+        "copy_policy": "drafts only; human approves and posts",
     }

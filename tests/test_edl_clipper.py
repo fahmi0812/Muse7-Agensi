@@ -137,6 +137,9 @@ class TestEDLClipper(unittest.TestCase):
                 set(a["dimensions"].keys()),
                 {"hook_strength", "self_containment", "value_density", "tension_turn", "payoff_closure"},
             )
+            self.assertIn("opening_0_3s", a["stage_c_notes"])
+            self.assertIn("never static", a["stage_c_notes"]["opening_0_3s"])
+            self.assertIn("bell_chime", a["stage_c_notes"]["sfx"])
             for b in candidates[i + 1 :]:
                 self.assertLessEqual(
                     interval_iou(a["start_sec"], a["end_sec"], b["start_sec"], b["end_sec"]),

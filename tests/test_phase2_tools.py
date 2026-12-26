@@ -1,4 +1,4 @@
-"""Test suite for Muse7-Agency micro-tools and 25-skill integration."""
+"""Test suite for Muse7-Agency micro-tools and 26-skill integration."""
 import json
 import os
 import subprocess

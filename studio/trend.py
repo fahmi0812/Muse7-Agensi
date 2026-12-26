@@ -32,6 +32,13 @@ CLASSY_ZOOM_MARKETS: frozenset = frozenset({"JP", "KR"})
 CONTEST_SHAKE_FORMULAS: frozenset = frozenset({"F10", "F11", "F12"})
 OPENING_CAMERA_ZOOM = "push_in_subtle"
 OPENING_CAMERA_SHAKE = "subtle_handheld"
+STAGE_C_CLIP_NOTES: Dict[str, str] = {
+    "opening_0_3s": (
+        "prefer zoom/push-in (classy JP/KR) or handheld shake (AI contest); never static"
+    ),
+    "sfx": "sparse bell_chime or diegetic; avoid whoosh/glitch/bass_drop",
+    "cut_on_beat": "do not force cut-on-beat",
+}
 MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
 MAX_JSON_DEPTH = 16
 FETCH_TIMEOUT_S = 15.0

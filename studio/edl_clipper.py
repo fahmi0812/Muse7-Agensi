@@ -52,6 +52,12 @@ _PAYOFF_CUES_RE = re.compile(
 _DIGIT_RE = re.compile(r"\d")
 
 
+def _stage_c_clip_notes() -> Dict[str, str]:
+    from studio.trend import STAGE_C_CLIP_NOTES
+
+    return dict(STAGE_C_CLIP_NOTES)
+
+
 def _sanitize_untrusted_text(raw: Any, guard: Optional[TaintGuard] = None) -> str:
     """Scrub prompt injections/secrets via TaintGuard (QA-10), strip control chars, and cap at 500 chars."""
     tg = guard or TaintGuard()
@@ -350,6 +356,7 @@ def score_clip_candidates(
                     f"ffmpeg -ss {start_r:.2f} -i {quoted_in} -t {dur_r:.2f} "
                     f"-c:v libx264 -crf 21 -c:a aac {quoted_out}"
                 ),
+                "stage_c_notes": _stage_c_clip_notes(),
             }
         )
         if len(selected) >= limit:
@@ -542,6 +549,7 @@ def detect_audio_only_candidates(
                     f"ffmpeg -ss {s_t:.2f} -i {quoted_in} -t {dur:.2f} "
                     f"-c:v libx264 -crf 21 -c:a aac clip_{rank:02d}.mp4"
                 ),
+                "stage_c_notes": _stage_c_clip_notes(),
             }
         )
         if len(selected) >= max(1, int(top_k)):

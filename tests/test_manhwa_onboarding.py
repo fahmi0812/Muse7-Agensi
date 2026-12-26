@@ -29,7 +29,7 @@ class ManhwaOnboardingTest(unittest.TestCase):
             card = state["card"]
             self.assertEqual(
                 [t["id"] for t in card["creator_tracks"]],
-                ["ugc", "komik_bersuara"],
+                ["ugc", "komik_bersuara", "remake_viral", "clipper_sosmed"],
             )
             self.assertEqual(
                 [e["id"] for e in card["engine_modes"]],
@@ -55,6 +55,10 @@ class ManhwaOnboardingTest(unittest.TestCase):
             self.assertEqual(out["draft"]["creator_track"], "komik_bersuara")
             self.assertEqual(out["draft"]["engine_mode"], "mix")
             self.assertEqual(out["draft"]["storyboard_tool"], "canva")
+            remake = apply_onboarding_step(
+                cfg, Path(td), 1, {"creator_track": "remake", "visual_mode": "anime"}
+            )
+            self.assertEqual(remake["draft"]["creator_track"], "remake_viral")
             for bad in ({"creator_track": "nope"}, {"engine_mode": "nope"},
                         {"storyboard_tool": "nope"}):
                 with self.assertRaises(ValueError):

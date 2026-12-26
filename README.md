@@ -5,10 +5,10 @@
 <h1 align="center">Muse7-Agency</h1>
 
 <p align="center">
-  Asisten kreator dan mesin produksi untuk UGC, komik bersuara, video FFmpeg, dan draft 7 platform sosial.
+  Asisten kreator dan mesin produksi untuk UGC, komik bersuara, remake viral, clipper sosmed, video FFmpeg, dan draft 7 platform sosial.
 </p>
 
-Muse7-Agency berjalan di server Linux kecil memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash pada CPU. Repo ini membawa 25 skill di `custom-skills/`. Skema SQLite saat ini `v3` (`17` tabel + `2` indeks FTS5).
+Muse7-Agency berjalan di server Linux kecil memakai pustaka bawaan Python 3.12+, SQLite, FFmpeg, dan Bash pada CPU. Repo ini membawa 26 skill di `custom-skills/`. Skema SQLite saat ini `v3` (`17` tabel + `2` indeks FTS5).
 
 Berkas sementara ditaruh di `~/.muse7/tmp`. Hasil yang lolos pemeriksaan teknis disimpan ke `~/workspace/your_files/`. Skill repo disalin ke `~/workspace/custom-skills/` saat `--wire-home`, `muse7update`, atau `doctor --fix`.
 
@@ -29,7 +29,7 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    git clone https://github.com/fahmi0812/Muse7-Agensi.git "$HOME/Muse7-Agency"
    bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --dry-run --wire-home
    bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home
-   --wire-home memasang shim muse7agency dan muse7update, menulis blok profil home, dan menyalin 25 skill repo ke "$HOME/workspace/custom-skills/". Skill yang hanya ada di workspace pengguna tetap utuh.
+   --wire-home memasang shim muse7agency dan muse7update, menulis blok profil home, dan menyalin 26 skill repo ke "$HOME/workspace/custom-skills/". Skill yang hanya ada di workspace pengguna tetap utuh.
 3. Cek kesehatan sistem, skill workspace, dan tes:
    muse7agency doctor --fix --json
    python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests"
@@ -41,7 +41,7 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
 5. Jika crontab tersedia, pasang jadwal pembersihan berkala sesuai docs/ARCHITECTURE.md. Laporkan commit terpasang, status doctor, hasil tes, dan daftar platforms.
 6. Jalankan muse7agency onboard --check --json.
    Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
-   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara.
+   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
    Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
    full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
    mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
@@ -72,13 +72,13 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    Jika "$HOME/Muse7-Agency" ada tanpa .git: pindahkan folder kode itu ke cadangan, biarkan ~/.muse7 tetap utuh, clone repo resmi ke "$HOME/Muse7-Agency", lalu jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home.
    Jika hanya "$HOME/Muse_7" yang ada: biarkan "$HOME/Muse_7" utuh sebagai cadangan. Hapus export MUSE7_HOME ke Muse_7 di ~/.bashrc atau ~/.profile bila ada. Clone repo resmi ke "$HOME/Muse7-Agency". Jalankan bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --dry-run --wire-home, lalu bash "$HOME/Muse7-Agency/scripts/deploy_to_muse.sh" --wire-home. Perbarui jadwal cron lama bila masih merujuk ke Muse_7.
    Jika keduanya belum ada: jalankan langkah pemasangan baru ke "$HOME/Muse7-Agency".
-3. muse7update --json melakukan fast-forward, wire-home, dan sinkron skill. Skill repo yang sebelumnya ditandai preexisting atau unmanaged, termasuk muse7-social-agent dan muse7-manhwa-comic, diadopsi otomatis. Jika salinan workspace berbeda dari repo, cadangan ditulis dulu ke ~/.muse7/backups/workspace_skills_*/, lalu berkas workspace diganti versi repo. Skill yang hanya ada di workspace pengguna tetap utuh. Laporkan skills_sync.adopted, skills_sync.updated, skills_sync.installed, dan skills_sync.user_only dari keluaran JSON.
+3. muse7update --json melakukan fast-forward, wire-home, dan sinkron skill. Skill repo yang sebelumnya ditandai preexisting atau unmanaged, termasuk muse7-social-agent, muse7-manhwa-comic, dan muse7-remake-viral, diadopsi otomatis. Jika salinan workspace berbeda dari repo, cadangan ditulis dulu ke ~/.muse7/backups/workspace_skills_*/, lalu berkas workspace diganti versi repo. Skill yang hanya ada di workspace pengguna tetap utuh. Laporkan skills_sync.adopted, skills_sync.updated, skills_sync.installed, dan skills_sync.user_only dari keluaran JSON.
 4. Jika muse7update berhenti dengan kode keluar 4, baca ~/.muse7/last_adaptation_packet.json untuk perbaikan ringan sesuai docs/ARCHITECTURE.md, atau kembalikan versi sebelumnya dengan muse7update --rollback --json.
 5. Jalankan muse7agency doctor --fix --json dan python3 -W error::ResourceWarning -m unittest discover -s "$HOME/Muse7-Agency/tests". doctor --fix mengulang adopsi skill repo yang masih unmanaged. Pastikan checks.workspace_skills.unmanaged_bundled kosong. Lalu jalankan muse7agency sosmed --json dan pastikan platforms berisi 7 kunci: instagram, tiktok, youtube, x, threads, linkedin, facebook.
 6. Laporkan jalur yang diambil, commit sebelum dan sesudah, skill yang diadopsi, status doctor, hasil tes, dan platforms.
 7. Setelah tes selesai, jalankan muse7agency onboard --check --json.
    Jika status NEW atau LEGACY_DETECTED, mulai panduan setup interaktif di chat dari langkah 1.
-   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara.
+   Tanya dulu mau buat apa: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
    Jika memilih Komik Bersuara, tanya mesin produksi yang ia punya.
    full_muse: gambar dan suara bawaan Muse, tanpa kredit ElevenLabs.
    mix: konsep atau sheet di Muse, panel dan suara final di ElevenLabs.
@@ -119,7 +119,11 @@ muse7agency doctor --fix --json
 muse7agency trend sync --json
 muse7agency trend formulas --market JP --json
 muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows --formula F03 --market JP
+muse7agency remake search --query "hook produk" --json
+muse7agency remake plan --query "hook produk" --formula F03 --json
+muse7agency remake gates --json
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
+muse7agency clip --json
 muse7agency studio learn --source qa_miss --rule "Jangan buka hook dengan sapaan generik" --topic dns --json
 muse7agency studio publish record --hook H02 --format 9:16 --views 800 --empty-views 700 --follows 30 --json
 muse7agency studio critic cli-dns-v1 --objective follows --strict --json
@@ -149,11 +153,33 @@ Setelah terpasang, Anda bisa langsung menulis permintaan seperti contoh berikut:
 
 Terminal: `muse7agency ugc menu|setup|wild|adjustview|testreview|backup --json`.
 
+### Perintah cepat `/remake` di chat
+
+Remake Viral mencari sumber yang sudah terbukti, membedahnya ke rumus TrendRadar `F01`–`F12` plus aturan Stage C 569 video, lalu merencanakan V2 asli yang lebih tajam.
+
+- `/remake` membuka menu: cari sumber, rencana V2, gate, status.
+- `/remake search` memakai TrendRadar, tautan atau file manual, dan Monid Free Social jika `MONID_API_KEY` terpasang. Kunci kosong = `skipped`, fallback TrendRadar plus tautan manual. Jangan pernah echo kuncinya.
+- `/remake plan` mencocokkan formula, meminjam kerangka (hook, pacing, visual beat), menolak salinan mentah.
+- Stage C wajib: gerak kamera 0–3 detik (`zoom/push-in` untuk JP/KR classy, `shake` untuk lomba AI; jangan statis); SFX hemat (`bell_chime` atau diegetik; hindari `whoosh`/`glitch`/`bass_drop`); jangan paksa cut-on-beat.
+- Gate gagal-tertutup: `/egm review full critic` (0 Blocker, major `<= 2`, anti-slop), `/ugc reviewtest` (konsistensi S00 jika aset karakter atau produk dipakai), FFmpeg mastering plus `video_qa.py` PASS.
+
+Terminal: `muse7agency remake menu|search|plan|gates|status --json`.
+
+### Perintah cepat `/clip` di chat
+
+Clipper memotong video panjang jadi Shorts, lalu `/sosmed` menyusun draft native 7 platform. Hasil tetap draft. Manusia menyetujui dan mengirim.
+
+- `/clip` membuka hub clipper plus perintah distro sosmed.
+- `/clip` dengan sumber video memanggil `studio clip` (skor 5D EDL, opsi extract) dan menempelkan catatan Stage C 0–3 detik plus SFX hemat.
+- Lanjut `/sosmed distro` untuk draft 7 platform. Anti-job: tidak pernah auto-post tanpa A5.
+
+Terminal: `muse7agency clip --json`, `muse7agency clip --source <video> --json`, `muse7agency studio clip --source <video> --extract --json`.
+
 ### Perintah cepat `/komik` di chat
 
 Komik bersuara mendukung banyak judul.
 
-- `/komik setup` memulai sesi setup. Menu awal: 1. UGC, 2. Komik Bersuara. Lanjut fondasi genre, target penonton, bahasa, dan format 9:16 default. Pilih judul. Pilih grafis studio dari katalog 17 studio kali 10 contoh anime. Tampilkan foto satu per satu: 1 foto key visual atau poster per judul, 10 foto per studio, berlabel nomor dan judul. Gaya studio terpilih dipakai sebagai bahasa desain produksi anime TV: cel shading datar, kostum sederhana, background painted. Splash art AI glossy atau gacha ditolak. Studio: Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, A-1 Pictures, Trigger, Wit Studio, Science SARU, CoMix Wave, CloverWorks, Madhouse, Bones, Toei Animation, P.A. Works, David Production, Pierrot. Nama studio hanya untuk memilih. Prompt generate memakai deskripsi gayanya. Setelah itu: pilih dunia, story bible, buat karakter satu per satu, tampilkan storyboard 12 halaman utama satu per satu, lalu season, mesin, dan estimasi kredit. Sumber SFX bernomor: 1. lokal, 2. ElevenLabs, 3. free internet, 4. mix. Tes pilot 3 halaman, lalu produksi episode.
+- `/komik setup` memulai sesi setup. Menu awal onboard: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed. Jika Komik Bersuara dipilih, lanjut fondasi genre, target penonton, bahasa, dan format 9:16 default. Pilih judul. Pilih grafis studio dari katalog 17 studio kali 10 contoh anime. Tampilkan foto satu per satu: 1 foto key visual atau poster per judul, 10 foto per studio, berlabel nomor dan judul. Gaya studio terpilih dipakai sebagai bahasa desain produksi anime TV: cel shading datar, kostum sederhana, background painted. Splash art AI glossy atau gacha ditolak. Studio: Ghibli, ufotable, MAPPA, Kyoto Animation, Shaft, A-1 Pictures, Trigger, Wit Studio, Science SARU, CoMix Wave, CloverWorks, Madhouse, Bones, Toei Animation, P.A. Works, David Production, Pierrot. Nama studio hanya untuk memilih. Prompt generate memakai deskripsi gayanya. Setelah itu: pilih dunia, story bible, buat karakter satu per satu, tampilkan storyboard 12 halaman utama satu per satu, lalu season, mesin, dan estimasi kredit. Sumber SFX bernomor: 1. lokal, 2. ElevenLabs, 3. free internet, 4. mix. Tes pilot 3 halaman, lalu produksi episode.
 - `/komik new "Judul Baru"` membuat judul atau seri baru. Tiap judul punya folder dan status sendiri.
 - `/komik list` menampilkan semua judul beserta statusnya: draft, storyboard, suara, render, final.
 - Setelah episode atau OVA selesai, Muse menanyakan lanjut Manual atau Otonom. Mode Otonom wajib `/ugc reviewtest`, `/egm brainstorm`, dan `/egm review full critic` sebelum episode berikutnya.

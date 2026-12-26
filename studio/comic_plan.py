@@ -4,9 +4,31 @@ Single source of truth for the plan agreed 2026-12-23 (Fahmi + Claude
 review). The skill doc mirrors this module; tests pin the numbers.
 """
 
-CREATOR_TRACKS = ("ugc", "komik_bersuara")
+CREATOR_TRACKS = ("ugc", "komik_bersuara", "remake_viral", "clipper_sosmed")
+CREATOR_TRACK_LABELS = {
+    "ugc": "UGC",
+    "komik_bersuara": "Komik Bersuara",
+    "remake_viral": "Remake Viral",
+    "clipper_sosmed": "Clipper & Distro Sosmed",
+}
+CREATOR_TRACK_WAKES = {
+    "ugc": "/ugc",
+    "komik_bersuara": "/komik",
+    "remake_viral": "/remake",
+    "clipper_sosmed": "/clip + /sosmed",
+}
 # Legacy values from the earlier manhwa onboarding, normalized on read.
-LEGACY_TRACK_ALIASES = {"manhwa_manga_animation": "komik_bersuara", "both": "komik_bersuara"}
+LEGACY_TRACK_ALIASES = {
+    "manhwa_manga_animation": "komik_bersuara",
+    "both": "komik_bersuara",
+    "remake": "remake_viral",
+    "/remake": "remake_viral",
+    "clip": "clipper_sosmed",
+    "clipper": "clipper_sosmed",
+    "sosmed": "clipper_sosmed",
+    "/clip": "clipper_sosmed",
+    "/sosmed": "clipper_sosmed",
+}
 
 STYLE_CATALOG = (
     {"id": "pastoral_lukis_hangat", "label": "Pastoral lukis hangat", "default": True},
