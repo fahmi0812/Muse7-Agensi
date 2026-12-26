@@ -14,7 +14,6 @@ def generate_motion_plan(
     resolution: str = "1080x1920",
     output_dir: Optional[Path] = None,
     write_files: bool = False,
-    engine: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Generate an escaped HTML5/SVG motion plan and headless studio CLI render command."""
     m = re.match(r"^(\d+)x(\d+)$", resolution)
@@ -70,9 +69,6 @@ def generate_motion_plan(
             subEl.style.opacity = opacity;
             subEl.style.transform = 'translateY(' + (translateY * 0.7) + 'px)';
         }};
-        window.__renderFrame = function(frame, fps) {{
-            window.seekTo((frame || 0) / Math.max(1, fps || 30));
-        }};
     </script>
 </body>
 </html>
@@ -81,18 +77,10 @@ def generate_motion_plan(
     aspect = "16:9" if width > height else "9:16"
     dur_int = max(6, min(60, int(round(duration_sec))))
     safe_title = shlex.quote(title)
-    engine_key = str(engine or "").strip().lower().replace("-", "_")
-    known_engines = ("kinetic_meme_2d", "pixel_sim_explainer", "threejs_retro_3d")
-    if engine_key in known_engines:
-        headless_cmd = (
-            f"muse7agency code-anim --engine {engine_key} --title {safe_title} "
-            f"--aspect {aspect} --duration {max(1, min(12, int(round(duration_sec))))} --json"
-        )
-    else:
-        headless_cmd = (
-            f"muse7agency studio brief --mode programmatic --prompt {safe_title} "
-            f"--aspect {aspect} --duration {dur_int} --json"
-        )
+    headless_cmd = (
+        f"muse7agency studio brief --mode programmatic --prompt {safe_title} "
+        f"--aspect {aspect} --duration {dur_int} --json"
+    )
 
     distribution_pack = {
         "youtube_shorts": {"format": "1080x1920", "max_duration": 60, "tags": ["#shorts", "#tech", "#code"]},
@@ -122,8 +110,6 @@ def generate_motion_plan(
         "ffmpeg_command": headless_cmd,
         "distribution_pack": distribution_pack,
         "capability_note": capability_note,
-        "code_animation_engine": engine_key if engine_key in known_engines else None,
-        "production_route": "code_animation_render" if engine_key in known_engines else None,
     }
 
     if write_files and output_dir:
