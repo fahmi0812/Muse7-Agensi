@@ -16,9 +16,13 @@ from studio.onboarding import (
 )
 from studio.edl_clipper import evaluate_clipper_gates
 from studio.remake import (
+    DEFAULT_PRODUCTION_ROUTE,
     GATE_SEQUENCE,
     MONID_RUN_URL,
     PRESERVE_CORE_LABEL,
+    ROUTE_EXTERNAL_AI,
+    ROUTE_REAL_FOOTAGE,
+    ROUTE_STATIC_SLIDESHOW,
     detect_egm_meta,
     evaluate_egm_brainstorm,
     evaluate_egm_review,
@@ -28,6 +32,8 @@ from studio.remake import (
     monid_run,
     monid_status,
     plan_remake,
+    produce_remake,
+    resolve_production_route,
     run_gates,
     search_sources,
 )
@@ -210,6 +216,11 @@ class TestRemakePlanAndGates(unittest.TestCase):
             self.assertNotRegex(plan["original_v2"]["title"], r"\bF0[0-9]\b")
             self.assertNotIn("formula", plan["original_v2"]["title"].lower())
             self.assertEqual(plan["original_v2"]["title"].lower(), "emoji asmr")
+            self.assertEqual(plan["production_route"], ROUTE_REAL_FOOTAGE)
+            self.assertEqual(plan["secondary_route"], ROUTE_EXTERNAL_AI)
+            self.assertFalse(plan["allow_static_slideshow"])
+            self.assertIn(ROUTE_STATIC_SLIDESHOW, plan["forbidden_routes"])
+            self.assertIn("grok_video", plan["forbidden_routes"])
 
     def test_egm_and_reviewtest_and_video_qa_fail_closed(self):
         with tempfile.TemporaryDirectory() as td:
@@ -572,6 +583,90 @@ class TestRemakeCli(unittest.TestCase):
             self.assertTrue(hub_data["preserve_raw_delivery"])
             self.assertGreaterEqual(hub_data["egm_brainstorm"]["angle_count"], 2)
 
+            static_cli = subprocess.run(
+                [
+                    sys.executable,
+                    str(ctl),
+                    "remake",
+                    "produce",
+                    "--allow-static-slideshow",
+                    "--route",
+                    "static_photo_slideshow",
+                    "--json",
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(static_cli.returncode, 1, msg=static_cli.stderr)
+            static_data = json.loads(static_cli.stdout)
+            self.assertFalse(static_data["ok"])
+            self.assertEqual(static_data["status"], "static_slideshow_opt_in")
+            self.assertEqual(static_data["production_route"], ROUTE_STATIC_SLIDESHOW)
+            self.assertNotIn("PEXELS_API_KEY", static_cli.stdout)
+            self.assertNotIn("PIXABAY_API_KEY", static_cli.stdout)
+
+
+class TestRemakeProductionRoute(unittest.TestCase):
+    def test_default_route_and_static_slideshow_block(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            _sync_fixture(cfg)
+            plan = plan_remake(
+                {"title": "desk hook", "query": "desk lighting", "kind": "query"},
+                formula_id="F01",
+                data_dir=cfg.data_dir,
+                persist=False,
+            )
+            self.assertEqual(plan["production_route"], DEFAULT_PRODUCTION_ROUTE)
+            self.assertEqual(resolve_production_route()["route"], ROUTE_REAL_FOOTAGE)
+            with self.assertRaises(ValueError) as grok_err:
+                resolve_production_route("grok_video")
+            self.assertIn("Grok", str(grok_err.exception))
+            with self.assertRaises(ValueError) as ken_err:
+                resolve_production_route("ken_burns")
+            self.assertIn("gambar bergerak", str(ken_err.exception).lower())
+            opted = resolve_production_route("static_photo_slideshow", allow_static_slideshow=True)
+            self.assertEqual(opted["route"], ROUTE_STATIC_SLIDESHOW)
+
+            leaky = json.loads(json.dumps(plan))
+            leaky["production_route"] = ROUTE_STATIC_SLIDESHOW
+            blocked = evaluate_egm_review(leaky)
+            self.assertFalse(blocked["passed"])
+            self.assertTrue(any(b["id"] == "EGM-STATIC-SLIDESHOW" for b in blocked["blockers"]))
+
+            ken = json.loads(json.dumps(plan))
+            ken["original_v2"]["visual_mode"] = "Ken Burns gambar bergerak"
+            ken_egm = evaluate_egm_review(ken)
+            self.assertFalse(ken_egm["passed"])
+            self.assertTrue(any(b["id"] == "EGM-STATIC-SLIDESHOW" for b in ken_egm["blockers"]))
+
+            allowed_plan = json.loads(json.dumps(leaky))
+            allowed_plan["allow_static_slideshow"] = True
+            allowed_egm = evaluate_egm_review(allowed_plan)
+            self.assertFalse(any(b["id"] == "EGM-STATIC-SLIDESHOW" for b in allowed_egm["blockers"]))
+
+            produced = produce_remake(
+                plan,
+                production_route=ROUTE_STATIC_SLIDESHOW,
+                allow_static_slideshow=True,
+                persist=False,
+            )
+            self.assertFalse(produced["ok"])
+            self.assertEqual(produced["status"], "static_slideshow_opt_in")
+            self.assertEqual(produced["production_route"], ROUTE_STATIC_SLIDESHOW)
+
+            external = produce_remake(
+                plan,
+                production_route="seedance_2_6",
+                persist=False,
+            )
+            self.assertFalse(external["ok"])
+            self.assertEqual(external["status"], "needs_external_engine")
+            self.assertEqual(external["engine"], "seedance_2_6")
+            self.assertIn("grok_video", external["forbidden"])
+
 
 class TestRemakeAntiMeta(unittest.TestCase):
     def test_skill_and_examples_reject_meta_query(self):
@@ -583,6 +678,10 @@ class TestRemakeAntiMeta(unittest.TestCase):
         self.assertNotIn("hook produk", skill)
         self.assertIn("audience_visible", skill)
         self.assertIn("EGM-META", skill)
+        self.assertIn("real_footage_remix", skill)
+        self.assertIn("gambar bergerak", skill)
+        self.assertIn("Seedance", skill)
+        self.assertNotIn("GenerateVideo", skill)
 
     def test_internal_blueprint_stays_hidden_from_original_v2(self):
         with tempfile.TemporaryDirectory() as td:

@@ -53,7 +53,27 @@ _EXECUTION_DEFECT_RE = re.compile(
 PRESERVE_CORE_LABEL = "Jiwa Viral"
 MAX_PRESERVE_CORE = 2
 GATE_SEQUENCE = ("egm_brainstorm", "egm_review", "ugc_reviewtest", "video_qa")
-EGM_REVIEW_SCOPE = ("ai_slop", "static_0_3s", "confusing_payoff", "raw_copying", "meta_tutorial")
+EGM_REVIEW_SCOPE = (
+    "ai_slop",
+    "static_0_3s",
+    "confusing_payoff",
+    "raw_copying",
+    "meta_tutorial",
+    "static_photo_fallback",
+)
+ROUTE_REAL_FOOTAGE = "real_footage_remix"
+ROUTE_EXTERNAL_AI = "external_full_motion_ai"
+ROUTE_STATIC_SLIDESHOW = "static_photo_slideshow"
+DEFAULT_PRODUCTION_ROUTE = ROUTE_REAL_FOOTAGE
+SECONDARY_PRODUCTION_ROUTE = ROUTE_EXTERNAL_AI
+FORBIDDEN_VIDEO_ENGINES = frozenset({"grok_video", "generatevideo", "media.generate_video", "grok"})
+_STATIC_ROUTE_IDS = frozenset(
+    {ROUTE_STATIC_SLIDESHOW, "ken_burns", "gambar_bergerak", "photo_slideshow", "static_slideshow"}
+)
+_KEN_BURNS_RE = re.compile(
+    r"\b(?:ken\s*burns|gambar bergerak|static(?: photo)? slideshow|photo slideshow|zoompan photos?)\b",
+    re.IGNORECASE,
+)
 DEFAULT_AUDIENCE_TOPIC = "sketsa singkat"
 _FORMULA_ID_TOKEN_RE = re.compile(r"\bF(?:0[1-9]|1[0-2])\b")
 _META_SEED_RE = re.compile(r"^(?:hook|formula|viral|bedah|trendradar)$", re.IGNORECASE)
@@ -472,6 +492,47 @@ def _resolve_allow_meta(plan: Dict[str, Any], allow_meta_content: Optional[bool]
     return bool(plan.get("allow_meta_content"))
 
 
+def resolve_production_route(
+    requested: Optional[str] = None,
+    *,
+    allow_static_slideshow: bool = False,
+    plan: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Default Mode 3 to real-footage remix. Ken Burns slideshow is opt-in only. Never Grok video."""
+    raw = str(requested or "").strip()
+    if not raw and isinstance(plan, dict):
+        raw = str(plan.get("production_route") or "").strip()
+    key = raw.lower().replace("-", "_").replace(" ", "_")
+    if key in FORBIDDEN_VIDEO_ENGINES or key in {"grok_video", "generate_video"}:
+        raise ValueError("Grok video (GenerateVideo) is forbidden for Mode 3. Use real_footage_remix.")
+    if key in _STATIC_ROUTE_IDS or (raw and _KEN_BURNS_RE.search(raw)):
+        if not allow_static_slideshow and not (isinstance(plan, dict) and plan.get("allow_static_slideshow")):
+            raise ValueError(
+                "Static Ken Burns photo slideshow (gambar bergerak) is blocked in Mode 3. "
+                "Pass --allow-static-slideshow to opt in, or use real_footage_remix."
+            )
+        return {
+            "route": ROUTE_STATIC_SLIDESHOW,
+            "secondary": SECONDARY_PRODUCTION_ROUTE,
+            "allow_static_slideshow": True,
+            "forbidden": ["grok_video", "GenerateVideo"],
+        }
+    if key in ("external_full_motion_ai", "seedance", "seedance_2_6", "seedance26"):
+        return {
+            "route": ROUTE_EXTERNAL_AI,
+            "engine": "seedance_2_6",
+            "secondary": SECONDARY_PRODUCTION_ROUTE,
+            "allow_static_slideshow": False,
+            "forbidden": ["grok_video", "GenerateVideo"],
+        }
+    return {
+        "route": DEFAULT_PRODUCTION_ROUTE,
+        "secondary": SECONDARY_PRODUCTION_ROUTE,
+        "allow_static_slideshow": bool(allow_static_slideshow),
+        "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW],
+    }
+
+
 def detect_egm_meta(plan: Dict[str, Any]) -> List[str]:
     """Return viewer-facing meta/tutorial hits. Internal blueprint is ignored."""
     v2 = plan.get("original_v2") if isinstance(plan.get("original_v2"), dict) else {}
@@ -619,6 +680,8 @@ def plan_remake(
     uses_s00_assets: Optional[bool] = None,
     preserve_core: Any = None,
     allow_meta_content: bool = False,
+    allow_static_slideshow: bool = False,
+    production_route: Optional[str] = None,
     data_dir: Optional[Path] = None,
     persist: bool = True,
 ) -> Dict[str, Any]:
@@ -686,6 +749,10 @@ def plan_remake(
         original_v2,
         preserve_core=preserve_core if preserve_core is not None else src.get("preserve_core"),
     )
+    route_info = resolve_production_route(
+        production_route,
+        allow_static_slideshow=allow_static_slideshow,
+    )
     plan = {
         "ok": True,
         "created_at": now_iso(),
@@ -704,6 +771,10 @@ def plan_remake(
         "internal_blueprint": dict(borrow),
         "original_v2": original_v2,
         "allow_meta_content": bool(allow_meta_content),
+        "production_route": route_info["route"],
+        "secondary_route": route_info["secondary"],
+        "allow_static_slideshow": bool(route_info.get("allow_static_slideshow")),
+        "forbidden_routes": list(route_info.get("forbidden") or []),
         "anti_plagiarism": True,
         "uses_s00_assets": uses_assets,
         "uses_character_assets": uses_assets,
@@ -860,6 +931,28 @@ def evaluate_egm_review(
         r"\b(?:never|not|jangan|bukan)\s+static\b", directive, re.IGNORECASE
     ):
         blockers.append({"id": "EGM-STAGE-C", "message": "Opening 0-3s is static or missing camera motion"})
+
+    route = str(plan.get("production_route") or "").strip().lower().replace("-", "_")
+    visual_blob = " ".join(
+        [
+            route,
+            str(plan.get("visual_mode") or ""),
+            str(v2.get("visual_mode") or ""),
+            str(v2.get("render_mode") or ""),
+            " ".join(str(x) for x in (v2.get("visual_sources") or [])),
+        ]
+    )
+    opted_static = bool(plan.get("allow_static_slideshow"))
+    if (route in _STATIC_ROUTE_IDS or _KEN_BURNS_RE.search(visual_blob)) and not opted_static:
+        blockers.append(
+            {
+                "id": "EGM-STATIC-SLIDESHOW",
+                "message": (
+                    "Mode 3 defaulted to a static Ken Burns photo slideshow (gambar bergerak). "
+                    "Use real_footage_remix, or pass --allow-static-slideshow to opt in."
+                ),
+            }
+        )
 
     palette = " ".join(str(x) for x in (v2.get("sfx_palette") or []))
     if _SPAM_SFX_RE.search(palette):
@@ -1057,15 +1150,125 @@ def remake_status(data_dir: Path) -> Dict[str, Any]:
     state = _read_remake_state(data_dir) or {}
     plan = state.get("plan") if isinstance(state.get("plan"), dict) else None
     gates = state.get("gates") if isinstance(state.get("gates"), dict) else None
+    produce = state.get("produce") if isinstance(state.get("produce"), dict) else None
     return {
         "ok": True,
         "has_plan": plan is not None,
         "has_gates": gates is not None,
+        "has_produce": produce is not None,
         "plan": plan,
         "gates": gates,
+        "produce": produce,
         "monid": monid_status(),
+        "default_production_route": DEFAULT_PRODUCTION_ROUTE,
         "updated_at": state.get("updated_at"),
     }
+
+
+def produce_remake(
+    plan: Optional[Dict[str, Any]] = None,
+    *,
+    query: str = "",
+    url: Optional[str] = None,
+    source_file: Optional[Path] = None,
+    source_videos: Optional[List[Path]] = None,
+    footage_dir: Optional[Path] = None,
+    formula_id: Optional[str] = None,
+    market: Optional[str] = None,
+    voiceover: Optional[Path] = None,
+    transcript_path: Optional[Path] = None,
+    hook_text: Optional[str] = None,
+    allow_static_slideshow: bool = False,
+    production_route: Optional[str] = None,
+    force_720p: bool = False,
+    dest_dir: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
+    persist: bool = True,
+    cfg: Any = None,
+    ytdlp_runner: Any = None,
+    ytdlp_which: Any = None,
+    stock_http_get: Any = None,
+    use_stock: bool = True,
+) -> Dict[str, Any]:
+    """Produce Mode 3 V2 via real-footage remix. Static slideshow is opt-in only."""
+    from studio.footage_remix import produce_real_footage_remix
+
+    resolved_plan = dict(plan or {})
+    if not resolved_plan:
+        resolved_plan = plan_remake(
+            query=query,
+            url=url,
+            source_file=source_file,
+            formula_id=formula_id,
+            market=market,
+            allow_static_slideshow=allow_static_slideshow,
+            production_route=production_route,
+            data_dir=data_dir,
+            persist=persist,
+        )
+    route_info = resolve_production_route(
+        production_route,
+        allow_static_slideshow=allow_static_slideshow,
+        plan=resolved_plan,
+    )
+    resolved_plan["production_route"] = route_info["route"]
+    resolved_plan["allow_static_slideshow"] = bool(route_info.get("allow_static_slideshow"))
+    if route_info["route"] == ROUTE_STATIC_SLIDESHOW:
+        payload = {
+            "ok": False,
+            "status": "static_slideshow_opt_in",
+            "production_route": ROUTE_STATIC_SLIDESHOW,
+            "error": (
+                "Static Ken Burns slideshow opted in, but remake produce will not generate "
+                "gambar bergerak. Use studio brief/step for photo cards, or supply real footage."
+            ),
+            "a5": "Draft saja. Posting hanya setelah persetujuan eksplisit (A5).",
+        }
+        if persist and data_dir is not None:
+            _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
+        return payload
+    if route_info["route"] == ROUTE_EXTERNAL_AI:
+        payload = {
+            "ok": False,
+            "status": "needs_external_engine",
+            "production_route": ROUTE_EXTERNAL_AI,
+            "engine": "seedance_2_6",
+            "forbidden": ["grok_video", "GenerateVideo"],
+            "note": "Video AI stays OFF unless the user turns it on. Never Grok video.",
+        }
+        if persist and data_dir is not None:
+            _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
+        return payload
+    locals_list: List[Path] = list(source_videos or [])
+    if source_file is not None:
+        locals_list.append(Path(source_file))
+    kwargs: Dict[str, Any] = {
+        "plan": resolved_plan,
+        "url": url or (resolved_plan.get("source") or {}).get("url"),
+        "source_videos": locals_list or None,
+        "footage_dir": footage_dir,
+        "query": query or str((resolved_plan.get("source") or {}).get("query") or ""),
+        "voiceover": voiceover,
+        "transcript_path": transcript_path,
+        "hook_text": hook_text,
+        "force_720p": force_720p,
+        "dest_dir": dest_dir,
+        "use_stock": use_stock,
+        "cfg": cfg,
+    }
+    if ytdlp_runner is not None:
+        kwargs["ytdlp_runner"] = ytdlp_runner
+    if ytdlp_which is not None:
+        kwargs["ytdlp_which"] = ytdlp_which
+    if stock_http_get is not None:
+        kwargs["stock_http_get"] = stock_http_get
+    result = produce_real_footage_remix(**kwargs)
+    if persist and data_dir is not None:
+        _write_remake_state(
+            Path(data_dir),
+            {"plan": resolved_plan, "produce": result, "updated_at": result.get("updated_at") or now_iso()},
+        )
+    return result
 
 
 def build_remake_hub() -> Dict[str, Any]:
@@ -1075,9 +1278,13 @@ def build_remake_hub() -> Dict[str, Any]:
         "commands": [
             "muse7agency remake search --query \"sketsa anak kost\" --json",
             "muse7agency remake plan --query \"review kopi susu\" --formula F03 --preserve-core \"timing komedi\" --json",
+            "muse7agency remake produce --source-video <mp4> --json",
             "muse7agency remake gates --json",
             "muse7agency remake status --json",
         ],
+        "production_route": DEFAULT_PRODUCTION_ROUTE,
+        "secondary_route": SECONDARY_PRODUCTION_ROUTE,
+        "forbidden_routes": ["static_photo_slideshow", "grok_video", "GenerateVideo"],
         "preserve_core": {
             "label": PRESERVE_CORE_LABEL,
             "do_not_cut": True,
@@ -1088,7 +1295,7 @@ def build_remake_hub() -> Dict[str, Any]:
             "/egm brainstorm (diverge, 3 audience-facing V2 angles, zero critique)",
             "/egm review (execution-only; never cut preserve_core; EGM-META blocks tutorial V2)",
             "/ugc reviewtest (only uses_s00_assets=True; else skipped not_applicable)",
-            "FFmpeg mastering + video_qa.py PASS",
+            "real_footage_remix produce (yt-dlp / stock / local) + video_qa.py PASS",
         ],
         "gates": [
             "lock preserve_core (Jiwa Viral, do-not-cut)",

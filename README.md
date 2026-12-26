@@ -121,6 +121,7 @@ muse7agency trend formulas --market JP --json
 muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows --formula F03 --market JP
 muse7agency remake search --query "sketsa anak kost" --json
 muse7agency remake plan --query "review kopi susu" --formula F03 --json
+muse7agency remake produce --source-video ~/workspace/footage/src.mp4 --json
 muse7agency remake gates --json
 muse7agency studio clip --source ~/workspace/podcast.mp4 --transcript ~/workspace/podcast.srt --extract
 muse7agency studio clip --source ~/workspace/podcast.mp4 --extract --no-packaging
@@ -159,13 +160,14 @@ Terminal: `muse7agency ugc menu|setup|wild|adjustview|testreview|backup --json`.
 
 Remake Viral mencari sumber yang sudah terbukti, membedah rumus TrendRadar `F01`–`F12` plus Stage C 569 video *di belakang layar*, lalu merencanakan V2 asli: video viral untuk penonton (sketsa, demo produk, cerita, visual short). Bukan tutorial "bedah hook" atau "kenapa video ini viral", kecuali pengguna minta konten edukasi kreator (`--allow-meta-content`).
 
-- `/remake` membuka menu: cari sumber, kunci `preserve_core`, rencana V2 penonton, gate, status.
+- `/remake` membuka menu: cari sumber, kunci `preserve_core`, rencana V2 penonton, **produce real footage**, gate, status.
 - `/remake search` memakai TrendRadar, tautan atau file manual, dan Monid Free Social jika `MONID_API_KEY` terpasang. Kunci kosong = `skipped`, fallback TrendRadar plus tautan manual. Jangan pernah echo kuncinya. Query contoh: `"sketsa anak kost"`, `"review kopi susu"`.
 - `/remake plan` bedah sumber secara internal, kunci 1–2 elemen sakral `preserve_core` (Jiwa Viral, do-not-cut), lalu `/egm brainstorm` 3 sudut V2 *untuk penonton* tanpa kritik. `--preserve-core` bisa diulang sampai 2 kali.
+- `/remake produce` rute default **Real-Footage Remix**: unduh URL via `yt-dlp`, B-roll Pexels/Pixabay jika kuncinya ada (`PEXELS_API_KEY` / `PIXABAY_API_KEY` kosong = `skipped`), atau file/direktori lokal. FFmpeg memotong beat 1.5–3.5 detik yang benar-benar bergerak, merakit `9:16`, Stage C 0–3 detik, lalu `verify_rendered_video`. Slideshow foto Ken Burns ("gambar bergerak") **diblokir** kecuali `--allow-static-slideshow`. Video AI eksternal (Seedance 2.6) sekunder. Dilarang Grok video.
 - Stage C wajib: gerak kamera 0–3 detik (`zoom/push-in` untuk JP/KR classy, `shake` untuk lomba AI; jangan statis); SFX hemat (`bell_chime` atau diegetik; hindari `whoosh`/`glitch`/`bass_drop`); jangan paksa cut-on-beat.
-- Gate berurutan: `/egm brainstorm` (divergen, 0 kritik) -> `/egm review` execution-only (slop AI, opening 0–3s statis, payoff kacau, salinan mentah; dilarang merapikan `preserve_core`) -> `/ugc reviewtest` hanya jika `uses_s00_assets=True` (kalau False: `skipped` `not_applicable`, tidak memblokir) -> FFmpeg mastering plus `video_qa.py` PASS.
+- Gate berurutan: `/egm brainstorm` (divergen, 0 kritik) -> `/egm review` execution-only (slop AI, opening 0–3s statis, payoff kacau, salinan mentah, slideshow statis; dilarang merapikan `preserve_core`) -> `/ugc reviewtest` hanya jika `uses_s00_assets=True` (kalau False: `skipped` `not_applicable`, tidak memblokir) -> FFmpeg mastering plus `video_qa.py` PASS.
 
-Terminal: `muse7agency remake menu|search|plan|gates|status --json`.
+Terminal: `muse7agency remake menu|search|plan|produce|gates|status --json`.
 
 ### Perintah cepat `/clip` di chat
 
