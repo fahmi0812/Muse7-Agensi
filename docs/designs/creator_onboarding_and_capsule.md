@@ -179,9 +179,10 @@ muse7agency onboard --check --json
   |     NO  -> return state="NEW" + Step 1 RPG card + Quick-Roll + Restore-from-Capsule shortcut
 ```
 
-*   **5-Step Checkpointed CLI Contract**:
+*   **Live CLI contract (mode-aware, 3 langkah)**: Character visual / S00 is **not** asked on Langkah 1. Mode 3 (Remake Viral) and Mode 4 (Clipper) skip character visual entirely. See `studio/onboarding.py` and `studio/comic_plan.py` (`TRACKS_SKIP_CHARACTER_VISUAL`). Historical 5-step character wizard below is UGC/Komik identity lock folded into Langkah 2–3.
+*   **Checkpointed CLI Contract**:
     *   `muse7agency onboard --check --json`: non-mutating status check triggered at the end of `README.md` install/update prompts.
-    *   `muse7agency onboard --step <1..5> --input-json '<payload>' --json`: saves draft fields into `~/.muse7/onboarding.json`, returns the next step card with compact options (never dumping whole catalogs into chat).
+    *   `muse7agency onboard --step <1..3> --input-json '<payload>' --json`: saves draft fields into `~/.muse7/onboarding.json`, returns the next mode-branched step card with compact options (never dumping whole catalogs into chat).
     *   `muse7agency onboard --quick-roll <archetype> --name <name> [--mode anime|photorealistic_fictional|self_photo] --json`: creates a complete starter character in one turn.
     *   `muse7agency onboard --ingest-photo <path> --slug <slug> --json`: validates JPEG/PNG/WebP magic bytes, strips EXIF/GPS metadata (via FFmpeg `-map_metadata -1` with pure-Python fallback if FFmpeg lacks codec), caps size to `<= 5 MiB` (resizing max edge to `1536 px` if needed), writes to `~/.muse7/characters/<slug>/s00.<ext>` (`0o600`), and sets `anchor_status="LOCKED"`.
     *   `muse7agency onboard --skip --json`: marks `status="DEFERRED"` so future updates do not nag.

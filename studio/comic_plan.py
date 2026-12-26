@@ -17,6 +17,11 @@ CREATOR_TRACK_WAKES = {
     "remake_viral": "/remake",
     "clipper_sosmed": "/clip + /sosmed",
 }
+# Mode-aware chat onboarding: 3 langkah. Character visual / S00 only for
+# UGC and Komik. Remake Viral and Clipper skip that leftover linear script.
+ONBOARDING_MAX_STEP = 3
+TRACKS_NEED_CHARACTER_VISUAL = ("ugc", "komik_bersuara")
+TRACKS_SKIP_CHARACTER_VISUAL = ("remake_viral", "clipper_sosmed")
 # Legacy values from the earlier manhwa onboarding, normalized on read.
 LEGACY_TRACK_ALIASES = {
     "manhwa_manga_animation": "komik_bersuara",
@@ -169,3 +174,9 @@ def normalize_track(value):
     if track not in CREATOR_TRACKS:
         raise ValueError(f"Invalid creator_track {value!r}; expected one of {CREATOR_TRACKS}")
     return track
+
+
+def track_needs_character_visual(value):
+    """True when Langkah 2 asks for Anime/photoreal/self-photo + S00."""
+    key = LEGACY_TRACK_ALIASES.get(str(value or "").strip(), str(value or "").strip())
+    return key in TRACKS_NEED_CHARACTER_VISUAL

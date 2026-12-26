@@ -1,4 +1,4 @@
-"""State-aware 5-step creator onboarding, legacy Soul extractor, Quick-Roll, and safe photo ingest."""
+"""State-aware 3-step mode-aware creator onboarding, legacy Soul extractor, Quick-Roll, and safe photo ingest."""
 import json
 import logging
 import os
@@ -25,17 +25,45 @@ from tools.home_wiring import extract_outside_marker_sections
 _LOGGER = logging.getLogger(__name__)
 
 VALID_VISUAL_MODES: Tuple[str, ...] = ("anime", "photorealistic_fictional", "self_photo")
+UGC_VISUAL_MODES: Tuple[str, ...] = VALID_VISUAL_MODES + ("real_footage_product",)
 # Creator track chosen at install/onboarding: four first-class modes.
 # Legacy values normalize via studio.comic_plan.normalize_track.
 from studio.comic_plan import CREATOR_TRACKS as VALID_CREATOR_TRACKS
 from studio.comic_plan import CREATOR_TRACK_LABELS, CREATOR_TRACK_WAKES
+from studio.comic_plan import ONBOARDING_MAX_STEP
+from studio.comic_plan import TRACKS_SKIP_CHARACTER_VISUAL
 from studio.comic_plan import normalize_track as _normalize_track
+from studio.comic_plan import track_needs_character_visual as _track_needs_character_visual
 # Production engine for the manhwa/manga track, matched to what the user has:
 # full_muse (built-in image+voice, no ElevenLabs credits), mix (Muse concept/
 # sheets + ElevenLabs final panels and/or voice), full_elevenlabs (all paid).
 VALID_ENGINE_MODES: Tuple[str, ...] = ("full_muse", "mix", "full_elevenlabs")
 # Storyboard tool is a separate axis from the production engine.
 VALID_STORYBOARD_TOOLS: Tuple[str, ...] = ("muse", "elevenlabs", "canva")
+VALID_REMAKE_FOOTAGE_SOURCES: Tuple[str, ...] = (
+    "url",
+    "local",
+    "stock_broll",
+    "ai_character_external",
+)
+VALID_REMAKE_AUDIO_STYLES: Tuple[str, ...] = (
+    "original_audio",
+    "voiceover_duck",
+    "subs_only",
+)
+VALID_ONBOARD_PLATFORMS: Tuple[str, ...] = ("tiktok", "ig_reels", "yt_shorts", "x")
+VALID_CLIPPER_PACKAGING: Tuple[str, ...] = ("stage_c", "none")
+_PLATFORM_ALIASES = {
+    "instagram": "ig_reels",
+    "ig": "ig_reels",
+    "reels": "ig_reels",
+    "instagram_reels": "ig_reels",
+    "youtube": "yt_shorts",
+    "yt": "yt_shorts",
+    "shorts": "yt_shorts",
+    "youtube_shorts": "yt_shorts",
+    "twitter": "x",
+}
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
 _DEFAULT_MEMORY_SEED = (
@@ -357,66 +385,243 @@ def _quick_commands_for_track(track: str) -> List[str]:
     ]
 
 
+def _clamp_onboarding_step(raw: Any) -> int:
+    try:
+        step = int(raw or 1)
+    except (TypeError, ValueError):
+        step = 1
+    return max(1, min(ONBOARDING_MAX_STEP, step))
+
+
+def _visual_needs_character(visual_mode: Any) -> bool:
+    return str(visual_mode or "").strip() in VALID_VISUAL_MODES
+
+
+def _allowed_visual_modes(track: str) -> Tuple[str, ...]:
+    if track == "ugc":
+        return UGC_VISUAL_MODES
+    if track == "komik_bersuara":
+        return VALID_VISUAL_MODES
+    return ()
+
+
+def _visual_mode_cards(track: str) -> List[Dict[str, str]]:
+    cards = [
+        {"id": "anime", "label": "Anime / stylized"},
+        {"id": "photorealistic_fictional", "label": "Photorealistic fictional"},
+        {"id": "self_photo", "label": "Self-photo"},
+    ]
+    if track == "ugc":
+        cards.append(
+            {"id": "real_footage_product", "label": "Real-footage produk tanpa host AI"}
+        )
+    return cards
+
+
+def _engine_mode_cards() -> List[Dict[str, str]]:
+    return [
+        {"id": "full_muse", "label": "Full Muse (gambar+suara bawaan, tanpa kredit ElevenLabs)"},
+        {"id": "mix", "label": "Mix Muse + ElevenLabs (konsep di Muse, panel/suara final di ElevenLabs)"},
+        {"id": "full_elevenlabs", "label": "Full ElevenLabs (panel+suara di ElevenLabs per mode low/normal/high)"},
+    ]
+
+
+def _storyboard_tool_cards() -> List[Dict[str, str]]:
+    return [
+        {"id": "muse", "label": "Storyboard di Muse (bawaan, gratis)"},
+        {"id": "elevenlabs", "label": "Storyboard di ElevenLabs (kredit, sebut quote dulu)"},
+        {"id": "canva", "label": "Storyboard di Canva AI (layout rapi; cek konektor Canva dulu, bukan panel final)"},
+    ]
+
+
+def _platform_cards() -> List[Dict[str, str]]:
+    return [
+        {"id": "tiktok", "label": "TikTok"},
+        {"id": "ig_reels", "label": "IG Reels"},
+        {"id": "yt_shorts", "label": "YT Shorts"},
+        {"id": "x", "label": "X"},
+    ]
+
+
+def _normalize_platforms(raw: Any) -> List[str]:
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, str):
+        items = [p.strip() for p in raw.replace(",", " ").split() if p.strip()]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(p).strip() for p in raw if str(p).strip()]
+    else:
+        raise ValueError("platforms must be a list or comma-separated string")
+    out: List[str] = []
+    for item in items:
+        key = item.lower().replace("-", "_").replace(" ", "_")
+        key = _PLATFORM_ALIASES.get(key, key)
+        if key not in VALID_ONBOARD_PLATFORMS:
+            raise ValueError(
+                f"Invalid platform {item!r}; expected one of {VALID_ONBOARD_PLATFORMS}"
+            )
+        if key not in out:
+            out.append(key)
+    return out
+
+
 def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
-    if step == 1:
+    track = _safe_track(draft.get("creator_track") or "ugc")
+    if step <= 1:
         return {
             "step": 1,
-            "title": "Origin & Visual Mode",
-            "prompt": "Pick your creator track and character visual mode (or Quick-Roll a starter archetype).",
+            "title": "Pilih Mode",
+            "prompt": (
+                "Langkah 1 — mau buat apa? Pilih satu: "
+                "1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper & Distro Sosmed."
+            ),
+            "ask_character_visual": False,
+            "skip_s00": True,
             "creator_tracks": _creator_track_cards(),
-            "comic_flow": "fondasi -> grafis -> judul -> story bible -> karakter -> season/mesin/estimasi -> pilot 3 halaman -> produksi -> rilis -> manual/otonom",
-            "engine_modes": [
-                {"id": "full_muse", "label": "Full Muse (gambar+suara bawaan, tanpa kredit ElevenLabs)"},
-                {"id": "mix", "label": "Mix Muse + ElevenLabs (konsep di Muse, panel/suara final di ElevenLabs)"},
-                {"id": "full_elevenlabs", "label": "Full ElevenLabs (panel+suara di ElevenLabs per mode low/normal/high)"},
-            ],
-            "engine_prompt": "Untuk jalur manhwa/manga, pilih mesin produksi sesuai yang kamu punya: full_muse, mix, atau full_elevenlabs.",
-            "storyboard_tools": [
-                {"id": "muse", "label": "Storyboard di Muse (bawaan, gratis)"},
-                {"id": "elevenlabs", "label": "Storyboard di ElevenLabs (kredit, sebut quote dulu)"},
-                {"id": "canva", "label": "Storyboard di Canva AI (layout rapi; cek konektor Canva dulu, bukan panel final)"},
-            ],
-            "visual_modes": [
-                {"id": "anime", "label": "Anime / Stylized Illustration"},
-                {"id": "photorealistic_fictional", "label": "Photorealistic Fictional Persona"},
-                {"id": "self_photo", "label": "Creator Self-Photo Reference"},
-            ],
-            "quick_roll_archetypes": _archetype_summaries(),
         }
     if step == 2:
+        if track == "remake_viral":
+            return {
+                "step": 2,
+                "title": "Topik & Sumber Footage",
+                "prompt": (
+                    "Langkah 2 — topik/niche dan sumber footage bergerak "
+                    "(link YouTube/TikTok/X via yt-dlp, file/folder video lokal, "
+                    "atau B-roll Pexels/Pixabay). Opsional Seedance 2.6 hanya jika "
+                    "user sengaja minta karakter AI eksternal."
+                ),
+                "ask_character_visual": False,
+                "skip_s00": True,
+                "production_route": "real_footage_remix",
+                "footage_sources": [
+                    {"id": "url", "label": "Link video YouTube / TikTok / X (yt-dlp)"},
+                    {"id": "local", "label": "File atau folder video lokal"},
+                    {"id": "stock_broll", "label": "B-roll stock Pexels / Pixabay"},
+                    {"id": "ai_character_external", "label": "Opsional: karakter AI eksternal (Seedance 2.6)"},
+                ],
+                "prefilled": {
+                    "topic": draft.get("topic"),
+                    "footage_source": draft.get("footage_source"),
+                },
+            }
+        if track == "clipper_sosmed":
+            return {
+                "step": 2,
+                "title": "Sumber Video Panjang",
+                "prompt": (
+                    "Langkah 2 — sumber video panjang (link YouTube/podcast/livestream "
+                    "atau file video lokal) dan jumlah/durasi klip yang dicari."
+                ),
+                "ask_character_visual": False,
+                "skip_s00": True,
+                "prefilled": {
+                    "source": draft.get("source") or draft.get("footage_url") or draft.get("footage_path"),
+                    "clip_count": draft.get("clip_count"),
+                    "clip_duration_sec": draft.get("clip_duration_sec"),
+                },
+            }
+        needs_s00 = True
+        prompt = (
+            "Langkah 2 — visual karakternya mau yang mana? "
+            "Anime / stylized, Photorealistic fictional, atau Self-photo. "
+            "Kunci S00 jika pakai karakter AI."
+        )
+        if track == "ugc":
+            prompt = (
+                "Langkah 2 — visual karakter / host: Anime / stylized, "
+                "Photorealistic fictional, Self-photo, atau Real-footage produk tanpa host AI. "
+                "Setup S00 hanya jika pakai karakter AI."
+            )
         return {
             "step": 2,
-            "title": "Identity, Anatomy & Persona",
-            "prompt": "Set character name, modular anatomy traits (height, hair front/side/back, eyes, build), and voice style.",
+            "title": "Visual Karakter",
+            "prompt": prompt,
+            "ask_character_visual": True,
+            "skip_s00": False,
+            "needs_s00": needs_s00,
+            "visual_modes": _visual_mode_cards(track),
+            "quick_roll_archetypes": _archetype_summaries() if track == "ugc" else [],
             "prefilled": {
                 "name": draft.get("name"),
                 "role": draft.get("role"),
                 "visual_mode": draft.get("visual_mode"),
             },
         }
-    if step == 3:
+    # step >= 3
+    platforms = _platform_cards()
+    if track == "remake_viral":
         return {
             "step": 3,
-            "title": "Starting Wardrobe, World & Weather (Optional)",
-            "prompt": "Choose optional default wardrobe, location, weather, or any freeform surreal twist.",
-            "supports_freeform": True,
+            "title": "Audio & Platform",
+            "prompt": (
+                "Langkah 3 — gaya audio/narasi (audio asli klip, voiceover + ducking, "
+                "atau teks/subtitle saja) dan target platform (TikTok / IG Reels / YT Shorts / X)."
+            ),
+            "ask_character_visual": False,
+            "skip_s00": True,
+            "audio_styles": [
+                {"id": "original_audio", "label": "Audio asli klip"},
+                {"id": "voiceover_duck", "label": "Voiceover + ducking"},
+                {"id": "subs_only", "label": "Teks / subtitle saja"},
+            ],
+            "platforms": platforms,
         }
-    if step == 4:
+    if track == "clipper_sosmed":
         return {
-            "step": 4,
-            "title": "S00 Portrait Anchor Lock",
-            "prompt": "Provide anchor_source_path to lock S00 now, or set defer_anchor=True (PENDING_ANCHOR).",
-            "current_slug": draft.get("slug"),
+            "step": 3,
+            "title": "Distro & Packaging",
+            "prompt": (
+                "Langkah 3 — target platform distribusi (TikTok / IG Reels / YT Shorts / X; "
+                "selalu draft-only, tidak auto-upload tanpa OK user) dan packaging "
+                "(default TrendRadar Stage C; --no-packaging untuk opt-out)."
+            ),
+            "ask_character_visual": False,
+            "skip_s00": True,
+            "platforms": platforms,
+            "packaging": [
+                {"id": "stage_c", "label": "TrendRadar Stage C (default)"},
+                {"id": "none", "label": "--no-packaging (raw cut + reframe)"},
+            ],
+            "draft_only": True,
+            "forbidden_sfx": ["whoosh", "glitch", "bass_drop"],
+            "cut_on_beat": False,
+        }
+    if track == "komik_bersuara":
+        return {
+            "step": 3,
+            "title": "Genre, Suara & Platform",
+            "prompt": (
+                "Langkah 3 — genre / topik cerita, gaya suara / dubbing, target platform, "
+                "plus mesin produksi (full_muse / mix / full_elevenlabs) dan alat storyboard."
+            ),
+            "ask_character_visual": False,
+            "platforms": platforms,
+            "engine_modes": _engine_mode_cards(),
+            "storyboard_tools": _storyboard_tool_cards(),
+            "engine_prompt": "Pilih mesin produksi sesuai yang kamu punya: full_muse, mix, atau full_elevenlabs.",
+            "comic_flow": "fondasi -> grafis -> judul -> story bible -> karakter -> season/mesin/estimasi -> pilot 3 halaman -> produksi -> rilis -> manual/otonom",
+            "prefilled": {
+                "genre": draft.get("genre"),
+                "voice_style": (draft.get("persona") or {}).get("voice_style") if isinstance(draft.get("persona"), dict) else draft.get("voice_style"),
+                "engine_mode": draft.get("engine_mode"),
+                "storyboard_tool": draft.get("storyboard_tool"),
+            },
         }
     return {
-        "step": 5,
-        "title": "Confirm & Activate Character",
-        "prompt": "Confirm character profile to save ~/.muse7/characters/<slug>/profile.json and activate.",
-        "draft_preview": {
-            "slug": draft.get("slug"),
-            "name": draft.get("name"),
-            "visual_mode": draft.get("visual_mode"),
-            "anchor_status": draft.get("anchor_status", "PENDING_ANCHOR"),
+        "step": 3,
+        "title": "Produk, Niche & Platform",
+        "prompt": (
+            "Langkah 3 — produk / penawaran / CTA, niche, dan target platform "
+            "(TikTok / IG Reels / YT Shorts / X). Wardrobe/lokasi opsional."
+        ),
+        "ask_character_visual": False,
+        "platforms": platforms,
+        "supports_freeform": True,
+        "prefilled": {
+            "product": draft.get("product"),
+            "offer": draft.get("offer"),
+            "cta": draft.get("cta"),
+            "niche": draft.get("niche"),
         },
     }
 
@@ -432,11 +637,15 @@ def check_onboarding_state(config: Muse7Config, home_dir: Optional[Path] = None)
         if status in ("COMPLETED", "DEFERRED"):
             draft = state.get("draft") if isinstance(state.get("draft"), dict) else {}
             track = _safe_track(draft.get("creator_track") if isinstance(draft, dict) else "ugc")
-            summary_line = (
-                f"Muse7-Agency ready — active character: {active_char}"
-                if status == "COMPLETED" and active_char
-                else "Muse7-Agency onboarding deferred (DEFERRED). Run `muse7agency onboard --step 1` anytime."
-            )
+            label = CREATOR_TRACK_LABELS.get(track, track)
+            if status == "COMPLETED" and active_char:
+                summary_line = f"Muse7-Agency ready — mode {label}, active character: {active_char}"
+            elif status == "COMPLETED":
+                summary_line = f"Muse7-Agency ready — mode {label}."
+            else:
+                summary_line = (
+                    "Muse7-Agency onboarding deferred (DEFERRED). Run `muse7agency onboard --step 1` anytime."
+                )
             return {
                 "state": status,
                 "active_character": active_char,
@@ -446,11 +655,12 @@ def check_onboarding_state(config: Muse7Config, home_dir: Optional[Path] = None)
                 "open_wizard": False,
             }
         if status == "IN_PROGRESS":
-            cur_step = max(1, min(5, int(state.get("current_step") or 1)))
             draft = state.get("draft") if isinstance(state.get("draft"), dict) else {}
+            cur_step = _clamp_onboarding_step(state.get("current_step") or 1)
             return {
                 "state": "IN_PROGRESS",
                 "current_step": cur_step,
+                "creator_track": _safe_track(draft.get("creator_track") if isinstance(draft, dict) else "ugc"),
                 "draft": draft,
                 "card": _build_step_card(cur_step, draft),
                 "open_wizard": True,
@@ -474,8 +684,6 @@ def check_onboarding_state(config: Muse7Config, home_dir: Optional[Path] = None)
         "state": "NEW",
         "current_step": 1,
         "card": _build_step_card(1, {}),
-        "visual_modes": list(VALID_VISUAL_MODES),
-        "quick_roll_archetypes": _archetype_summaries(),
         "restore_capsule_hint": "muse7agency capsule import <path> --mode replace --json",
         "open_wizard": True,
     }
@@ -593,179 +801,12 @@ def _build_profile_from_draft(draft: Dict[str, Any]) -> Dict[str, Any]:
     return profile
 
 
-def apply_onboarding_step(
+def _in_progress_payload(
     config: Muse7Config,
-    home_dir: Optional[Path],
-    step: int,
-    payload: Dict[str, Any],
+    existing: Dict[str, Any],
+    draft: Dict[str, Any],
+    next_step: int,
 ) -> Dict[str, Any]:
-    """Advance onboarding steps 1..5, persisting checkpointed draft state to onboarding.json."""
-    if step not in (1, 2, 3, 4, 5):
-        raise ValueError(f"Onboarding step must be 1..5, got {step!r}")
-    if not isinstance(payload, dict):
-        raise ValueError("Onboarding step payload must be a JSON object")
-
-    eff_home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
-    existing = _read_onboarding_state(config) or {}
-    draft: Dict[str, Any] = dict(existing.get("draft") or {})
-
-    if step == 1:
-        visual_mode = str(payload.get("visual_mode") or draft.get("visual_mode") or "photorealistic_fictional").strip()
-        if visual_mode not in VALID_VISUAL_MODES:
-            raise ValueError(f"Invalid visual_mode {visual_mode!r}; expected one of {VALID_VISUAL_MODES}")
-        draft["visual_mode"] = visual_mode
-        draft["creator_track"] = _normalize_track(
-            payload.get("creator_track") or draft.get("creator_track") or "ugc"
-        )
-        engine_mode = str(payload.get("engine_mode") or draft.get("engine_mode") or "mix").strip()
-        if engine_mode not in VALID_ENGINE_MODES:
-            raise ValueError(f"Invalid engine_mode {engine_mode!r}; expected one of {VALID_ENGINE_MODES}")
-        draft["engine_mode"] = engine_mode
-        storyboard_tool = str(payload.get("storyboard_tool") or draft.get("storyboard_tool") or "muse").strip()
-        if storyboard_tool not in VALID_STORYBOARD_TOOLS:
-            raise ValueError(f"Invalid storyboard_tool {storyboard_tool!r}; expected one of {VALID_STORYBOARD_TOOLS}")
-        draft["storyboard_tool"] = storyboard_tool
-        if payload.get("convert_legacy"):
-            legacy = extract_legacy_soul_summary(eff_home, config.data_dir)
-            if legacy.get("detected_name") and not draft.get("name"):
-                draft["name"] = _scrub_and_check_text(legacy["detected_name"], "legacy.name", reject_unsafe=False)
-            if legacy.get("detected_role") and not draft.get("role"):
-                draft["role"] = _scrub_and_check_text(legacy["detected_role"], "legacy.role", reject_unsafe=False)
-            if legacy.get("soul_excerpt"):
-                draft["legacy_soul_excerpt"] = _scrub_and_check_text(
-                    legacy["soul_excerpt"], "legacy.soul_excerpt", reject_unsafe=False
-                )
-        next_step = 2
-
-    elif step == 2:
-        raw_name = payload.get("name") or draft.get("name")
-        clean_name = _scrub_and_check_text(raw_name, "name")
-        if not clean_name:
-            raise ValueError("Step 2 requires a non-empty character 'name'")
-        draft["name"] = clean_name
-
-        raw_slug = payload.get("slug") or draft.get("slug")
-        slug = str(raw_slug).strip() if raw_slug else _slugify_name(clean_name)
-        if not SAFE_CHARACTER_SLUG_RE.match(slug):
-            raise ValueError(f"Invalid character slug {slug!r}")
-        draft["slug"] = slug
-
-        if payload.get("tagline"):
-            draft["tagline"] = _scrub_and_check_text(payload["tagline"], "tagline")
-        if payload.get("role"):
-            draft["role"] = _scrub_and_check_text(payload["role"], "role")
-        if payload.get("anchor_tokens"):
-            draft["anchor_tokens"] = _scrub_and_check_text(payload["anchor_tokens"], "anchor_tokens")
-        if payload.get("absence_lock"):
-            draft["absence_lock"] = _scrub_and_check_text(payload["absence_lock"], "absence_lock")
-
-        raw_anatomy = payload.get("anatomy_traits")
-        if isinstance(raw_anatomy, dict):
-            clean_anatomy: Dict[str, Any] = {}
-            for k, v in raw_anatomy.items():
-                if v is None or v == "":
-                    continue
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    clean_anatomy[str(k)] = v
-                else:
-                    clean_anatomy[str(k)] = _scrub_and_check_text(v, f"anatomy_traits.{k}")
-            draft["anatomy_traits"] = clean_anatomy
-
-        persona_in = dict(payload.get("persona") or {}) if isinstance(payload.get("persona"), dict) else {}
-        for pkey in ("voice_style", "catchphrase", "worldview"):
-            if payload.get(pkey) and pkey not in persona_in:
-                persona_in[pkey] = payload[pkey]
-        if persona_in:
-            clean_persona = {
-                str(k): _scrub_and_check_text(v, f"persona.{k}")
-                for k, v in persona_in.items()
-                if v is not None and str(v).strip()
-            }
-            draft["persona"] = clean_persona
-        next_step = 3
-
-    elif step == 3:
-        wardrobe = payload.get("wardrobe")
-        location = payload.get("location")
-        weather = payload.get("weather")
-        twist = payload.get("twist") or payload.get("surreal_twist")
-
-        if any(v is not None and str(v).strip() for v in (wardrobe, location, weather, twist)):
-            compose_scene_context(
-                wardrobe=str(wardrobe).strip() if wardrobe else None,
-                location=str(location).strip() if location else None,
-                weather=str(weather).strip() if weather else None,
-                twist=str(twist).strip() if twist else None,
-                data_dir=config.data_dir,
-                assets_dir=config.assets_dir,
-            )
-        defaults: Dict[str, str] = {}
-        if wardrobe and str(wardrobe).strip():
-            defaults["wardrobe"] = str(wardrobe).strip()
-        if location and str(location).strip():
-            defaults["location"] = str(location).strip()
-        if weather and str(weather).strip():
-            defaults["weather"] = str(weather).strip()
-        if twist and str(twist).strip():
-            defaults["surreal_twist"] = str(twist).strip()
-        draft["defaults"] = defaults
-        next_step = 4
-
-    elif step == 4:
-        slug = str(draft.get("slug") or _slugify_name(str(draft.get("name") or "creator-main")))
-        draft["slug"] = slug
-        src_path_raw = payload.get("anchor_source_path")
-        if src_path_raw:
-            ingest_res = ingest_self_photo(config, slug, Path(str(src_path_raw)))
-            draft["anchor_status"] = ingest_res["anchor_status"]
-            draft["anchor_image_relpath"] = ingest_res["anchor_image_relpath"]
-        else:
-            draft["anchor_status"] = "PENDING_ANCHOR"
-            draft["anchor_image_relpath"] = None
-        next_step = 5
-
-    else:
-        # step == 5
-        if not draft.get("name"):
-            raise ValueError("Cannot finalize onboarding step 5 without character 'name'")
-        if not draft.get("slug"):
-            draft["slug"] = _slugify_name(str(draft["name"]))
-        if payload.get("confirm", True) is False:
-            state_doc = {
-                "status": "IN_PROGRESS",
-                "current_step": 5,
-                "active_character": existing.get("active_character"),
-                "draft": draft,
-                "updated_at": now_iso(),
-            }
-            _write_onboarding_state(config, state_doc)
-            return {
-                "state": "IN_PROGRESS",
-                "current_step": 5,
-                "draft": draft,
-                "card": _build_step_card(5, draft),
-            }
-
-        profile = _build_profile_from_draft(draft)
-        slug = str(profile["id"])
-        prof_path = _save_character_profile(config, slug, profile)
-        state_doc = {
-            "status": "COMPLETED",
-            "current_step": 5,
-            "active_character": slug,
-            "draft": draft,
-            "completed_at": now_iso(),
-            "updated_at": now_iso(),
-        }
-        _write_onboarding_state(config, state_doc)
-        return {
-            "state": "COMPLETED",
-            "active_character": slug,
-            "profile": profile,
-            "profile_path": str(prof_path),
-            "next_card": None,
-        }
-
     state_doc = {
         "status": "IN_PROGRESS",
         "current_step": next_step,
@@ -777,9 +818,335 @@ def apply_onboarding_step(
     return {
         "state": "IN_PROGRESS",
         "current_step": next_step,
+        "creator_track": _safe_track(draft.get("creator_track")),
         "draft": draft,
         "card": _build_step_card(next_step, draft),
     }
+
+
+def _merge_character_identity(draft: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    raw_name = payload.get("name") or draft.get("name")
+    clean_name = _scrub_and_check_text(raw_name, "name")
+    if clean_name:
+        draft["name"] = clean_name
+        raw_slug = payload.get("slug") or draft.get("slug")
+        slug = str(raw_slug).strip() if raw_slug else _slugify_name(clean_name)
+        if not SAFE_CHARACTER_SLUG_RE.match(slug):
+            raise ValueError(f"Invalid character slug {slug!r}")
+        draft["slug"] = slug
+    if payload.get("tagline"):
+        draft["tagline"] = _scrub_and_check_text(payload["tagline"], "tagline")
+    if payload.get("role"):
+        draft["role"] = _scrub_and_check_text(payload["role"], "role")
+    if payload.get("anchor_tokens"):
+        draft["anchor_tokens"] = _scrub_and_check_text(payload["anchor_tokens"], "anchor_tokens")
+    if payload.get("absence_lock"):
+        draft["absence_lock"] = _scrub_and_check_text(payload["absence_lock"], "absence_lock")
+    raw_anatomy = payload.get("anatomy_traits")
+    if isinstance(raw_anatomy, dict):
+        clean_anatomy: Dict[str, Any] = {}
+        for k, v in raw_anatomy.items():
+            if v is None or v == "":
+                continue
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                clean_anatomy[str(k)] = v
+            else:
+                clean_anatomy[str(k)] = _scrub_and_check_text(v, f"anatomy_traits.{k}")
+        draft["anatomy_traits"] = clean_anatomy
+    persona_in = dict(payload.get("persona") or {}) if isinstance(payload.get("persona"), dict) else {}
+    for pkey in ("voice_style", "catchphrase", "worldview"):
+        if payload.get(pkey) and pkey not in persona_in:
+            persona_in[pkey] = payload[pkey]
+    if persona_in:
+        draft["persona"] = {
+            str(k): _scrub_and_check_text(v, f"persona.{k}")
+            for k, v in persona_in.items()
+            if v is not None and str(v).strip()
+        }
+
+
+def _merge_scene_defaults(config: Muse7Config, draft: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    wardrobe = payload.get("wardrobe")
+    location = payload.get("location")
+    weather = payload.get("weather")
+    twist = payload.get("twist") or payload.get("surreal_twist")
+    if any(v is not None and str(v).strip() for v in (wardrobe, location, weather, twist)):
+        compose_scene_context(
+            wardrobe=str(wardrobe).strip() if wardrobe else None,
+            location=str(location).strip() if location else None,
+            weather=str(weather).strip() if weather else None,
+            twist=str(twist).strip() if twist else None,
+            data_dir=config.data_dir,
+            assets_dir=config.assets_dir,
+        )
+    defaults: Dict[str, str] = dict(draft.get("defaults") or {}) if isinstance(draft.get("defaults"), dict) else {}
+    if wardrobe and str(wardrobe).strip():
+        defaults["wardrobe"] = str(wardrobe).strip()
+    if location and str(location).strip():
+        defaults["location"] = str(location).strip()
+    if weather and str(weather).strip():
+        defaults["weather"] = str(weather).strip()
+    if twist and str(twist).strip():
+        defaults["surreal_twist"] = str(twist).strip()
+    if defaults:
+        draft["defaults"] = defaults
+
+
+def _lock_anchor_from_payload(config: Muse7Config, draft: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    slug = str(draft.get("slug") or _slugify_name(str(draft.get("name") or "creator-main")))
+    draft["slug"] = slug
+    src_path_raw = payload.get("anchor_source_path")
+    if src_path_raw:
+        ingest_res = ingest_self_photo(config, slug, Path(str(src_path_raw)))
+        draft["anchor_status"] = ingest_res["anchor_status"]
+        draft["anchor_image_relpath"] = ingest_res["anchor_image_relpath"]
+    elif payload.get("defer_anchor") or "anchor_source_path" in payload:
+        draft["anchor_status"] = "PENDING_ANCHOR"
+        draft["anchor_image_relpath"] = None
+
+
+def _merge_brief_fields(draft: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    for key in ("topic", "niche", "product", "offer", "cta", "genre"):
+        if payload.get(key):
+            draft[key] = _scrub_and_check_text(payload[key], key)
+    if payload.get("platforms") is not None or payload.get("platform") is not None:
+        draft["platforms"] = _normalize_platforms(payload.get("platforms", payload.get("platform")))
+
+
+def _finalize_onboarding(
+    config: Muse7Config,
+    existing: Dict[str, Any],
+    draft: Dict[str, Any],
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    if payload.get("confirm", True) is False:
+        return _in_progress_payload(config, existing, draft, ONBOARDING_MAX_STEP)
+    track = _safe_track(draft.get("creator_track"))
+    active = existing.get("active_character")
+    result: Dict[str, Any] = {
+        "state": "COMPLETED",
+        "current_step": ONBOARDING_MAX_STEP,
+        "creator_track": track,
+        "draft": draft,
+        "next_card": None,
+        "active_character": active,
+    }
+    if _track_needs_character_visual(track) and _visual_needs_character(draft.get("visual_mode")):
+        if not draft.get("name"):
+            raise ValueError("Cannot finalize onboarding without character 'name'")
+        if not draft.get("slug"):
+            draft["slug"] = _slugify_name(str(draft["name"]))
+        if not draft.get("anchor_status"):
+            draft["anchor_status"] = "PENDING_ANCHOR"
+        profile = _build_profile_from_draft(draft)
+        slug = str(profile["id"])
+        prof_path = _save_character_profile(config, slug, profile)
+        active = slug
+        result["profile"] = profile
+        result["profile_path"] = str(prof_path)
+        result["active_character"] = slug
+    state_doc = {
+        "status": "COMPLETED",
+        "current_step": ONBOARDING_MAX_STEP,
+        "active_character": active,
+        "draft": draft,
+        "completed_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    _write_onboarding_state(config, state_doc)
+    return result
+
+
+def apply_onboarding_step(
+    config: Muse7Config,
+    home_dir: Optional[Path],
+    step: int,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Advance onboarding steps 1..3, persisting checkpointed draft state to onboarding.json."""
+    if step not in (1, 2, 3):
+        raise ValueError(f"Onboarding step must be 1..{ONBOARDING_MAX_STEP}, got {step!r}")
+    if not isinstance(payload, dict):
+        raise ValueError("Onboarding step payload must be a JSON object")
+
+    eff_home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    existing = _read_onboarding_state(config) or {}
+    draft: Dict[str, Any] = dict(existing.get("draft") or {})
+
+    if step == 1:
+        track = _normalize_track(payload.get("creator_track") or draft.get("creator_track") or "ugc")
+        draft["creator_track"] = track
+        if "engine_mode" in payload or track == "komik_bersuara":
+            engine_mode = str(payload.get("engine_mode") or draft.get("engine_mode") or "mix").strip()
+            if engine_mode not in VALID_ENGINE_MODES:
+                raise ValueError(f"Invalid engine_mode {engine_mode!r}; expected one of {VALID_ENGINE_MODES}")
+            if track == "komik_bersuara":
+                draft["engine_mode"] = engine_mode
+        if "storyboard_tool" in payload or track == "komik_bersuara":
+            storyboard_tool = str(
+                payload.get("storyboard_tool") or draft.get("storyboard_tool") or "muse"
+            ).strip()
+            if storyboard_tool not in VALID_STORYBOARD_TOOLS:
+                raise ValueError(
+                    f"Invalid storyboard_tool {storyboard_tool!r}; expected one of {VALID_STORYBOARD_TOOLS}"
+                )
+            if track == "komik_bersuara":
+                draft["storyboard_tool"] = storyboard_tool
+        if track in TRACKS_SKIP_CHARACTER_VISUAL:
+            draft.pop("visual_mode", None)
+            if track == "remake_viral":
+                draft["production_route"] = "real_footage_remix"
+        elif payload.get("visual_mode") or draft.get("visual_mode"):
+            visual_mode = str(payload.get("visual_mode") or draft.get("visual_mode") or "").strip()
+            allowed = _allowed_visual_modes(track)
+            if visual_mode not in allowed:
+                raise ValueError(f"Invalid visual_mode {visual_mode!r}; expected one of {allowed}")
+            draft["visual_mode"] = visual_mode
+        if payload.get("convert_legacy"):
+            legacy = extract_legacy_soul_summary(eff_home, config.data_dir)
+            if legacy.get("detected_name") and not draft.get("name"):
+                draft["name"] = _scrub_and_check_text(legacy["detected_name"], "legacy.name", reject_unsafe=False)
+            if legacy.get("detected_role") and not draft.get("role"):
+                draft["role"] = _scrub_and_check_text(legacy["detected_role"], "legacy.role", reject_unsafe=False)
+            if legacy.get("soul_excerpt"):
+                draft["legacy_soul_excerpt"] = _scrub_and_check_text(
+                    legacy["soul_excerpt"], "legacy.soul_excerpt", reject_unsafe=False
+                )
+        return _in_progress_payload(config, existing, draft, 2)
+
+    track = _safe_track(draft.get("creator_track") or payload.get("creator_track") or "ugc")
+    draft["creator_track"] = track
+
+    if step == 2:
+        if track == "remake_viral":
+            _merge_brief_fields(draft, payload)
+            src = payload.get("footage_source") or payload.get("source_kind")
+            if src:
+                key = str(src).strip().lower().replace("-", "_").replace(" ", "_")
+                aliases = {
+                    "youtube": "url",
+                    "tiktok": "url",
+                    "yt_dlp": "url",
+                    "file": "local",
+                    "folder": "local",
+                    "pexels": "stock_broll",
+                    "pixabay": "stock_broll",
+                    "seedance": "ai_character_external",
+                }
+                key = aliases.get(key, key)
+                if key not in VALID_REMAKE_FOOTAGE_SOURCES:
+                    raise ValueError(
+                        f"Invalid footage_source {src!r}; expected one of {VALID_REMAKE_FOOTAGE_SOURCES}"
+                    )
+                draft["footage_source"] = key
+            for field in ("footage_url", "footage_path", "stock_query"):
+                if payload.get(field):
+                    draft[field] = _scrub_and_check_text(payload[field], field)
+            if payload.get("production_route"):
+                from studio.remake import resolve_production_route
+
+                resolved = resolve_production_route(str(payload.get("production_route")))
+                draft["production_route"] = resolved["route"]
+            else:
+                draft["production_route"] = draft.get("production_route") or "real_footage_remix"
+            return _in_progress_payload(config, existing, draft, 3)
+
+        if track == "clipper_sosmed":
+            if payload.get("source") or payload.get("footage_url") or payload.get("footage_path"):
+                raw_src = payload.get("source") or payload.get("footage_url") or payload.get("footage_path")
+                draft["source"] = _scrub_and_check_text(raw_src, "source")
+            if payload.get("clip_count") is not None:
+                try:
+                    count = int(payload.get("clip_count"))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("clip_count must be an integer") from exc
+                if count < 1:
+                    raise ValueError("clip_count must be >= 1")
+                draft["clip_count"] = count
+            if payload.get("clip_duration_sec") is not None:
+                try:
+                    dur = float(payload.get("clip_duration_sec"))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("clip_duration_sec must be a number") from exc
+                if dur <= 0:
+                    raise ValueError("clip_duration_sec must be positive")
+                draft["clip_duration_sec"] = dur
+            return _in_progress_payload(config, existing, draft, 3)
+
+        allowed = _allowed_visual_modes(track)
+        visual_mode = str(payload.get("visual_mode") or draft.get("visual_mode") or "").strip()
+        if visual_mode not in allowed:
+            raise ValueError(f"Step 2 requires visual_mode in {allowed}")
+        draft["visual_mode"] = visual_mode
+        if _visual_needs_character(visual_mode):
+            _merge_character_identity(draft, payload)
+            if not draft.get("name"):
+                raise ValueError("Step 2 requires a non-empty character 'name'")
+            _lock_anchor_from_payload(config, draft, payload)
+            if not draft.get("anchor_status"):
+                draft["anchor_status"] = "PENDING_ANCHOR"
+        return _in_progress_payload(config, existing, draft, 3)
+
+    # step == 3
+    _merge_brief_fields(draft, payload)
+    if track == "remake_viral":
+        audio = payload.get("audio_style") or payload.get("audio")
+        if audio:
+            key = str(audio).strip().lower().replace("-", "_").replace(" ", "_")
+            aliases = {
+                "original": "original_audio",
+                "native": "original_audio",
+                "voiceover": "voiceover_duck",
+                "vo": "voiceover_duck",
+                "subs": "subs_only",
+                "subtitle": "subs_only",
+                "subtitles": "subs_only",
+            }
+            key = aliases.get(key, key)
+            if key not in VALID_REMAKE_AUDIO_STYLES:
+                raise ValueError(
+                    f"Invalid audio_style {audio!r}; expected one of {VALID_REMAKE_AUDIO_STYLES}"
+                )
+            draft["audio_style"] = key
+        return _finalize_onboarding(config, existing, draft, payload)
+
+    if track == "clipper_sosmed":
+        pack = payload.get("packaging")
+        if pack is not None and str(pack).strip():
+            key = str(pack).strip().lower().replace("-", "_").replace(" ", "_")
+            aliases = {"no_packaging": "none", "raw": "none", "stagec": "stage_c"}
+            key = aliases.get(key, key)
+            if key not in VALID_CLIPPER_PACKAGING:
+                raise ValueError(
+                    f"Invalid packaging {pack!r}; expected one of {VALID_CLIPPER_PACKAGING}"
+                )
+            draft["packaging"] = key
+        else:
+            draft["packaging"] = draft.get("packaging") or "stage_c"
+        draft["draft_only"] = True
+        return _finalize_onboarding(config, existing, draft, payload)
+
+    if track == "komik_bersuara":
+        if "engine_mode" in payload or not draft.get("engine_mode"):
+            engine_mode = str(payload.get("engine_mode") or draft.get("engine_mode") or "mix").strip()
+            if engine_mode not in VALID_ENGINE_MODES:
+                raise ValueError(f"Invalid engine_mode {engine_mode!r}; expected one of {VALID_ENGINE_MODES}")
+            draft["engine_mode"] = engine_mode
+        if "storyboard_tool" in payload or not draft.get("storyboard_tool"):
+            storyboard_tool = str(
+                payload.get("storyboard_tool") or draft.get("storyboard_tool") or "muse"
+            ).strip()
+            if storyboard_tool not in VALID_STORYBOARD_TOOLS:
+                raise ValueError(
+                    f"Invalid storyboard_tool {storyboard_tool!r}; expected one of {VALID_STORYBOARD_TOOLS}"
+                )
+            draft["storyboard_tool"] = storyboard_tool
+        if payload.get("voice_style") or (isinstance(payload.get("persona"), dict) and payload["persona"].get("voice_style")):
+            _merge_character_identity(draft, payload)
+        return _finalize_onboarding(config, existing, draft, payload)
+
+    _merge_scene_defaults(config, draft, payload)
+    return _finalize_onboarding(config, existing, draft, payload)
 
 
 def quick_roll_character(
@@ -853,7 +1220,7 @@ def quick_roll_character(
 
     state_doc = {
         "status": "COMPLETED",
-        "current_step": 5,
+        "current_step": ONBOARDING_MAX_STEP,
         "active_character": eff_slug,
         "draft": draft,
         "completed_at": now_iso(),
@@ -1215,18 +1582,20 @@ def build_ugc_setup_entry(config: Muse7Config, home_dir: Optional[Path] = None) 
     state_payload = check_onboarding_state(config, home_dir=home_dir)
     active_char = state_payload.get("active_character")
     existing_chars = _list_user_characters(config, active_character=active_char)
+    setup_draft = {"creator_track": "ugc"}
     return {
         "trigger": "/ugc setup",
         "action": "setup",
         "onboarding_state": state_payload.get("state"),
         "active_character": active_char,
-        "current_step": 1,
-        "card": _build_step_card(1, {}),
-        "visual_modes": list(VALID_VISUAL_MODES),
+        "current_step": 2,
+        "card": _build_step_card(2, setup_draft),
+        "visual_modes": list(UGC_VISUAL_MODES),
         "quick_roll_archetypes": _archetype_summaries(),
         "existing_characters": existing_chars,
         "existing_characters_count": len(existing_chars),
         "open_wizard": True,
+        "ask_character_visual": True,
     }
 
 
@@ -1251,6 +1620,8 @@ def build_clipper_sosmed_hub(config: Muse7Config, home_dir: Optional[Path] = Non
         "a5": A5_NOTE,
         "stage_c_notes": dict(STAGE_C_CLIP_NOTES),
         "copy_policy": "drafts only; human approves and posts",
+        "skip_character_visual": True,
+        "skip_s00": True,
         "creative_gates": creative_gates,
         "ugc_reviewtest": creative_gates["ugc_reviewtest"],
         "egm_brainstorm": creative_gates["egm_brainstorm"],

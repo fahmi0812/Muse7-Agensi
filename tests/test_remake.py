@@ -82,6 +82,9 @@ class TestFourModeOnboarding(unittest.TestCase):
             self.assertIn("bedah hook", remake_card["note"].lower())
             self.assertIn("internal", remake_card["note"].lower())
             self.assertEqual(remake_card["example_query"], "sketsa anak kost")
+            self.assertFalse(state["card"].get("ask_character_visual"))
+            self.assertNotIn("visual_modes", state["card"])
+            self.assertNotIn("visual_modes", state)
 
     def test_step1_stores_remake_and_clipper_tracks(self):
         with tempfile.TemporaryDirectory() as td:
@@ -93,6 +96,10 @@ class TestFourModeOnboarding(unittest.TestCase):
                 {"visual_mode": "anime", "creator_track": "remake_viral"},
             )
             self.assertEqual(remake["draft"]["creator_track"], "remake_viral")
+            self.assertNotIn("visual_mode", remake["draft"])
+            self.assertEqual(remake["draft"]["production_route"], "real_footage_remix")
+            self.assertFalse(remake["card"].get("ask_character_visual"))
+            self.assertTrue(remake["card"].get("skip_s00"))
             clipper = apply_onboarding_step(
                 cfg,
                 Path(td),
@@ -100,6 +107,119 @@ class TestFourModeOnboarding(unittest.TestCase):
                 {"creator_track": "clipper_sosmed"},
             )
             self.assertEqual(clipper["draft"]["creator_track"], "clipper_sosmed")
+            self.assertFalse(clipper["card"].get("ask_character_visual"))
+
+    def test_mode1_and_mode2_ask_character_visual(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            ugc = apply_onboarding_step(cfg, Path(td), 1, {"creator_track": "ugc"})
+            self.assertTrue(ugc["card"]["ask_character_visual"])
+            self.assertIn("real_footage_product", [v["id"] for v in ugc["card"]["visual_modes"]])
+            ugc2 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                2,
+                {"visual_mode": "anime", "name": "Sora"},
+            )
+            self.assertIn("produk", ugc2["card"]["prompt"].lower())
+            done = apply_onboarding_step(
+                cfg,
+                Path(td),
+                3,
+                {"product": "earbud", "cta": "cek link", "platforms": ["tiktok"]},
+            )
+            self.assertEqual(done["state"], "COMPLETED")
+            self.assertEqual(done["active_character"], "sora")
+
+            komik = apply_onboarding_step(cfg, Path(td), 1, {"creator_track": "komik_bersuara"})
+            self.assertTrue(komik["card"]["ask_character_visual"])
+            self.assertNotIn("real_footage_product", [v["id"] for v in komik["card"]["visual_modes"]])
+            k2 = apply_onboarding_step(
+                cfg, Path(td), 2, {"visual_mode": "photorealistic_fictional", "name": "Nara"}
+            )
+            self.assertIn("genre", k2["card"]["prompt"].lower())
+            k3 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                3,
+                {"genre": "slice of life", "platforms": ["yt_shorts"], "engine_mode": "full_muse"},
+            )
+            self.assertEqual(k3["state"], "COMPLETED")
+            self.assertEqual(k3["draft"]["engine_mode"], "full_muse")
+
+            faceless = apply_onboarding_step(cfg, Path(td), 1, {"creator_track": "ugc"})
+            f2 = apply_onboarding_step(
+                cfg, Path(td), 2, {"visual_mode": "real_footage_product"}
+            )
+            self.assertEqual(f2["current_step"], 3)
+            f3 = apply_onboarding_step(
+                cfg, Path(td), 3, {"product": "serum", "platforms": ["tiktok"]}
+            )
+            self.assertEqual(f3["state"], "COMPLETED")
+            self.assertIsNone(f3.get("profile"))
+            self.assertEqual(f3["draft"]["visual_mode"], "real_footage_product")
+
+    def test_mode3_and_mode4_skip_character_visual_and_complete(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(Path(td))
+            remake = apply_onboarding_step(cfg, Path(td), 1, {"creator_track": "remake_viral"})
+            prompt2 = remake["card"]["prompt"].lower()
+            self.assertNotIn("anime / stylized", prompt2)
+            self.assertNotIn("self-photo", prompt2)
+            self.assertNotIn("s00", prompt2)
+            self.assertIn("footage", prompt2)
+            r2 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                2,
+                {
+                    "topic": "sketsa anak kost",
+                    "footage_source": "url",
+                    "footage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                },
+            )
+            self.assertFalse(r2["card"].get("ask_character_visual"))
+            self.assertIn("audio", r2["card"]["prompt"].lower())
+            r3 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                3,
+                {"audio_style": "original_audio", "platforms": ["tiktok", "ig_reels"]},
+            )
+            self.assertEqual(r3["state"], "COMPLETED")
+            self.assertIsNone(r3.get("profile"))
+            self.assertEqual(r3["draft"]["audio_style"], "original_audio")
+            self.assertEqual(r3["draft"]["platforms"], ["tiktok", "ig_reels"])
+            self.assertFalse((cfg.characters_dir).exists() and any(cfg.characters_dir.iterdir()))
+
+            clip = apply_onboarding_step(cfg, Path(td), 1, {"creator_track": "clipper_sosmed"})
+            self.assertIn("video panjang", clip["card"]["prompt"].lower())
+            self.assertFalse(clip["card"].get("ask_character_visual"))
+            c2 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                2,
+                {"source": "/workspace/podcast.mp4", "clip_count": 3, "clip_duration_sec": 30},
+            )
+            self.assertIn("draft-only", c2["card"]["prompt"].lower())
+            self.assertEqual(c2["card"]["forbidden_sfx"], ["whoosh", "glitch", "bass_drop"])
+            c3 = apply_onboarding_step(
+                cfg,
+                Path(td),
+                3,
+                {"platforms": ["x", "yt_shorts"], "packaging": "stage_c"},
+            )
+            self.assertEqual(c3["state"], "COMPLETED")
+            self.assertTrue(c3["draft"]["draft_only"])
+            self.assertEqual(c3["draft"]["packaging"], "stage_c")
+            self.assertIsNone(c3.get("profile"))
+
+    def test_readme_onboarding_branches_instead_of_linear_character(self):
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("Lanjut setup karakter.", readme)
+        self.assertIn("JANGAN tanya visual karakter atau S00", readme)
+        self.assertIn("real_footage_remix", readme)
+        self.assertIn("Real-footage produk tanpa host AI", readme)
 
     def test_clipper_hub_is_draft_only_with_stage_c(self):
         with tempfile.TemporaryDirectory() as td:
@@ -109,6 +229,8 @@ class TestFourModeOnboarding(unittest.TestCase):
             self.assertIn("studio clip", hub["clip_command"])
             self.assertIn("sosmed distro", hub["sosmed_command"])
             self.assertEqual(hub["stage_c_notes"], dict(STAGE_C_CLIP_NOTES))
+            self.assertTrue(hub["skip_character_visual"])
+            self.assertTrue(hub["skip_s00"])
             self.assertIn("draft", hub["a5"].lower())
             self.assertEqual(len(hub["platforms"]), 7)
             self.assertEqual(hub["ugc_reviewtest"]["status"], "skipped")

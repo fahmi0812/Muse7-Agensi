@@ -1285,6 +1285,8 @@ def build_remake_hub() -> Dict[str, Any]:
         "production_route": DEFAULT_PRODUCTION_ROUTE,
         "secondary_route": SECONDARY_PRODUCTION_ROUTE,
         "forbidden_routes": ["static_photo_slideshow", "grok_video", "GenerateVideo"],
+        "skip_character_visual": True,
+        "skip_s00": True,
         "preserve_core": {
             "label": PRESERVE_CORE_LABEL,
             "do_not_cut": True,

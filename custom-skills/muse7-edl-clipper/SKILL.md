@@ -6,7 +6,7 @@ description: Score and extract 5D EDL vertical 9:16 Shorts from long-form videos
 
 # Muse7 EDL Clipper
 
-Turn long-form recordings uploaded to `~/workspace/` into verified `9:16` (or `16:9`) Shorts delivered to `~/workspace/your_files/`.
+Turn long-form recordings uploaded to `~/workspace/` into verified `9:16` (or `16:9`) Shorts delivered to `~/workspace/your_files/`. Onboard Mode 4 skips character visual / S00: Langkah 2 is the long video source; Langkah 3 is draft-only distro + Stage C packaging (`--no-packaging` opt-out).
 
 ## Workflow
 1. **Locate Source & Optional Transcript**:
