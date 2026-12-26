@@ -555,7 +555,9 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
             "title": "Audio & Platform",
             "prompt": (
                 "Langkah 3 — gaya audio/narasi (audio asli klip, voiceover + ducking, "
-                "atau teks/subtitle saja) dan target platform (TikTok / IG Reels / YT Shorts / X)."
+                "atau teks/subtitle saja) dan target platform (TikTok / IG Reels / YT Shorts / X). "
+                "Jika klip dari banyak sumber dengan nada interogasi/narasi, pilih voiceover + ducking "
+                "(atau --bgm) supaya audio tidak loncat atau mati di ekor."
             ),
             "ask_character_visual": False,
             "skip_s00": True,

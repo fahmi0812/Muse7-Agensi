@@ -60,6 +60,7 @@ EGM_REVIEW_SCOPE = (
     "raw_copying",
     "meta_tutorial",
     "static_photo_fallback",
+    "visual_anchor_mismatch",
 )
 ROUTE_REAL_FOOTAGE = "real_footage_remix"
 ROUTE_EXTERNAL_AI = "external_full_motion_ai"
@@ -782,7 +783,14 @@ def plan_remake(
         "product_ref": str(product_ref or "") or None,
         "gate_sequence": list(GATE_SEQUENCE),
         "gates_required": list(GATE_SEQUENCE),
+        "preserve_core_user_supplied": preserve_core is not None or bool(src.get("preserve_core")),
     }
+    from studio.footage_remix import attach_plan_visual_beats
+
+    plan = attach_plan_visual_beats(
+        plan,
+        user_preserve=bool(plan.get("preserve_core_user_supplied")),
+    )
     if persist and data_dir is not None:
         _write_remake_state(Path(data_dir), {"plan": plan, "updated_at": now_iso()})
     return plan
@@ -953,6 +961,29 @@ def evaluate_egm_review(
                 ),
             }
         )
+
+    footage_candidates = plan.get("footage_candidates")
+    if not isinstance(footage_candidates, list):
+        produce = plan.get("produce") if isinstance(plan.get("produce"), dict) else {}
+        sources = produce.get("sources") if isinstance(produce.get("sources"), dict) else {}
+        footage_candidates = sources.get("videos") if isinstance(sources.get("videos"), list) else []
+    if footage_candidates and not bool(plan.get("allow_unmatched_broll")):
+        from studio.footage_remix import evaluate_visual_relevance
+
+        vis = evaluate_visual_relevance(
+            plan,
+            footage_candidates,
+            clip_map=plan.get("clip_map") if isinstance(plan.get("clip_map"), dict) else None,
+            allow_unmatched_broll=False,
+            stock_status=plan.get("stock_status") if isinstance(plan.get("stock_status"), dict) else None,
+        )
+        if not vis.get("passed"):
+            blockers.append(
+                {
+                    "id": "REMAKE-VISUAL-MISMATCH",
+                    "message": str(vis.get("error") or "Candidate footage does not cover required visual_anchors"),
+                }
+            )
 
     palette = " ".join(str(x) for x in (v2.get("sfx_palette") or []))
     if _SPAM_SFX_RE.search(palette):
@@ -1189,6 +1220,10 @@ def produce_remake(
     ytdlp_which: Any = None,
     stock_http_get: Any = None,
     use_stock: bool = True,
+    allow_unmatched_broll: bool = False,
+    silent_ok: bool = False,
+    bgm: Optional[Path] = None,
+    clip_map: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Produce Mode 3 V2 via real-footage remix. Static slideshow is opt-in only."""
     from studio.footage_remix import produce_real_footage_remix
@@ -1255,6 +1290,10 @@ def produce_remake(
         "dest_dir": dest_dir,
         "use_stock": use_stock,
         "cfg": cfg,
+        "allow_unmatched_broll": allow_unmatched_broll,
+        "silent_ok": silent_ok,
+        "bgm": bgm,
+        "clip_map": clip_map,
     }
     if ytdlp_runner is not None:
         kwargs["ytdlp_runner"] = ytdlp_runner
