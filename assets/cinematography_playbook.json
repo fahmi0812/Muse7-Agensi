@@ -1,0 +1,255 @@
+{
+  "schema_version": "1.0",
+  "source": {
+    "handle": "@ahmadiesamir",
+    "grid_posts_scanned": 244,
+    "reels": 237,
+    "carousels": 7,
+    "captions_ok": 232,
+    "empty_or_404": 12,
+    "date_range": "2023-02-20..2026-12-24",
+    "evidence_note": "Caption/metadata synthesis; visual frames and sponsor/model-version claims not independently verified."
+  },
+  "fps_presets": {
+    "24": {
+      "fps": 24,
+      "label": "Sinematik / Anime / Cel Flipbook (Default)",
+      "best_for": ["frame_sequence_tts", "komik_bersuara", "remake_stylized", "storytelling"],
+      "gop_keyint": 24
+    },
+    "30": {
+      "fps": 30,
+      "label": "Sosmed Tajam / Talking-Head / Subtitle",
+      "best_for": ["ugc_talking_head", "reels_tiktok_text", "product_promo"],
+      "gop_keyint": 30
+    },
+    "60": {
+      "fps": 60,
+      "label": "Opsional — Motion Graphics / Aksi Cepat",
+      "best_for": ["kinetic_text", "fast_scroll_ui"],
+      "warning": "Kurang cocok untuk talking-head pose sedikit; berat di RAM/file dan sebagian platform kompres ke 30fps.",
+      "gop_keyint": 60
+    }
+  },
+  "fps_avoid": {
+    "120": "Tidak disarankan untuk frame_sequence_tts & sosmed: platform (IG/TikTok/YT Shorts) membatasi 30-60fps, boros RSS/encode, dan tidak menambah ekspresi pada keyframe pose."
+  },
+  "cadence_presets": {
+    "speech_022": {
+      "swap_interval_sec": 0.22,
+      "label": "Natural Bicara ID (Default)",
+      "note": "±4-5 ganti pose/mulut per detik mengikuti ritme bicara TTS Indonesia."
+    },
+    "on_3s": {
+      "swap_interval_sec": 0.125,
+      "label": "Anime On-Threes (8 pose/dtk)",
+      "note": "Klasik anime hemat keyframe, terasa hidup tapi tetap ekspresif."
+    },
+    "on_2s": {
+      "swap_interval_sec": 0.083,
+      "label": "Cel On-Twos (12 pose/dtk)",
+      "note": "Gaya Spider-Verse/Ghibli untuk beat aksi atau emosi puncak (butuh keyframe pose lebih banyak)."
+    },
+    "on_1s": {
+      "swap_interval_sec": 0.042,
+      "label": "Full On-Ones (24 pose/dtk)",
+      "note": "Hanya untuk burst transisi singkat; tidak praktis untuk seluruh durasi."
+    }
+  },
+  "camera_functions": {
+    "push_in": {
+      "dramatic_function": "Memusatkan perhatian dan membangun keintiman menuju satu fakta atau emosi kunci.",
+      "best_use": ["hook_reveal", "product_detail", "confession_beat"],
+      "muse7_camera_4axis_map": ["push_in_subtle"],
+      "frame_seq_tip": "Gunakan drift 3-5% halus sambil tukar pose ekspresi saat kalimat puncak."
+    },
+    "pull_out": {
+      "dramatic_function": "Membuka konteks lingkungan atau skala masalah setelah close-up.",
+      "best_use": ["context_reveal", "ending_beat", "world_scale"],
+      "muse7_camera_4axis_map": ["pull_out_reveal"],
+      "frame_seq_tip": "Pasangkan dengan keyframe wide/outro sebagai penutup narasi."
+    },
+    "pan": {
+      "dramatic_function": "Menyapu informasi sejajar horizon dari satu subjek atau bukti ke berikutnya.",
+      "best_use": ["comparison_side_by_side", "desk_overview", "reading_sequence"],
+      "muse7_camera_4axis_map": ["pan_left_editorial", "pan_right_editorial"],
+      "frame_seq_tip": "Tukar pose kepala/mata searah gerak pan agar transisi terasa disengaja."
+    },
+    "tilt": {
+      "dramatic_function": "Menilai tinggi/skala subjek ke atas (hero) atau menyorot detail taktil ke bawah.",
+      "best_use": ["hero_intro", "unboxing_detail", "outfit_check"],
+      "muse7_camera_4axis_map": ["drift_up_hero", "drift_down_detail"],
+      "frame_seq_tip": "Jaga margin atas/bawah di komposisi keyframe agar aman dari zona subtitle."
+    },
+    "dolly_lateral": {
+      "dramatic_function": "Memberi kedalaman paralaks dan membuka ruang tanpa mengubah tinggi lensa.",
+      "best_use": ["room_tour", "editorial_broll", "product_lineup"],
+      "muse7_camera_4axis_map": ["lateral_dolly"],
+      "frame_seq_tip": "Siapkan latar berbeda atau crop horizontal bertahap untuk simulasi pergeseran."
+    },
+    "tracking_follow": {
+      "dramatic_function": "Mengajak penonton berjalan di belakang subjek memasuki ruang baru.",
+      "best_use": ["story_transition", "pov_journey", "behind_the_scenes"],
+      "muse7_camera_4axis_map": ["front_tracking", "subtle_handheld"],
+      "frame_seq_tip": "Pada flipbook, ganti latar per 2-3 ketukan bicara daripada mengandalkan zoom."
+    },
+    "tracking_lead": {
+      "dramatic_function": "Menjaga kontak mata saat subjek bergerak maju sambil berbicara.",
+      "best_use": ["vlog_hook", "energy_opener", "cta_stride"],
+      "muse7_camera_4axis_map": ["front_tracking"],
+      "frame_seq_tip": "Kunci framing dada-ke-atas dan tukar pose mulut per cadence speech_022."
+    },
+    "walk_and_talk": {
+      "dramatic_function": "Memadukan dinamika langkah dan narasi langsung agar info padat tetap hidup.",
+      "best_use": ["explainer_hook", "ugc_story", "daily_tip"],
+      "muse7_camera_4axis_map": ["front_tracking", "subtle_handheld"],
+      "frame_seq_tip": "Pakai 2 variasi sudut bahu/latar agar terasa berpindah tempat tanpa video AI."
+    },
+    "ots_tracking": {
+      "dramatic_function": "Menempatkan penonton di balik bahu subjek untuk melihat target fokus atau layar.",
+      "best_use": ["tutorial_demo", "dialogue_conflict", "screen_reveal"],
+      "muse7_camera_4axis_map": ["static_lock_off", "subtle_handheld"],
+      "frame_seq_tip": "Gunakan 1 frame bahu depan tetap dan ganti insert target di area fokus."
+    },
+    "side_tracking": {
+      "dramatic_function": "Menunjukkan kecepatan atau progres horizontal dengan siluet yang jelas.",
+      "best_use": ["commute_montage", "timeline_progress", "action_beat"],
+      "muse7_camera_4axis_map": ["lateral_dolly"],
+      "frame_seq_tip": "Tukar pose profil langkah (kiri/kanan) pada cadence on_3s atau on_2s."
+    },
+    "arc_butterfly": {
+      "dramatic_function": "Memutari subjek secara halus untuk memberi rasa sakral atau heroik.",
+      "best_use": ["product_hero", "transformation_reveal", "climax_pause"],
+      "muse7_camera_4axis_map": ["slow_orbit"],
+      "frame_seq_tip": "Ambil 3 sudut dari lembar turnaround S00 (depan, 3/4, samping) lalu potong per beat."
+    },
+    "crane_drift": {
+      "dramatic_function": "Mengangkat atau menurunkan perspektif untuk menegaskan skala ruang.",
+      "best_use": ["establishing_shot", "city_scale", "outro_breath"],
+      "muse7_camera_4axis_map": ["drift_up_hero", "drift_down_detail"],
+      "frame_seq_tip": "Pakai frame establishing luas sebagai intro/outro tanpa menumpuk teks di tengah."
+    },
+    "whip_pan": {
+      "dramatic_function": "Transisi energi tinggi untuk melompat waktu, tempat, atau punchline.",
+      "best_use": ["comedic_pivot", "before_after_cut", "listicle_beat"],
+      "muse7_camera_4axis_map": ["pan_left_editorial", "pan_right_editorial"],
+      "frame_seq_tip": "Ganti pose sekaligus arah pan dalam 1-2 frame di beat kata kunci."
+    },
+    "dolly_zoom": {
+      "dramatic_function": "Menciptakan sensasi terkejut, cemas, atau realisasi mendadak.",
+      "best_use": ["plot_twist", "problem_agitation", "shock_stat"],
+      "muse7_camera_4axis_map": ["dutch_micro_tension", "push_in_subtle"],
+      "frame_seq_tip": "Simulasikan dengan cut ketat ke pose ekspresi kaget dan tilt mikro 1.5 derajat."
+    },
+    "fpv_spinshot": {
+      "dramatic_function": "Menyuntikkan adrenalin penuh melalui ruang sempit atau sekitar produk.",
+      "best_use": ["kinetic_ad_opener", "high_energy_transition", "sport_showcase"],
+      "muse7_camera_4axis_map": ["dutch_micro_tension", "slow_orbit"],
+      "frame_seq_tip": "Tidak ideal untuk keyframe diam; ganti dengan burst cut sudut cepat di 1 detik pertama."
+    },
+    "handheld": {
+      "dramatic_function": "Menambah keaslian, kedekatan, dan kesan direkam langsung dengan ponsel.",
+      "best_use": ["ugc_review", "candid_confession", "street_interview"],
+      "muse7_camera_4axis_map": ["subtle_handheld"],
+      "frame_seq_tip": "Pasangkan dengan cadence speech_022 dan framing eye-level natural."
+    },
+    "hyperlapse": {
+      "dramatic_function": "Memadatkan waktu panjang menjadi progres visual singkat yang jelas.",
+      "best_use": ["workflow_timelapse", "day_to_night", "build_process"],
+      "muse7_camera_4axis_map": ["static_lock_off", "topdown_lock_off"],
+      "frame_seq_tip": "Kunci kamera (static_lock_off/topdown_lock_off) lalu tukar keyframe progres bertahap."
+    }
+  },
+  "lighting_roles": {
+    "roles": {
+      "key": "Sumber cahaya utama pembentuk volume wajah atau produk.",
+      "accent_rim": "Cahaya tepi pemisah subjek dari latar belakang agar siluet tegas.",
+      "background_glow": "Cahaya pengisi latar untuk kedalaman, mood, dan kontras warna.",
+      "highlight_pop": "Kilau spekular kecil pada mata, tepi kemasan, atau permukaan hero."
+    },
+    "cct_guide": {
+      "2700K-3200K": "Hangat intim (kamar malam, kopi, cerita personal, lampu meja).",
+      "4200K-4800K": "Netral editorial (studio kerja, review jujur, dokumenter ringan).",
+      "5600K-6500K": "Sejuk tajam (produk bersih, siang hari, teknologi, klinis/skincare)."
+    },
+    "setups": {
+      "golden_hour": "Key hangat rendah 3000K + rim keemasan untuk nostalgia dan kehangatan.",
+      "chiaroscuro": "Kontras tinggi key sempit + bayangan dalam untuk drama dan misteri.",
+      "fresnel_spot": "Sorotan terfokus keras dengan tepi dramatis pada satu subjek hero.",
+      "rgb_split": "Key netral + dual rim warna berlawanan (mis. cyan/magenta) untuk nuansa kreatif.",
+      "neon_relight": "Background glow jenuh + highlight pop tajam pada wajah/produk malam.",
+      "soft_key_product": "Softbox lebar 5600K tanpa bayangan keras untuk kemasan dan skincare.",
+      "three_point_watch": "Key 45°, fill lembut, dan rim tajam untuk menonjolkan tekstur detail.",
+      "high_key_ugc": "Terang merata 5000K-5600K, bayangan minim, ramah untuk talking-head ponsel.",
+      "backlight_silhouette": "Cahaya kuat dari belakang subjek untuk reveal dramatis sebelum cut terang.",
+      "practical_warm": "Lampu meja/kafe nyata di frame sebagai sumber hangat yang membumi."
+    }
+  },
+  "reference_pipeline": [
+    "character_sheet_s00",
+    "location_sheet",
+    "prop_product_sheet",
+    "first_frame_lock_plus_one_rule",
+    "storyboard_12_shot",
+    "sketch_to_sheet_valid",
+    "rehearse_small_pilot_5s",
+    "partial_refine_not_regen"
+  ],
+  "controlled_comparison": {
+    "rule": {
+      "lock": "lock_character_location_prompt_camera",
+      "vary": "vary_exactly_one_axis"
+    },
+    "allowed_axes": [
+      "camera_move",
+      "camera_angle",
+      "lighting",
+      "composition",
+      "style_skin",
+      "model_engine"
+    ],
+    "benchmark_metrics": [
+      "motion_quality",
+      "identity_consistency",
+      "speed",
+      "cost"
+    ]
+  },
+  "style_skins": [
+    "mid_century_2d",
+    "gouache_2d",
+    "painterly_3d_anime",
+    "chunky_low_poly",
+    "hand_painted_cel",
+    "retro_cel_rally",
+    "rounded_toy_cgi",
+    "comic_3d",
+    "graphic_cel_editorial"
+  ],
+  "product_ad_formats": [
+    "bullet_time",
+    "exploded_view",
+    "ugc_host",
+    "stop_motion_cel",
+    "cgi_hero_reveal",
+    "cinematic_reveal",
+    "macro_detail_sweep",
+    "packshot_orbit",
+    "before_after_relight",
+    "scale_miniature_rehearsal",
+    "story_problem_solution",
+    "split_comparison_ab"
+  ],
+  "hook_and_format_lessons": [
+    "Cheat sheet visual dan benchmark 1-variabel cenderung mengungguli promo fitur tool murni.",
+    "Hook angka + janji katalog + satu batasan jelas ('1 karakter, 1 lokasi') memudahkan penonton memahami nilai dalam 2 detik.",
+    "Tunjukkan bukti visual terlebih dahulu; prompt/panduan hadir sebagai nilai tambah setelah hasil terlihat.",
+    "Pisahkan container FPS (24/30/60) dari ritme ganti pose cel (cadence) agar animasi terasa ekspresif tanpa membengkakkan ukuran file."
+  ],
+  "unverified_claims_excluded": [
+    "GPT-6 Astra",
+    "Claude Opus 5.5",
+    "vendor pricing and unlimited-tier promos",
+    "12 empty or 404 posts in source grid inventory"
+  ]
+}

@@ -646,3 +646,99 @@ def compose_scene_context(
         "used_freeform": bool(w_free or l_free or wt_free or tw_free),
         "safety_checked": True,
     }
+
+
+def load_cinematography_playbook(assets_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Lazily load `assets/cinematography_playbook.json` without caching."""
+    target = _safe_child(_resolve_assets_dir(assets_dir), "cinematography_playbook.json")
+    if not target.is_file():
+        raise FileNotFoundError(f"Cinematography playbook not found: {target}")
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Invalid cinematography_playbook.json structure")
+    return data
+
+
+def resolve_playbook_fragment(
+    *,
+    lighting: Optional[str] = None,
+    style_skin: Optional[str] = None,
+    controlled_axis: Optional[str] = None,
+    assets_dir: Optional[Path] = None,
+) -> str:
+    """Validate optional playbook selections and compile a concise prompt fragment."""
+    norm_lighting = str(lighting).strip().lower() if lighting is not None else ""
+    norm_skin = str(style_skin).strip().lower() if style_skin is not None else ""
+    norm_axis = str(controlled_axis).strip().lower() if controlled_axis is not None else ""
+    if not (norm_lighting or norm_skin or norm_axis):
+        return ""
+
+    playbook = load_cinematography_playbook(assets_dir=assets_dir)
+    parts: List[str] = []
+
+    if norm_lighting:
+        setups = (
+            playbook.get("lighting_roles", {}).get("setups", {})
+            if isinstance(playbook.get("lighting_roles"), dict)
+            else {}
+        )
+        if not isinstance(setups, dict) or norm_lighting not in setups:
+            allowed = ", ".join(sorted(setups.keys())) if isinstance(setups, dict) else ""
+            raise ValueError(
+                f"Unknown lighting setup {lighting!r}; allowed keys: {allowed}"
+            )
+        desc = str(setups[norm_lighting]).strip().rstrip(".")
+        parts.append(f"lighting setup ({norm_lighting}): {desc}")
+
+    if norm_skin:
+        skins = playbook.get("style_skins") or []
+        skin_list = [str(s).strip().lower() for s in skins] if isinstance(skins, list) else []
+        if norm_skin not in skin_list:
+            allowed = ", ".join(skin_list)
+            raise ValueError(
+                f"Unknown style_skin {style_skin!r}; allowed keys: {allowed}"
+            )
+        parts.append(f"style skin: {norm_skin.replace('_', ' ')}")
+
+    if norm_axis:
+        axes = (
+            playbook.get("controlled_comparison", {}).get("allowed_axes", [])
+            if isinstance(playbook.get("controlled_comparison"), dict)
+            else []
+        )
+        axis_list = [str(a).strip().lower() for a in axes] if isinstance(axes, list) else []
+        if norm_axis not in axis_list:
+            allowed = ", ".join(axis_list)
+            raise ValueError(
+                f"Unknown controlled_axis {controlled_axis!r}; allowed keys: {allowed}"
+            )
+        parts.append(
+            f"controlled comparison: lock character/location/prompt/camera, vary only {norm_axis}"
+        )
+
+    return ", ".join(parts)
+
+
+def lookup_camera_function(
+    camera_motion_id: str,
+    assets_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return dramatic function metadata for a `camera_4axis.json` motion ID, if mapped."""
+    clean_id = str(camera_motion_id or "").strip()
+    if not clean_id:
+        return None
+    playbook = load_cinematography_playbook(assets_dir=assets_dir)
+    cam_funcs = playbook.get("camera_functions")
+    if not isinstance(cam_funcs, dict):
+        return None
+    for name, entry in cam_funcs.items():
+        if not isinstance(entry, dict):
+            continue
+        mapped = entry.get("muse7_camera_4axis_map")
+        if isinstance(mapped, list) and clean_id in mapped:
+            return {
+                "id": str(name),
+                "dramatic_function": str(entry.get("dramatic_function") or ""),
+                "frame_seq_tip": str(entry.get("frame_seq_tip") or ""),
+            }
+    return None

@@ -407,6 +407,7 @@ def build_master_audio(
     coordinator: Optional[WaveCoordinator] = None,
     cfg: Optional[Muse7Config] = None,
     fps: int = 30,
+    allow_ambient_fallback: bool = True,
 ) -> Tuple[Path, float, str]:
     """Build loudness-normalized 48 kHz stereo master_audio.m4a and lock cumulative scene frames."""
     resolved_cfg = cfg or load_config()
@@ -508,6 +509,8 @@ def build_master_audio(
                         used_tts = True
 
         if not used_tts:
+            if not allow_ambient_fallback:
+                raise RuntimeError("TTS audio unavailable and allow_ambient_fallback=False for frame_sequence_tts")
             fade_out_st = max(0.0, total_dur - 0.4)
             fc = (
                 f"[0:a]volume=0.12[s1];"
@@ -1426,6 +1429,37 @@ def concat_and_verify_episode(
     return report
 
 
+def _collect_pose_keyframes(ep_dir: Path) -> List[Path]:
+    """Collect pose keyframe image files in assets/, prioritizing S00.* first."""
+    assets_root = ep_dir / "assets"
+    if not assets_root.is_dir():
+        return []
+    exts = {".webp", ".png", ".jpg", ".jpeg"}
+    found = [
+        p for p in assets_root.iterdir()
+        if p.is_file() and p.suffix.lower() in exts and p.stat().st_size > 0
+    ]
+    found.sort(key=lambda p: (0 if p.stem.upper() == "S00" or p.stem.upper().startswith("S00_") else 1, p.name.lower()))
+    return found
+
+
+def _build_scene_subtitles(scenes: List[Dict[str, Any]], total_duration_sec: float) -> List[Dict[str, Any]]:
+    """Build subtitle cues [{"start", "end", "text"}] aligned to measured master audio duration."""
+    if not scenes or total_duration_sec <= 0.0:
+        return []
+    raw_weights = [max(0.5, float(sc.get("duration_sec") or 3.0)) for sc in scenes]
+    weight_sum = sum(raw_weights) or 1.0
+    subtitles: List[Dict[str, Any]] = []
+    cursor = 0.0
+    for idx, (sc, w) in enumerate(zip(scenes, raw_weights)):
+        text = str(sc.get("caption") or sc.get("narration") or "").strip()
+        end = total_duration_sec if idx == len(scenes) - 1 else min(total_duration_sec, cursor + (w / weight_sum) * total_duration_sec)
+        if text and end > cursor:
+            subtitles.append({"start": round(cursor, 4), "end": round(end, 4), "text": text})
+        cursor = end
+    return subtitles
+
+
 def step_episode(
     episode_id: str,
     audio_path: Optional[Path] = None,
@@ -1448,24 +1482,35 @@ def step_episode(
     episode = load_episode(episode_id, studio_dir=eff_studio_dir)
     ep_dir = create_episode_workspace(episode_id, studio_dir=eff_studio_dir)
     state = episode["agency_state"]
+    asset_mode = str(episode.get("asset_mode") or AssetMode.DEFAULT)
+    deprecation_warning = (
+        "hybrid_ai is legacy; use frame_sequence_tts for new photo/character episodes"
+        if asset_mode == AssetMode.HYBRID_AI
+        else None
+    )
+
+    def _with_deprecation(payload: Dict[str, Any]) -> Dict[str, Any]:
+        if deprecation_warning is not None:
+            payload["deprecation_warning"] = deprecation_warning
+        return payload
 
     if state == EpisodeState.DELIVERED:
-        return {
+        return _with_deprecation({
             "ok": True,
             "exit_code": int(ExitCode.OK),
             "episode_id": episode_id,
             "agency_state": state,
             "deliverables": episode.get("deliverables") or {},
-        }
+        })
 
     if state == EpisodeState.FAILED_QA:
-        return {
+        return _with_deprecation({
             "ok": False,
             "exit_code": int(ExitCode.MEDIA_RENDER_OR_QA_FAILED),
             "episode_id": episode_id,
             "agency_state": state,
             "qa_summary": episode.get("qa_summary") or {},
-        }
+        })
 
     if state == EpisodeState.INIT:
         rep = lint_episode(episode, assets_dir=eff_assets_dir, data_dir=resolved_cfg.data_dir)
@@ -1474,20 +1519,20 @@ def step_episode(
             episode["agency_state"] = EpisodeState.FAILED_QA
             episode["updated_at"] = now_iso()
             save_episode(episode, studio_dir=eff_studio_dir)
-            return {
+            return _with_deprecation({
                 "ok": False,
                 "exit_code": int(ExitCode.MEDIA_RENDER_OR_QA_FAILED),
                 "episode_id": episode_id,
                 "agency_state": EpisodeState.FAILED_QA,
                 "qa_summary": rep,
-            }
+            })
         state = EpisodeState.BRIEF_LINTED
         episode["agency_state"] = state
         episode["updated_at"] = now_iso()
         save_episode(episode, studio_dir=eff_studio_dir)
 
     if state == EpisodeState.BRIEF_LINTED:
-        if episode.get("asset_mode") == AssetMode.HYBRID_AI:
+        if asset_mode in (AssetMode.FRAME_SEQUENCE_TTS, AssetMode.HYBRID_AI):
             batch = compile_host_syscall_batch(
                 episode,
                 ep_dir,
@@ -1498,79 +1543,198 @@ def step_episode(
             episode["agency_state"] = EpisodeState.AWAITING_HOST_ASSETS
             episode["updated_at"] = now_iso()
             save_episode(episode, studio_dir=eff_studio_dir)
-            return {
+            return _with_deprecation({
                 "ok": False,
                 "exit_code": int(ExitCode.AWAITING_HOST_ASSETS),
                 "episode_id": episode_id,
                 "agency_state": EpisodeState.AWAITING_HOST_ASSETS,
                 "host_batch": episode["host_batch"],
                 "message": "Paused at AWAITING_HOST_ASSETS; stage host images and re-run resume_command.",
-            }
+            })
         state = EpisodeState.READY_TO_RENDER
         episode["agency_state"] = state
         episode["updated_at"] = now_iso()
         save_episode(episode, studio_dir=eff_studio_dir)
 
     if state == EpisodeState.AWAITING_HOST_ASSETS:
+        is_frame_seq = asset_mode == AssetMode.FRAME_SEQUENCE_TTS
         rec = reconcile_host_assets(
             episode,
             ep_dir,
             mark_refused=mark_refused,
-            allow_card_fallback=reconcile_fallback,
+            allow_card_fallback=False if is_frame_seq else reconcile_fallback,
         )
         if not rec["ready"]:
-            if rec["fallback_applied"]:
-                episode["updated_at"] = now_iso()
-                save_episode(episode, studio_dir=eff_studio_dir)
-            return {
-                "ok": False,
-                "exit_code": int(ExitCode.AWAITING_HOST_ASSETS),
-                "episode_id": episode_id,
-                "agency_state": EpisodeState.AWAITING_HOST_ASSETS,
-                "missing_assets": rec["missing"],
-                "host_batch": episode.get("host_batch"),
-                "message": "Missing host assets; stage images or pass --reconcile-fallback.",
-            }
-        state = EpisodeState.READY_TO_RENDER
-        episode["agency_state"] = state
-        episode["updated_at"] = now_iso()
-        save_episode(episode, studio_dir=eff_studio_dir)
+            if is_frame_seq:
+                pose_files = _collect_pose_keyframes(ep_dir)
+                if len(pose_files) >= 2:
+                    state = EpisodeState.READY_TO_RENDER
+                    episode["agency_state"] = state
+                    episode["updated_at"] = now_iso()
+                    save_episode(episode, studio_dir=eff_studio_dir)
+                else:
+                    return _with_deprecation({
+                        "ok": False,
+                        "exit_code": int(ExitCode.AWAITING_HOST_ASSETS),
+                        "episode_id": episode_id,
+                        "agency_state": EpisodeState.AWAITING_HOST_ASSETS,
+                        "missing_assets": rec["missing"],
+                        "host_batch": episode.get("host_batch"),
+                        "message": "frame_sequence_tts requires >= 2 distinct pose keyframe images (no local_card fallback).",
+                    })
+            else:
+                if rec["fallback_applied"]:
+                    episode["updated_at"] = now_iso()
+                    save_episode(episode, studio_dir=eff_studio_dir)
+                return _with_deprecation({
+                    "ok": False,
+                    "exit_code": int(ExitCode.AWAITING_HOST_ASSETS),
+                    "episode_id": episode_id,
+                    "agency_state": EpisodeState.AWAITING_HOST_ASSETS,
+                    "missing_assets": rec["missing"],
+                    "host_batch": episode.get("host_batch"),
+                    "message": "Missing host assets; stage images or pass --reconcile-fallback.",
+                })
+        else:
+            state = EpisodeState.READY_TO_RENDER
+            episode["agency_state"] = state
+            episode["updated_at"] = now_iso()
+            save_episode(episode, studio_dir=eff_studio_dir)
 
     if state == EpisodeState.READY_TO_RENDER:
-        try:
-            with acquire_render_lock(resolved_cfg.render_lock_path, timeout_sec=5.0):
-                limits = resolved_cfg.get_resource_limits()
-                gov = ResourceGovernor(limits=limits)
-                w, h, threads, _ = gov.select_render_profile(
-                    str(episode["aspect_ratio"]),
-                    force_720p=force_720p,
-                    mem_render_720p_mib=float(limits.get("mem_render_720p_mib", 430)),
-                )
-                prev_w = episode.get("locked_width")
-                prev_h = episode.get("locked_height")
-                if prev_w is not None and prev_h is not None and (int(prev_w), int(prev_h)) != (w, h):
-                    clear_scene_renders(ep_dir)
-                episode["locked_width"] = w
-                episode["locked_height"] = h
-                episode["updated_at"] = now_iso()
-                save_episode(episode, studio_dir=eff_studio_dir)
+        if asset_mode == AssetMode.FRAME_SEQUENCE_TTS:
+            from studio.frame_sequence import render_frame_sequence
 
-                coord = _make_coordinator(resolved_cfg)
-                master_audio, _, _ = build_master_audio(
-                    episode,
-                    ep_dir,
-                    audio_path=audio_path,
-                    coordinator=coord,
-                    cfg=resolved_cfg,
-                    fps=30,
-                )
-                save_episode(episode, studio_dir=eff_studio_dir)
+            try:
+                with acquire_render_lock(resolved_cfg.render_lock_path, timeout_sec=5.0):
+                    aspect = str(episode.get("aspect_ratio") or "9:16").strip()
+                    w, h = (1280, 720) if aspect == "16:9" else (720, 1280)
+                    episode["locked_width"] = w
+                    episode["locked_height"] = h
+                    episode["updated_at"] = now_iso()
+                    save_episode(episode, studio_dir=eff_studio_dir)
 
-                for sc in episode["scenes"]:
-                    render_scene_microclip(
+                    keyframes = _collect_pose_keyframes(ep_dir)
+                    if len(keyframes) < 2:
+                        return {
+                            "ok": False,
+                            "exit_code": int(ExitCode.AWAITING_HOST_ASSETS),
+                            "episode_id": episode_id,
+                            "agency_state": EpisodeState.AWAITING_HOST_ASSETS,
+                            "message": "frame_sequence_tts requires >= 2 distinct pose keyframe images on disk.",
+                        }
+
+                    coord = _make_coordinator(resolved_cfg)
+                    master_audio, audio_dur, _ = build_master_audio(
                         episode,
-                        sc,
                         ep_dir,
+                        audio_path=audio_path,
+                        coordinator=coord,
+                        cfg=resolved_cfg,
+                        fps=24,
+                        allow_ambient_fallback=False,
+                    )
+                    save_episode(episode, studio_dir=eff_studio_dir)
+
+                    out_mp4 = resolve_safe_path(ep_dir, "renders/final.mp4")
+                    sheet_path = resolve_safe_path(ep_dir, "renders/contact_sheet.jpg")
+                    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+                    subtitles = _build_scene_subtitles(list(episode.get("scenes") or []), audio_dur)
+                    fs_res = render_frame_sequence(
+                        keyframes=keyframes,
+                        audio_path=master_audio,
+                        out_path=out_mp4,
+                        duration_sec=audio_dur,
+                        fps=24,
+                        width=w,
+                        height=h,
+                        subtitles=subtitles or None,
+                        contact_sheet_path=sheet_path,
+                        data_dir=resolved_cfg.data_dir,
+                    )
+                    qa_sum = dict(episode.get("qa_summary") or {})
+                    qa_sum["frame_sequence"] = fs_res
+                    episode["qa_summary"] = qa_sum
+                    episode["deliverables"] = {
+                        "video_path": str(out_mp4),
+                        "contact_sheet_path": fs_res.get("contact_sheet_path"),
+                    }
+                    episode["agency_state"] = EpisodeState.VERIFIED if fs_res.get("ok") else EpisodeState.FAILED_QA
+                    episode["updated_at"] = now_iso()
+                    save_episode(episode, studio_dir=eff_studio_dir)
+                    if not fs_res.get("ok"):
+                        return {
+                            "ok": False,
+                            "exit_code": int(ExitCode.MEDIA_RENDER_OR_QA_FAILED),
+                            "episode_id": episode_id,
+                            "agency_state": EpisodeState.FAILED_QA,
+                            "report": fs_res,
+                        }
+                    state = EpisodeState.VERIFIED
+            except RenderLockBusyError as exc:
+                return {
+                    "ok": False,
+                    "exit_code": int(ExitCode.RENDER_LOCK_BUSY),
+                    "episode_id": episode_id,
+                    "agency_state": episode["agency_state"],
+                    "message": str(exc),
+                }
+            except (MediaRenderError, RuntimeError) as exc:
+                return {
+                    "ok": False,
+                    "exit_code": int(getattr(exc, "exit_code", ExitCode.MEDIA_RENDER_OR_QA_FAILED)),
+                    "episode_id": episode_id,
+                    "agency_state": episode["agency_state"],
+                    "message": str(exc),
+                }
+        else:
+            try:
+                with acquire_render_lock(resolved_cfg.render_lock_path, timeout_sec=5.0):
+                    limits = resolved_cfg.get_resource_limits()
+                    gov = ResourceGovernor(limits=limits)
+                    w, h, threads, _ = gov.select_render_profile(
+                        str(episode["aspect_ratio"]),
+                        force_720p=force_720p,
+                        mem_render_720p_mib=float(limits.get("mem_render_720p_mib", 430)),
+                    )
+                    prev_w = episode.get("locked_width")
+                    prev_h = episode.get("locked_height")
+                    if prev_w is not None and prev_h is not None and (int(prev_w), int(prev_h)) != (w, h):
+                        clear_scene_renders(ep_dir)
+                    episode["locked_width"] = w
+                    episode["locked_height"] = h
+                    episode["updated_at"] = now_iso()
+                    save_episode(episode, studio_dir=eff_studio_dir)
+
+                    coord = _make_coordinator(resolved_cfg)
+                    master_audio, _, _ = build_master_audio(
+                        episode,
+                        ep_dir,
+                        audio_path=audio_path,
+                        coordinator=coord,
+                        cfg=resolved_cfg,
+                        fps=30,
+                    )
+                    save_episode(episode, studio_dir=eff_studio_dir)
+
+                    for sc in episode["scenes"]:
+                        render_scene_microclip(
+                            episode,
+                            sc,
+                            ep_dir,
+                            width=w,
+                            height=h,
+                            threads=threads,
+                            fps=30,
+                            coordinator=coord,
+                            cfg=resolved_cfg,
+                            assets_dir=eff_assets_dir,
+                        )
+
+                    report = concat_and_verify_episode(
+                        episode,
+                        ep_dir,
+                        master_audio,
                         width=w,
                         height=h,
                         threads=threads,
@@ -1578,46 +1742,33 @@ def step_episode(
                         coordinator=coord,
                         cfg=resolved_cfg,
                         assets_dir=eff_assets_dir,
+                        studio_dir=eff_studio_dir,
                     )
-
-                report = concat_and_verify_episode(
-                    episode,
-                    ep_dir,
-                    master_audio,
-                    width=w,
-                    height=h,
-                    threads=threads,
-                    fps=30,
-                    coordinator=coord,
-                    cfg=resolved_cfg,
-                    assets_dir=eff_assets_dir,
-                    studio_dir=eff_studio_dir,
-                )
-                if not report.ok:
-                    return {
-                        "ok": False,
-                        "exit_code": int(ExitCode.MEDIA_RENDER_OR_QA_FAILED),
-                        "episode_id": episode_id,
-                        "agency_state": EpisodeState.FAILED_QA,
-                        "report": report.to_dict(),
-                    }
-                state = EpisodeState.VERIFIED
-        except RenderLockBusyError as exc:
-            return {
-                "ok": False,
-                "exit_code": int(ExitCode.RENDER_LOCK_BUSY),
-                "episode_id": episode_id,
-                "agency_state": episode["agency_state"],
-                "message": str(exc),
-            }
-        except MediaRenderError as exc:
-            return {
-                "ok": False,
-                "exit_code": exc.exit_code,
-                "episode_id": episode_id,
-                "agency_state": episode["agency_state"],
-                "message": str(exc),
-            }
+                    if not report.ok:
+                        return _with_deprecation({
+                            "ok": False,
+                            "exit_code": int(ExitCode.MEDIA_RENDER_OR_QA_FAILED),
+                            "episode_id": episode_id,
+                            "agency_state": EpisodeState.FAILED_QA,
+                            "report": report.to_dict(),
+                        })
+                    state = EpisodeState.VERIFIED
+            except RenderLockBusyError as exc:
+                return _with_deprecation({
+                    "ok": False,
+                    "exit_code": int(ExitCode.RENDER_LOCK_BUSY),
+                    "episode_id": episode_id,
+                    "agency_state": episode["agency_state"],
+                    "message": str(exc),
+                })
+            except MediaRenderError as exc:
+                return _with_deprecation({
+                    "ok": False,
+                    "exit_code": exc.exit_code,
+                    "episode_id": episode_id,
+                    "agency_state": episode["agency_state"],
+                    "message": str(exc),
+                })
 
     if state == EpisodeState.VERIFIED:
         if auto_deliver:
@@ -1628,23 +1779,23 @@ def step_episode(
                 db_path=eff_db_path,
                 cfg=resolved_cfg,
             )
-            return {
+            return _with_deprecation({
                 "ok": True,
                 "exit_code": int(ExitCode.OK),
                 "episode_id": episode_id,
                 "agency_state": EpisodeState.DELIVERED,
                 "deliverables": deliv,
-            }
-        return {
+            })
+        return _with_deprecation({
             "ok": True,
             "exit_code": int(ExitCode.OK),
             "episode_id": episode_id,
             "agency_state": EpisodeState.VERIFIED,
-        }
+        })
 
-    return {
+    return _with_deprecation({
         "ok": False,
         "exit_code": int(ExitCode.GENERAL_ERROR),
         "episode_id": episode_id,
         "agency_state": state,
-    }
+    })

@@ -36,7 +36,30 @@ def _load_hook_array(path: Path) -> List[Dict[str, Any]]:
     return [dict(item) for item in data if isinstance(item, dict)]
 
 
-def load_hooks(assets_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+def load_hook_templates_100k(assets_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Load curated de-slopped hook templates (T01..T30) from hooks_templates_100k.json."""
+    path = _resolve_hooks_dir(assets_dir) / "hooks_templates_100k.json"
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("templates"), list):
+        raise ValueError(f"Invalid {path.name}: expected JSON object with 'templates' list")
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for entry in data["templates"]:
+        if not isinstance(entry, dict):
+            continue
+        hid = str(entry.get("id", "")).strip().upper()
+        if not hid or hid in seen:
+            continue
+        seen.add(hid)
+        item = dict(entry)
+        item["id"] = hid
+        out.append(item)
+    return out
+
+
+def load_hooks(assets_dir: Optional[Path] = None, include_100k: bool = False) -> List[Dict[str, Any]]:
     """Load H01..H21 plus additive TrendRadar hooks (H22+) without replacing existing IDs."""
     hooks_dir = _resolve_hooks_dir(assets_dir)
     core_path = hooks_dir / "hooks_21.json"
@@ -53,18 +76,29 @@ def load_hooks(assets_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
             out = dict(entry)
             out["id"] = hid
             merged.append(out)
+    if include_100k:
+        for entry in load_hook_templates_100k(assets_dir=assets_dir):
+            hid = str(entry.get("id", "")).upper()
+            if not hid or hid in seen:
+                continue
+            seen.add(hid)
+            merged.append(entry)
     return merged
 
 
 def get_hook_formula(hook_id: str, assets_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Return a single hook formula by ID (e.g. 'H01')."""
+    """Return a single hook formula by ID (e.g. 'H01' or 'T22')."""
     clean_id = str(hook_id or "").strip().upper()
     if not clean_id:
         raise ValueError("Hook formula ID must not be empty")
     for entry in load_hooks(assets_dir=assets_dir):
         if str(entry.get("id", "")).upper() == clean_id:
             return entry
-    raise ValueError(f"Unknown hook formula ID {hook_id!r} (expected H01..H33)")
+    if clean_id.startswith("T"):
+        for entry in load_hook_templates_100k(assets_dir=assets_dir):
+            if str(entry.get("id", "")).upper() == clean_id:
+                return entry
+    raise ValueError(f"Unknown hook formula ID {hook_id!r} (expected H01..H33 or T01..T30)")
 
 
 def _keyword_overlap(topic_tokens: set, topic_lower: str, hook: Dict[str, Any]) -> int:
@@ -91,6 +125,7 @@ def select_hooks(
     limit: int = 3,
     assets_dir: Optional[Path] = None,
     conversion_scores: Optional[Dict[str, float]] = None,
+    include_100k: bool = False,
 ) -> List[Dict[str, Any]]:
     """Rank hooks by overlap, conversion rate, retention tier, then hook id."""
     if category is not None and category not in HOOK_CATEGORIES:
@@ -105,7 +140,7 @@ def select_hooks(
     topic_tokens = set(_TOKEN_RE.findall(topic_lower))
 
     scored: List[Tuple[int, int, str, Dict[str, Any]]] = []
-    for entry in load_hooks(assets_dir=assets_dir):
+    for entry in load_hooks(assets_dir=assets_dir, include_100k=include_100k):
         hid = str(entry.get("id", "")).upper()
         if not hid or hid in excluded:
             continue

@@ -116,6 +116,50 @@ class TestCartridgesAndLoaders(unittest.TestCase):
         self.assertEqual([h["id"] for h in filtered], ["H09", "H08"])
 
 
+class TestHookTemplates100k(unittest.TestCase):
+    def test_curated_100k_templates_contract_and_opt_in(self):
+        from studio.hooks import get_hook_formula, load_hook_templates_100k
+
+        core = load_hooks()
+        self.assertEqual(len(core), 33)
+        templates = load_hook_templates_100k()
+        self.assertEqual(len(templates), 30)
+        self.assertEqual([t["id"] for t in templates], [f"T{i:02d}" for i in range(1, 31)])
+        self.assertEqual(len({t["source_category"] for t in templates}), 10)
+        self.assertEqual(len(load_hooks(include_100k=True)), 63)
+
+        proof_ids = {t["id"] for t in templates if t.get("requires_real_proof")}
+        self.assertEqual(proof_ids, {"T10", "T11", "T12", "T27"})
+
+        slop_tokens = ("fuck", "f*ck", "scam in human history", "on reddit just leaked")
+        for t in templates:
+            self.assertIn(t["category"], HOOK_CATEGORIES)
+            self.assertIn(t["best_funnel"], VALID_FUNNELS)
+            self.assertIn(t["retention_tier"], ("S", "A"))
+            blob = f"{t.get('template_en', '')} {t.get('template_id', '')}".lower()
+            for tok in slop_tokens:
+                self.assertNotIn(tok, blob, f"Forbidden token {tok!r} found in {t['id']}")
+
+        t22 = get_hook_formula("T22")
+        self.assertEqual(t22["id"], "T22")
+        self.assertEqual(t22["source_ref"], "#176")
+
+        selected = select_hooks("video AI konsisten", include_100k=True, limit=5)
+        self.assertEqual(len(selected), 5)
+
+        import subprocess
+
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "cli" / "muse7_ctl.py"), "studio", "hooks", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--include-100k", proc.stdout)
+
+
 class TestEpisodesAndBriefCompilers(unittest.TestCase):
     def test_episode_schema_safe_paths_and_clear_renders(self):
         with tempfile.TemporaryDirectory() as tmp:

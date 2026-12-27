@@ -764,6 +764,7 @@ def _studio_hooks(args: argparse.Namespace, trace_id: str) -> int:
         exclude_ids=excl or None,
         limit=args.limit,
         conversion_scores=conversion_scores,
+        include_100k=bool(args.include_100k),
     )
     converting = top_converting_hooks(limit=5, data_dir=cfg.data_dir)
     env = CLIEnvelope(
@@ -836,6 +837,9 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             formula_id=getattr(args, "formula", None),
             market=getattr(args, "market", None),
             objective=getattr(args, "objective", None),
+            lighting=getattr(args, "lighting", None),
+            style_skin=getattr(args, "style_skin", None),
+            controlled_axis=getattr(args, "controlled_axis", None),
         )
     else:
         eff_char = (
@@ -867,6 +871,9 @@ def _studio_brief(args: argparse.Namespace, trace_id: str) -> int:
             formula_id=getattr(args, "formula", None),
             market=getattr(args, "market", None),
             objective=getattr(args, "objective", None),
+            lighting=getattr(args, "lighting", None),
+            style_skin=getattr(args, "style_skin", None),
+            controlled_axis=getattr(args, "controlled_axis", None),
         )
 
     prompts_path: Optional[str] = None
@@ -1058,6 +1065,60 @@ def _studio_render(args: argparse.Namespace, trace_id: str) -> int:
     )
     _emit_envelope(env, bool(args.json), label="Studio Render")
     return rc
+
+
+def _studio_frame_seq(args: argparse.Namespace, trace_id: str) -> int:
+    from core.config import load_config
+    from studio.frame_sequence import render_frame_sequence
+
+    kf_paths = [Path(p.strip()) for p in str(args.keyframes).split(",") if p.strip()]
+    subtitles: Optional[List[Dict[str, Any]]] = None
+    if getattr(args, "subtitles_json", None):
+        parsed = json.loads(str(args.subtitles_json))
+        if not isinstance(parsed, list):
+            env = CLIEnvelope(
+                ok=False,
+                status="INVALID_SUBTITLES_JSON",
+                error_code="INVALID_SUBTITLES_JSON",
+                trace_id=trace_id,
+                message="--subtitles-json must be a JSON list of {start, end, text} objects",
+                details={},
+            )
+            _emit_envelope(env, bool(args.json), label="Studio Frame-Seq")
+            return int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
+        subtitles = parsed
+
+    cfg = load_config()
+    res = render_frame_sequence(
+        keyframes=kf_paths,
+        audio_path=Path(args.audio),
+        out_path=Path(args.out),
+        duration_sec=float(args.duration) if args.duration is not None else None,
+        fps=int(args.fps),
+        width=int(args.width),
+        height=int(args.height),
+        subtitles=subtitles,
+        contact_sheet_path=Path(args.contact_sheet) if args.contact_sheet else None,
+        swap_interval_sec=float(getattr(args, "swap_interval", 0.22)),
+        cadence=getattr(args, "cadence", None),
+        data_dir=cfg.data_dir,
+    )
+    ok = bool(res.get("ok"))
+    status = "OK" if ok else "FRAME_SEQ_FAILED"
+    env = CLIEnvelope(
+        ok=ok,
+        status=status,
+        error_code=None if ok else status,
+        trace_id=trace_id,
+        message=(
+            f"Frame-seq rendered {res.get('out_path')} ({res.get('total_frames', 0)} frames @ {res.get('fps', args.fps)}fps)"
+            if ok
+            else "; ".join(res.get("errors") or ["frame_sequence render failed"])
+        ),
+        details=res,
+    )
+    _emit_envelope(env, bool(args.json), label="Studio Frame-Seq")
+    return int(ExitCode.OK) if ok else int(ExitCode.MEDIA_RENDER_OR_QA_FAILED)
 
 
 def _studio_verify_media(args: argparse.Namespace, trace_id: str) -> int:
@@ -1919,6 +1980,7 @@ def cmd_studio(args: argparse.Namespace) -> None:
         "lint": _studio_lint,
         "step": _studio_step,
         "render": _studio_render,
+        "frame-seq": _studio_frame_seq,
         "verify-media": _studio_verify_media,
         "qc": _studio_qc,
         "deliver": _studio_deliver,
@@ -2013,6 +2075,7 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_hooks.add_argument("--topic", type=str, default="", help="Topic text for keyword overlap ranking")
     p_hooks.add_argument("--exclude", type=str, default="", help="Comma-separated hook IDs to exclude")
     p_hooks.add_argument("--limit", type=int, default=3, help="Max hooks to return")
+    p_hooks.add_argument("--include-100k", action="store_true", help="Include curated T01..T30 hook templates")
     p_hooks.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_brief = st_sub.add_parser("brief", help="Compile and QA-lint an episode brief")
@@ -2023,7 +2086,7 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_brief.add_argument("--character", type=str, default=None, help="Character preset ID")
     p_brief.add_argument("--aspect", choices=["9:16", "16:9"], default=None, help="Video aspect ratio")
     p_brief.add_argument("--duration", type=int, default=30, help="Target duration in seconds")
-    p_brief.add_argument("--mode", choices=["hybrid_ai", "programmatic"], default="hybrid_ai", help="Asset mode")
+    p_brief.add_argument("--mode", choices=["frame_sequence_tts", "hybrid_ai", "programmatic"], default="frame_sequence_tts", help="Asset mode")
     p_brief.add_argument("--lang", choices=["auto", "id", "en"], default="auto", help="Language selection")
     p_brief.add_argument("--audio", type=str, default=None, help="Optional pre-staged speech audio path")
     p_brief.add_argument("--wardrobe", type=str, default=None, help="Wardrobe catalog ID or freeform styling text")
@@ -2044,6 +2107,30 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_brief.add_argument("--strict-critic", action="store_true", help="Fail brief when critic finds ERROR issues")
     p_brief.add_argument("--formula", type=str, default=None, help="TrendRadar formula id, e.g. F03")
     p_brief.add_argument("--market", type=str, default=None, help="TrendRadar market filter: JP, KR, ID, US, CN, GLOBAL")
+    p_brief.add_argument(
+        "--lighting",
+        type=str,
+        default=None,
+        help=(
+            "Playbook lighting setup: golden_hour, chiaroscuro, fresnel_spot, rgb_split, neon_relight, "
+            "soft_key_product, three_point_watch, high_key_ugc, backlight_silhouette, practical_warm"
+        ),
+    )
+    p_brief.add_argument(
+        "--style-skin",
+        type=str,
+        default=None,
+        help=(
+            "Playbook style skin: mid_century_2d, gouache_2d, painterly_3d_anime, chunky_low_poly, "
+            "hand_painted_cel, retro_cel_rally, rounded_toy_cgi, comic_3d, graphic_cel_editorial"
+        ),
+    )
+    p_brief.add_argument(
+        "--controlled-axis",
+        type=str,
+        default=None,
+        help="Controlled 1-variable comparison axis: camera_move, camera_angle, lighting, composition, style_skin, model_engine",
+    )
     p_brief.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_lint = st_sub.add_parser("lint", help="Run QA-01..QA-15 lint on an existing episode")
@@ -2066,6 +2153,35 @@ def _build_studio_parser(subparsers: Any) -> None:
     p_render.add_argument("--audio", type=str, default=None, help="Optional speech audio path")
     p_render.add_argument("--force-720p", action="store_true", help="Force 720p render profile")
     p_render.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
+
+    p_fseq = st_sub.add_parser("frame-seq", help="Render audio-synced MP4 from distinct pose keyframes")
+    p_fseq.add_argument("--keyframes", type=str, required=True, help="Comma-separated keyframe image paths")
+    p_fseq.add_argument("--audio", type=str, required=True, help="Voice/audio file path")
+    p_fseq.add_argument("--out", type=str, required=True, help="Output MP4 path")
+    p_fseq.add_argument("--duration", type=float, default=None, help="Optional target duration in seconds")
+    p_fseq.add_argument(
+        "--fps",
+        type=int,
+        default=24,
+        help="Output FPS (preset: 24=sinematik/cel default, 30=sosmed/teks tajam, 60=opsional motion-graphics; >60 memicu warning)",
+    )
+    p_fseq.add_argument(
+        "--cadence",
+        choices=["speech_022", "on_3s", "on_2s", "on_1s"],
+        default=None,
+        help="Optional cel pose swap cadence preset (speech_022=0.22s, on_3s=0.125s, on_2s=0.083s, on_1s=0.042s)",
+    )
+    p_fseq.add_argument(
+        "--swap-interval",
+        type=float,
+        default=0.22,
+        help="Fallback pose swap interval in seconds when --cadence is omitted (default: 0.22)",
+    )
+    p_fseq.add_argument("--width", type=int, default=720, help="Output width (default: 720)")
+    p_fseq.add_argument("--height", type=int, default=1280, help="Output height (default: 1280)")
+    p_fseq.add_argument("--subtitles-json", type=str, default=None, help='Optional JSON list: [{"start":0,"end":2,"text":"..."}]')
+    p_fseq.add_argument("--contact-sheet", type=str, default=None, help="Optional contact sheet output path")
+    p_fseq.add_argument("--json", action="store_true", help="Output CLIEnvelope JSON")
 
     p_vmedia = st_sub.add_parser("verify-media", help="Run fail-closed rendered video QA and contact sheet check")
     p_vmedia.add_argument("target", type=str, help="Target .mp4 path")
@@ -3176,7 +3292,11 @@ def main() -> None:
         "--route",
         type=str,
         default=None,
-        help="Production route: real_footage_remix (default), external_full_motion_ai, or static_photo_slideshow",
+        help=(
+            "Production route: real_footage_remix (default), frame_sequence_tts "
+            "(aliases: frame_foto, cel_animation, flipbook), external_full_motion_ai, "
+            "or static_photo_slideshow"
+        ),
     )
     remake_parser.add_argument("--force-720p", action="store_true", help="Force 720p remix profile")
     remake_parser.add_argument("--dest-dir", type=str, default=None, help="Override delivery destination root")

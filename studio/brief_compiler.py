@@ -27,6 +27,7 @@ from studio.presets import (
     get_active_character_id,
     load_camera_grammar,
     load_preset,
+    resolve_playbook_fragment,
     save_custom_catalog_item,
 )
 
@@ -219,7 +220,7 @@ def _select_disclosure(
     corpus: str,
     requested: Optional[str] = None,
     char_data: Optional[Dict[str, Any]] = None,
-    asset_mode: str = AssetMode.HYBRID_AI,
+    asset_mode: str = AssetMode.DEFAULT,
 ) -> str:
     visual_mode = str(char_data.get("visual_mode") or "").strip().lower() if isinstance(char_data, dict) else ""
     char_needs_realistic = (
@@ -291,7 +292,7 @@ def _compute_pacing_wpm(scenes: Sequence[SceneSpec]) -> int:
 def compile_from_spec(
     spec_data: Dict[str, Any],
     episode_id: Optional[str] = None,
-    asset_mode: str = AssetMode.HYBRID_AI,
+    asset_mode: str = AssetMode.DEFAULT,
     aspect_ratio: Optional[str] = None,
     style_preset: Optional[str] = None,
     character_preset: Optional[str] = None,
@@ -311,6 +312,9 @@ def compile_from_spec(
     formula_id: Optional[str] = None,
     market: Optional[str] = None,
     objective: Optional[str] = None,
+    lighting: Optional[str] = None,
+    style_skin: Optional[str] = None,
+    controlled_axis: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Ingest host-LLM structured JSON spec, enforce studio invariants, lint, and persist episode.json."""
     if not isinstance(spec_data, dict):
@@ -390,6 +394,16 @@ def compile_from_spec(
         )
         context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
 
+    eff_lighting = lighting if lighting is not None else spec_data.get("lighting")
+    eff_style_skin = style_skin if style_skin is not None else spec_data.get("style_skin")
+    eff_controlled_axis = controlled_axis if controlled_axis is not None else spec_data.get("controlled_axis")
+    playbook_fragment = resolve_playbook_fragment(
+        lighting=str(eff_lighting) if eff_lighting is not None else None,
+        style_skin=str(eff_style_skin) if eff_style_skin is not None else None,
+        controlled_axis=str(eff_controlled_axis) if eff_controlled_axis is not None else None,
+        assets_dir=assets_dir,
+    )
+
     ep_id = normalize_episode_id(episode_id or spec_data.get("episode_id"), seed_text=f"{title}:{topic}")
     requested_audio = spec_data.get("audio_mode")
     if formula_overrides and not requested_audio:
@@ -424,6 +438,8 @@ def compile_from_spec(
         visual_prompt = _CLEAN_QUOTE_RE.sub("", _scrub(guard, rs.get("visual_prompt") or f"{style_data['prompt_modifier']}, {topic}"))
         if context_fragment and context_fragment not in visual_prompt:
             visual_prompt = f"{visual_prompt}, {context_fragment}"
+        if playbook_fragment and playbook_fragment not in visual_prompt:
+            visual_prompt = f"{visual_prompt}, {playbook_fragment}"
         if idx == 0 and formula_overrides and formula_overrides.get("opening_directive"):
             extra = str(formula_overrides["opening_directive"])
             if extra and extra.lower() not in visual_prompt.lower():
@@ -544,7 +560,7 @@ def compile_from_spec(
 def compile_from_spec_file(
     spec_path: Path,
     episode_id: Optional[str] = None,
-    asset_mode: str = AssetMode.HYBRID_AI,
+    asset_mode: str = AssetMode.DEFAULT,
     aspect_ratio: Optional[str] = None,
     style_preset: Optional[str] = None,
     character_preset: Optional[str] = None,
@@ -564,6 +580,9 @@ def compile_from_spec_file(
     formula_id: Optional[str] = None,
     market: Optional[str] = None,
     objective: Optional[str] = None,
+    lighting: Optional[str] = None,
+    style_skin: Optional[str] = None,
+    controlled_axis: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Load a host-LLM JSON spec file and compile it into a validated episode."""
     raw = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -590,6 +609,9 @@ def compile_from_spec_file(
         formula_id=formula_id,
         market=market,
         objective=objective,
+        lighting=lighting,
+        style_skin=style_skin,
+        controlled_axis=controlled_axis,
     )
 
 
@@ -614,7 +636,7 @@ def compile_from_prompt(
     character_preset: Optional[str] = "char-host-analyst",
     aspect_ratio: str = "9:16",
     target_duration_sec: int = 30,
-    asset_mode: str = AssetMode.HYBRID_AI,
+    asset_mode: str = AssetMode.DEFAULT,
     lang: str = "auto",
     hook_id: Optional[str] = None,
     audio_path: Optional[Path] = None,
@@ -633,6 +655,9 @@ def compile_from_prompt(
     formula_id: Optional[str] = None,
     market: Optional[str] = None,
     objective: Optional[str] = None,
+    lighting: Optional[str] = None,
+    style_skin: Optional[str] = None,
+    controlled_axis: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Offline deterministic bilingual brief compiler from a plain prompt string."""
     if asset_mode not in AssetMode.ALL:
@@ -684,6 +709,13 @@ def compile_from_prompt(
             assets_dir=assets_dir,
         )
         context_fragment = _CLEAN_QUOTE_RE.sub("", _scrub(guard, ctx.get("prompt_fragment") or ""))
+
+    playbook_fragment = resolve_playbook_fragment(
+        lighting=lighting,
+        style_skin=style_skin,
+        controlled_axis=controlled_axis,
+        assets_dir=assets_dir,
+    )
 
     conversion_scores = None
     if data_dir is not None:
@@ -806,6 +838,8 @@ def compile_from_prompt(
         else:
             base_v = f"{char_prefix}{style_data['prompt_modifier']}, {headline.lower()} visual for {short_topic}, clean composition"
         v_prompt = f"{base_v}, {context_fragment}, {aspect_ratio} framing" if context_fragment else f"{base_v}, {aspect_ratio} framing"
+        if playbook_fragment:
+            v_prompt = f"{v_prompt}, {playbook_fragment}"
         v_prompt = _CLEAN_QUOTE_RE.sub("", v_prompt)
         v_src = "local_card" if asset_mode == AssetMode.PROGRAMMATIC else "host_image"
         cam_spec = cam_cycle[idx % len(cam_cycle)]

@@ -43,10 +43,14 @@ Pasang Muse7-Agency dari https://github.com/fahmi0812/Muse7-Agensi.git di mesin 
    Jika status NEW atau LEGACY_DETECTED, mulai panduan 3 langkah di chat dari langkah 1.
    Langkah 1: pilih satu mode: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
    Langkah 2 dan 3 HARUS cabang sesuai mode. Jangan pakai skrip linear visual karakter untuk semua mode.
-   Mode 1 UGC — Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
-   Mode 2 Komik Bersuara — Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
-   Mode 3 Remake Viral — default `real_footage_remix`. JANGAN tanya visual karakter atau S00. Langkah 2: topik/niche dan sumber footage bergerak (link YouTube/TikTok/X via yt-dlp, file/folder lokal, atau B-roll Pexels/Pixabay; opsional Seedance 2.6 hanya jika user minta karakter AI). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau teks/subtitle saja) dan platform.
+   Mode 1 UGC — default `frame_sequence_tts` + audio `tts` bila pakai host AI. Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
+   Mode 2 Komik Bersuara — default `frame_sequence_tts` + audio `tts`. Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
+   Mode 3 Remake Viral — `real_footage_remix` untuk footage dunia nyata; stylized/anime/`concept_1to1` default ke `frame_sequence_tts` + audio `tts` (S00-anchored pose keyframes). JANGAN tanya visual karakter atau S00 untuk `real_footage_remix`. Langkah 2: topik/niche dan sumber footage (link YouTube/TikTok/X via yt-dlp, file lokal, atau B-roll Pexels/Pixabay; Seedance hanya opt-in eksplisit user). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau subtitle saja) dan platform.
    Mode 4 Clipper dan Distro Sosmed — JANGAN tanya visual karakter atau S00. Langkah 2: sumber video panjang (YouTube/podcast/livestream atau file lokal) dan jumlah/durasi klip. Langkah 3: platform distribusi (draft-only, tidak auto-upload) dan packaging (default TrendRadar Stage C; `--no-packaging` untuk opt-out).
+   Contoh render default berbasis foto (`frame_sequence_tts`):
+   muse7agency studio frame-seq --keyframes k1.webp,k2.webp,k3.webp,k4.webp --audio voice.mp3 --out video.mp4 --duration 5 --fps 24 --cadence speech_022 --subtitles-json '[...]' --json
+   (Gunakan `--swap-interval <detik>` bila ingin interval ganti pose kustom di luar preset `--cadence`.)
+   Larangan keras: dilarang `generate_video`/Grok (`403` 0 retry), dilarang Seedance sebagai default, dilarang slideshow Ken Burns/`zoompan` satu gambar, dilarang `local_card` mengganti karakter UGC/Komik, dilarang menghidupkan `code_animation_render`, dilarang bypass CAPTCHA, wajib `A5` sebelum posting. Pengecualian: `real_footage_remix` (Remake dunia nyata), Clipper, dan UGC real-footage tanpa host AI.
    Tawarkan pakai data lama atau pulihkan dari file backup.
    Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris. Setup tidak dibuka ulang.
 7. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
@@ -81,10 +85,14 @@ Perbarui atau tingkatkan Muse7-Agency dari https://github.com/fahmi0812/Muse7-Ag
    Jika status NEW atau LEGACY_DETECTED, mulai panduan 3 langkah di chat dari langkah 1.
    Langkah 1: pilih satu mode: 1. UGC, 2. Komik Bersuara, 3. Remake Viral, 4. Clipper dan Distro Sosmed.
    Langkah 2 dan 3 HARUS cabang sesuai mode. Jangan pakai skrip linear visual karakter untuk semua mode.
-   Mode 1 UGC — Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
-   Mode 2 Komik Bersuara — Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
-   Mode 3 Remake Viral — default `real_footage_remix`. JANGAN tanya visual karakter atau S00. Langkah 2: topik/niche dan sumber footage bergerak (link YouTube/TikTok/X via yt-dlp, file/folder lokal, atau B-roll Pexels/Pixabay; opsional Seedance 2.6 hanya jika user minta karakter AI). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau teks/subtitle saja) dan platform.
+   Mode 1 UGC — default `frame_sequence_tts` + audio `tts` bila pakai host AI. Langkah 2: visual host (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`, atau `Real-footage produk tanpa host AI`) + S00 hanya jika pakai karakter AI. Langkah 3: produk/penawaran/CTA, niche, platform (TikTok / IG Reels / YT Shorts / X).
+   Mode 2 Komik Bersuara — default `frame_sequence_tts` + audio `tts`. Langkah 2: visual karakter (`Anime / stylized`, `Photorealistic fictional`, `Self-photo`) + S00. Langkah 3: genre/topik, gaya suara/dubbing, platform, plus mesin full_muse/mix/full_elevenlabs.
+   Mode 3 Remake Viral — `real_footage_remix` untuk footage dunia nyata; stylized/anime/`concept_1to1` default ke `frame_sequence_tts` + audio `tts` (S00-anchored pose keyframes). JANGAN tanya visual karakter atau S00 untuk `real_footage_remix`. Langkah 2: topik/niche dan sumber footage (link YouTube/TikTok/X via yt-dlp, file lokal, atau B-roll Pexels/Pixabay; Seedance hanya opt-in eksplisit user). Langkah 3: gaya audio (audio asli, voiceover+ducking, atau subtitle saja) dan platform.
    Mode 4 Clipper dan Distro Sosmed — JANGAN tanya visual karakter atau S00. Langkah 2: sumber video panjang (YouTube/podcast/livestream atau file lokal) dan jumlah/durasi klip. Langkah 3: platform distribusi (draft-only, tidak auto-upload) dan packaging (default TrendRadar Stage C; `--no-packaging` untuk opt-out).
+   Contoh render default berbasis foto (`frame_sequence_tts`):
+   muse7agency studio frame-seq --keyframes k1.webp,k2.webp,k3.webp,k4.webp --audio voice.mp3 --out video.mp4 --duration 5 --fps 24 --cadence speech_022 --subtitles-json '[...]' --json
+   (Gunakan `--swap-interval <detik>` bila ingin interval ganti pose kustom di luar preset `--cadence`.)
+   Larangan keras: dilarang `generate_video`/Grok (`403` 0 retry), dilarang Seedance sebagai default, dilarang slideshow Ken Burns/`zoompan` satu gambar, dilarang `local_card` mengganti karakter UGC/Komik, dilarang menghidupkan `code_animation_render`, dilarang bypass CAPTCHA, wajib `A5` sebelum posting. Pengecualian: `real_footage_remix` (Remake dunia nyata), Clipper, dan UGC real-footage tanpa host AI.
    Tawarkan pakai data lama atau pulihkan dari file backup.
    Jika status COMPLETED atau DEFERRED, tampilkan ringkasan 1 baris. Setup tidak dibuka ulang.
 8. Opsional TrendRadar lokal (lewati jika tidak diminta). Tutorial kunci: custom-skills/muse7-trend-research/SKILL.md.
@@ -120,7 +128,9 @@ muse7agency status
 muse7agency doctor --fix --json
 muse7agency trend sync --json
 muse7agency trend formulas --market JP --json
-muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode programmatic --duration 20 --objective follows --formula F03 --market JP
+muse7agency studio brief --prompt "Penjelasan singkat cara kerja DNS" --mode frame_sequence_tts --duration 20 --objective follows --formula F03 --market JP --lighting golden_hour --style-skin gouache_2d --controlled-axis lighting --json
+muse7agency studio hooks --topic "workflow otomatis" --include-100k --json
+muse7agency studio frame-seq --keyframes k1.webp,k2.webp,k3.webp,k4.webp --audio voice.mp3 --out video.mp4 --duration 5 --fps 24 --cadence speech_022 --swap-interval 0.22 --json
 muse7agency remake search --query "sketsa anak kost" --json
 muse7agency remake plan --query "review kopi susu" --formula F03 --json
 muse7agency remake produce --source-video ~/workspace/footage/src.mp4 --json
@@ -138,6 +148,62 @@ muse7agency sosmed brief --json
 muse7agency sosmed distro --text "3 kesalahan hook" --enqueue --json
 muse7agency sosmed export --view posts_log --json
 ```
+
+## Produksi default `frame_sequence_tts`, FPS & cadence cel
+
+Metode default untuk jalur berbasis foto/gambar (UGC host AI, Komik Bersuara, dan Remake Viral stylized/anime/`concept_1to1`) adalah **`frame_sequence_tts`** dengan audio `tts`. Pengecualian: `real_footage_remix` (Remake dunia nyata), Clipper, dan UGC real-footage tanpa host AI.
+
+Larangan keras:
+- Dilarang `generate_video`/Grok (status `403` = 0 retry) dan dilarang bypass CAPTCHA.
+- Dilarang memakai Seedance sebagai default (hanya opt-in eksplisit pengguna).
+- Dilarang slideshow Ken Burns/`zoompan` satu gambar dan dilarang `local_card` mengganti karakter UGC/Komik.
+- Dilarang menghidupkan `code_animation_render`.
+- Dilarang posting tanpa persetujuan manusia (`A5`).
+
+### Preset FPS & cadence pose cel
+
+| Preset FPS | Tujuan | Catatan |
+|---|---|---|
+| `24` (default) | Sinematik, anime, cel flipbook, komik bersuara, remake stylized | `keyint=24` |
+| `30` | Talking-head UGC tajam, teks/subtitle sosial | `keyint=30` |
+| `60` (opsional) | Motion-graphics atau scroll UI cepat | Lebih berat di RAM/ukuran file |
+| `>60` / `120` | Tidak disarankan | Memicu `fps_warning` |
+
+Preset `--cadence` ganti pose pada `studio frame-seq`:
+
+| Cadence | Interval (`--swap-interval`) | Karakter |
+|---|---|---|
+| `speech_022` (default) | `0.22s` | Mengikuti ritme bicara TTS |
+| `on_3s` | `0.125s` | Anime hemat keyframe (8 pose/dtk) |
+| `on_2s` | `0.083s` | Gaya cel klasik (12 pose/dtk) |
+| `on_1s` | `0.042s` | Burst transisi singkat (24 pose/dtk) |
+
+```bash
+muse7agency studio frame-seq \
+  --keyframes k1.webp,k2.webp,k3.webp,k4.webp \
+  --audio voice.mp3 --out video.mp4 \
+  --duration 5 --fps 24 --cadence speech_022 --json
+```
+
+### Playbook sinematografi
+
+Panduan tata cahaya, kulit gaya, dan uji perbandingan 1-variabel tersedia di [docs/CINEMATOGRAPHY-PLAYBOOK.md](docs/CINEMATOGRAPHY-PLAYBOOK.md) dan `assets/cinematography_playbook.json`. Aktifkan langsung di `studio brief` tanpa mengubah skema episode (`schema_version = "3.1"`):
+
+```bash
+muse7agency studio brief \
+  --prompt "Demo produk kopi susu" \
+  --lighting golden_hour --style-skin gouache_2d --controlled-axis lighting --json
+```
+
+### Pustaka hook
+
+Tersedia 33 hook inti (`H01`–`H33`) plus 30 template bilingual terkurasi (`T01`–`T30`) dari `assets/hooks/hooks_templates_100k.json` (opt-in lewat `--include-100k`):
+
+```bash
+muse7agency studio hooks --topic "workflow otomatis" --include-100k --json
+```
+
+Template `T01`–`T30` melewati filter anti-slop dan guard `requires_real_proof`. Angka impresi pada infografis sumber adalah klaim pihak ketiga yang belum terverifikasi, bukan fakta metrik.
 
 ## Contoh permintaan di chat
 
@@ -166,7 +232,7 @@ Remake Viral mencari sumber yang sudah terbukti, membedah rumus TrendRadar `F01`
 - `/remake search` memakai TrendRadar, tautan atau file manual, dan Monid Free Social jika `MONID_API_KEY` terpasang. Kunci kosong = `skipped`, fallback TrendRadar plus tautan manual. Jangan pernah echo kuncinya. Query contoh: `"sketsa anak kost"`, `"review kopi susu"`.
 - `/remake dissect` menonton video sumber (file atau URL via `yt-dlp`), menulis contact sheet plus `source_visual_spec.json`. Tanpa `source_visual_verified=true`, plan/produce/gates HARD FAIL `REMAKE-SOURCE-UNVERIFIED` (caption/bio bukan FACT). `--allow-unverified-source` hanya tes offline: stamp WARN/BLOCKED, bukan PASS.
 - `/remake plan` kunci 1–2 elemen sakral `preserve_core` dari frame yang ditonton, fidelity `concept_1to1` (default) atau `loose_formula`, lalu `/egm brainstorm` 3 sudut V2 *untuk penonton* tanpa kritik. `--preserve-core` bisa diulang sampai 2 kali. `--fidelity concept_1to1|loose_formula`.
-- `/remake produce` rute **Real-Footage Remix** untuk footage dunia nyata (crop 9:16 penuh, bukan letterbox 16:9). Konsep stylized/meme/fisheye 1:1 diarahkan ke Seedance 2.6 / `stylized_composite_1to1` (`REMAKE-ROUTE-MISMATCH` jika mash stock, kecuali `--force-stock-remix`). Wikimedia Commons diblokir (`REMAKE-WIKIMEDIA-BLOCKED`) kecuali `--allow-wikimedia-broll`. Visual anchors wajib spesifik (`REMAKE-VISUAL-MISMATCH`). Slideshow Ken Burns ("gambar bergerak") diblokir kecuali `--allow-static-slideshow`. Dilarang Grok video.
+- `/remake produce` rute **Real-Footage Remix** untuk footage dunia nyata (crop 9:16 penuh, bukan letterbox 16:9). Konsep stylized/anime/`concept_1to1` diarahkan default ke `frame_sequence_tts` + audio `tts` (pose keyframes berjangkar `S00`); Seedance hanya opt-in eksplisit pengguna (`REMAKE-ROUTE-MISMATCH` jika mash stock, kecuali `--force-stock-remix`). Wikimedia Commons diblokir (`REMAKE-WIKIMEDIA-BLOCKED`) kecuali `--allow-wikimedia-broll`. Visual anchors wajib spesifik (`REMAKE-VISUAL-MISMATCH`). Slideshow Ken Burns ("gambar bergerak") diblokir kecuali `--allow-static-slideshow`. Dilarang Grok video.
 - Stage C wajib: gerak kamera 0–3 detik (`zoom/push-in` untuk JP/KR classy, `shake` untuk lomba AI; jangan statis); SFX hemat (`bell_chime` atau diegetik; hindari `whoosh`/`glitch`/`bass_drop`); jangan paksa cut-on-beat.
 - Gate berurutan: `/egm brainstorm` (divergen, 0 kritik) -> `/egm review` execution-only (slop AI, opening 0–3s statis, payoff kacau, salinan mentah, slideshow statis; dilarang merapikan `preserve_core`) -> `/ugc reviewtest` hanya jika `uses_s00_assets=True` (kalau False: `skipped` `not_applicable`, tidak memblokir) -> FFmpeg mastering plus `video_qa.py` PASS.
 
@@ -241,6 +307,6 @@ Gunakan `--mode dry-run` untuk melihat ringkasan sebelum menerapkan, atau `--mod
 
 ## Dokumentasi teknis
 
-Rincian struktur kode, alur kerja FFmpeg, aturan kualitas naskah, skema basis data SQLite, pemulihan saat update gagal, dan jadwal pembersihan berkala tersedia di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Daftar sumber rujukan tercatat di [docs/REFERENCE-LEDGER.md](docs/REFERENCE-LEDGER.md).
+Rincian struktur kode, alur kerja FFmpeg, aturan kualitas naskah, skema basis data SQLite, pemulihan saat update gagal, dan jadwal pembersihan berkala tersedia di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Panduan tata cahaya, kulit gaya, FPS/cadence cel, dan perbandingan 1-variabel ada di [docs/CINEMATOGRAPHY-PLAYBOOK.md](docs/CINEMATOGRAPHY-PLAYBOOK.md). Daftar sumber rujukan tercatat di [docs/REFERENCE-LEDGER.md](docs/REFERENCE-LEDGER.md).
 
 Copyright (c) 2026 fahmi0812.

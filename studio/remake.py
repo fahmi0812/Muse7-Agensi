@@ -76,6 +76,8 @@ EGM_REVIEW_SCOPE = (
     "visual_anchor_mismatch",
 )
 ROUTE_REAL_FOOTAGE = "real_footage_remix"
+ROUTE_FRAME_SEQUENCE = "frame_sequence_tts"
+ROUTE_FRAME_SEQUENCE_ALIASES = ("frame_foto", "cel_animation", "flipbook")
 ROUTE_EXTERNAL_AI = "external_full_motion_ai"
 ROUTE_STYLIZED_COMPOSITE = "stylized_composite_1to1"
 ROUTE_STATIC_SLIDESHOW = "static_photo_slideshow"
@@ -576,17 +578,18 @@ def recommend_production_route(
                 "note": "User forced stock remix on a stylized 1:1 concept.",
             }
         return {
-            "route": ROUTE_EXTERNAL_AI,
+            "route": ROUTE_FRAME_SEQUENCE,
             "secondary": ROUTE_STYLIZED_COMPOSITE,
             "alt_route": ROUTE_STYLIZED_COMPOSITE,
             "block_stock": True,
             "force_stock_remix": False,
             "forbidden": forbidden + [ROUTE_REAL_FOOTAGE],
-            "engine": "seedance_2_6",
+            "engine": None,
             "code": ROUTE_MISMATCH_CODE,
             "note": (
                 "Stylized/meme/fisheye 1:1 remake must not mash stock B-roll. "
-                "Use Seedance 2.6 or stylized_composite_1to1. Pass --force-stock-remix to override."
+                "Use frame_sequence_tts (keyframe pose anchored S00 + TTS, zero video AI credit) "
+                "or stylized_composite_1to1. Pass --force-stock-remix to override."
             ),
         }
     if style in ("real_world_multi_clip", "real_world_single_shot", "talking_head") or not stylized:
@@ -601,14 +604,14 @@ def recommend_production_route(
             "note": "Real-world footage remix (native 9:16 crop).",
         }
     return {
-        "route": ROUTE_EXTERNAL_AI,
+        "route": ROUTE_FRAME_SEQUENCE,
         "secondary": ROUTE_STYLIZED_COMPOSITE,
         "alt_route": ROUTE_STYLIZED_COMPOSITE,
         "block_stock": True,
         "forbidden": forbidden + [ROUTE_REAL_FOOTAGE],
-        "engine": "seedance_2_6",
+        "engine": None,
         "code": ROUTE_MISMATCH_CODE,
-        "note": "Stylized concept routed to external full-motion AI.",
+        "note": "Stylized concept routed to frame_sequence_tts (keyframe pose + TTS).",
     }
 
 
@@ -637,6 +640,15 @@ def resolve_production_route(
     )
     if key in FORBIDDEN_VIDEO_ENGINES or key in {"grok_video", "generate_video"}:
         raise ValueError("Grok video (GenerateVideo) is forbidden for Mode 3. Use real_footage_remix.")
+    if key == ROUTE_FRAME_SEQUENCE or key in ROUTE_FRAME_SEQUENCE_ALIASES:
+        return {
+            "route": ROUTE_FRAME_SEQUENCE,
+            "engine": None,
+            "secondary": ROUTE_STYLIZED_COMPOSITE,
+            "allow_static_slideshow": False,
+            "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW],
+            "recommended": rec,
+        }
     if key in _STATIC_ROUTE_IDS or (raw and _KEN_BURNS_RE.search(raw)):
         if not allow_static_slideshow and not (isinstance(plan, dict) and plan.get("allow_static_slideshow")):
             raise ValueError(
@@ -662,6 +674,7 @@ def resolve_production_route(
         return {
             "route": route,
             "engine": "seedance_2_6",
+            "user_opt_in": bool(requested),
             "secondary": ROUTE_STYLIZED_COMPOSITE,
             "allow_static_slideshow": False,
             "forbidden": ["grok_video", "GenerateVideo"],
@@ -1515,6 +1528,29 @@ def remake_status(data_dir: Path) -> Dict[str, Any]:
     }
 
 
+def _frame_sequence_pack(plan: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
+    del plan
+    return {
+        "ok": False,
+        "status": "awaiting_keyframes",
+        "production_route": ROUTE_FRAME_SEQUENCE,
+        "engine": None,
+        "forbidden": ["grok_video", "GenerateVideo", ROUTE_STATIC_SLIDESHOW, ROUTE_REAL_FOOTAGE],
+        "source_visual_spec": spec,
+        "batch_spec": {
+            "max_calls": 4,
+            "anchor": "S00",
+            "poses": ["mouth_closed", "mouth_slight_open", "mouth_wide_open"],
+        },
+        "next_cmd": (
+            "muse7agency studio frame-seq --keyframes s00.webp,p1.webp,p2.webp,p3.webp "
+            "--audio voice.mp3 --out video.mp4 --fps 24 --json"
+        ),
+        "note": "Gunakan frame_sequence_tts (keyframe pose anchored S00 + TTS Indonesia, tanpa kredit video AI).",
+        "a5": "Jangan posting eksternal tanpa OK user (A5).",
+    }
+
+
 def _stylized_composite_pack(plan: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "ok": False,
@@ -1670,6 +1706,11 @@ def produce_remake(
             ),
             "a5": "Draft saja. Posting hanya setelah persetujuan eksplisit (A5).",
         }
+        if persist and data_dir is not None:
+            _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
+        return payload
+    if route_info["route"] == ROUTE_FRAME_SEQUENCE:
+        payload = _frame_sequence_pack(resolved_plan, spec)
         if persist and data_dir is not None:
             _write_remake_state(Path(data_dir), {"plan": resolved_plan, "produce": payload, "updated_at": now_iso()})
         return payload

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from core.taint_guard import TaintGuard
+from studio.contracts import AssetMode
 from studio.growth import audit_compliance, preview_caption_fold, score_hook_bilingual
 from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, load_preset
 from studio.shortform import scan_myth_claims
@@ -253,7 +254,7 @@ def lint_episode(
     language = str(episode.get("language") or "")
     aspect_ratio = str(episode.get("aspect_ratio") or "")
     audio_mode = str(episode.get("audio_mode") or "lavfi_ambient").strip().lower()
-    asset_mode = str(episode.get("asset_mode") or "hybrid_ai").strip().lower()
+    asset_mode = str(episode.get("asset_mode") or AssetMode.DEFAULT).strip().lower()
     brief = episode.get("brief_6slot") if isinstance(episode.get("brief_6slot"), dict) else {}
     ai_disclosure = str(brief.get("ai_disclosure") or "")
     scenes = list(episode.get("scenes") or [])

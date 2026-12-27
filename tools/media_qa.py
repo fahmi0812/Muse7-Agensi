@@ -27,6 +27,7 @@ _EBUR_I_SUMMARY_RE = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?[0-9]+(?:\
 _EBUR_PEAK_SUMMARY_RE = re.compile(r"True peak:\s*\n\s*Peak:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dBFS")
 _EBUR_I_LINE_RE = re.compile(r"\bI:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*LUFS")
 _EBUR_TPK_LINE_RE = re.compile(r"\bTPK:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dBFS")
+_VOLUMEDETECT_MAX_RE = re.compile(r"max_volume:\s*(-inf|-?[0-9]+(?:\.[0-9]+)?)\s*dB", re.IGNORECASE)
 
 
 def assert_safe_media_path(path: Path) -> Path:
@@ -212,6 +213,56 @@ def _parse_ebur128(stderr_text: str) -> Tuple[Optional[float], Optional[float]]:
             tpk = float(matches_p[-1])
 
     return lufs, tpk
+
+
+def _parse_max_volume_db(stderr_text: str) -> Optional[float]:
+    m = _VOLUMEDETECT_MAX_RE.search(stderr_text)
+    if not m:
+        return None
+    raw = m.group(1).strip().lower()
+    if raw == "-inf":
+        return -99.0
+    return float(raw)
+
+
+def probe_input_max_volume_db(
+    audio_path: Path,
+    *,
+    ffmpeg_bin: str = "ffmpeg",
+    timeout_sec: float = 30.0,
+) -> Optional[float]:
+    """Probe input audio max_volume in dB via ffmpeg volumedetect (-99.0 for -inf, None if unreadable/no audio)."""
+    safe_path = assert_safe_media_path(Path(audio_path))
+    if not safe_path.is_file() or safe_path.stat().st_size == 0:
+        return None
+    resolved_bin = shutil.which(ffmpeg_bin) or ffmpeg_bin
+    cmd = [
+        resolved_bin,
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-hide_banner",
+        "-i",
+        str(safe_path),
+        "-af",
+        "volumedetect",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    return _parse_max_volume_db((res.stderr or "") + "\n" + (res.stdout or ""))
 
 
 def _map_offending_scenes(
@@ -429,6 +480,7 @@ def verify_rendered_video(
         freezes: Optional[List[Tuple[float, float]]] = None,
         offending: Optional[List[str]] = None,
         cs_out: Optional[str] = None,
+        max_vol_db: Optional[float] = None,
     ) -> MediaQAReport:
         return MediaQAReport(
             ok=False,
@@ -450,6 +502,7 @@ def verify_rendered_video(
             offending_scenes=list(offending or []),
             contact_sheet_path=cs_out,
             errors=list(errors),
+            max_volume_db=max_vol_db,
         )
 
     if not safe_mp4.is_file() or safe_mp4.stat().st_size == 0:
@@ -559,13 +612,14 @@ def verify_rendered_video(
         "blackdetect=d=0.5:pix_th=0.10,freezedetect=n=0.003:d=1.8",
     ]
     if a_stream is not None:
-        pass1_cmd.extend(["-af", "ebur128=peak=true"])
+        pass1_cmd.extend(["-af", "ebur128=peak=true,volumedetect"])
     pass1_cmd.extend(["-f", "null", "-"])
 
     black_intervals: List[Tuple[float, float]] = []
     freeze_intervals: List[Tuple[float, float]] = []
     lufs: Optional[float] = None
     tpk: Optional[float] = None
+    max_vol_db: Optional[float] = None
 
     try:
         p1 = subprocess.run(pass1_cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
@@ -576,6 +630,7 @@ def verify_rendered_video(
             black_intervals, freeze_intervals = _parse_black_and_freeze(stderr_blob, v_dur)
             if a_stream is not None:
                 lufs, tpk = _parse_ebur128(stderr_blob)
+                max_vol_db = _parse_max_volume_db(stderr_blob)
     except Exception as exc:
         errors.append(f"Diagnostic decode error: {exc}")
 
@@ -586,8 +641,21 @@ def verify_rendered_video(
     if bad_freeze:
         errors.append(f"Frozen frame intervals detected: {bad_freeze}")
 
+    mode_norm = str(audio_mode or "lavfi_ambient").strip().lower()
+    if require_audio and a_stream is not None:
+        if mode_norm in ("speech", "user_audio", "tts"):
+            if lufs is None or lufs <= -60.0 or max_vol_db is None or max_vol_db <= -30.0:
+                errors.append(
+                    f"Silent or unreadable {mode_norm} audio stream "
+                    f"(lufs={lufs}, max_volume_db={max_vol_db})"
+                )
+        elif lufs is None or lufs <= -60.0:
+            errors.append(
+                f"Silent or unreadable {mode_norm} audio stream "
+                f"(lufs={lufs}, max_volume_db={max_vol_db})"
+            )
+
     if a_stream is not None and lufs is not None and lufs > -60.0:
-        mode_norm = str(audio_mode or "lavfi_ambient").strip().lower()
         if mode_norm in ("speech", "user_audio", "tts"):
             if not (-20.0 <= lufs <= -12.0):
                 errors.append(f"Speech loudness {lufs:.2f} LUFS outside [-20.0, -12.0]")
@@ -656,4 +724,5 @@ def verify_rendered_video(
         offending_scenes=offending_scenes,
         contact_sheet_path=cs_str,
         errors=errors,
+        max_volume_db=round(max_vol_db, 2) if max_vol_db is not None else None,
     )

@@ -7,9 +7,16 @@ from typing import Any, Dict, List, Optional
 
 from core.config import load_config
 from core.taint_guard import TaintGuard, strip_control_and_bidi
-from studio.contracts import HostSyscallBatch, HostSyscallItem
+from studio.contracts import AssetMode, HostSyscallBatch, HostSyscallItem
 from studio.episodes import atomic_write_json, resolve_safe_path
-from studio.presets import LIKENESS_RE, TRADEMARK_IP_RE, _safe_child, load_camera_grammar, load_preset
+from studio.presets import (
+    LIKENESS_RE,
+    TRADEMARK_IP_RE,
+    _safe_child,
+    load_camera_grammar,
+    load_preset,
+    lookup_camera_function,
+)
 
 _DOUBLE_QUOTE_RE = re.compile(r'"[^"\n]*"')
 _SINGLE_QUOTE_RE = re.compile(r"(?:^|[\s(\[{])'[^'\n]*'(?=$|[\s.,!?;:)\]}])")
@@ -228,7 +235,7 @@ def compile_host_syscall_batch(
     )
 
     scenes: List[Dict[str, Any]] = list(episode.get("scenes") or [])
-    hero_indices = set(select_hero_spoke_indices(len(scenes)))
+    is_frame_seq = str(episode.get("asset_mode") or "") == AssetMode.FRAME_SEQUENCE_TTS
 
     items: List[HostSyscallItem] = [
         HostSyscallItem(
@@ -247,41 +254,90 @@ def compile_host_syscall_batch(
 
     fallback_scenes: List[str] = []
     call_idx = 2
-    for idx, sc in enumerate(scenes):
-        sid = str(sc["scene_id"])
-        if idx in hero_indices and len(items) < 4:
+    if is_frame_seq:
+        pose_variants = (
+            "mouth closed neutral attentive expression, relaxed posture",
+            "mouth slightly open speaking mid-sentence, subtle natural expression",
+            "mouth wide open emphatic speaking expression, expressive natural brow",
+            "gentle welcoming gesture outro pose, slight smile, mouth closed",
+        )
+        for idx, sc in enumerate(scenes):
             sc["visual_source"] = "host_image"
-            raw_v = str(sc.get("visual_prompt") or "")
-            spoke_prompt = sanitize_visual_prompt(
-                f"{raw_v}, consistent character and palette with S00 anchor, no on-screen text"
-            )
-            items.append(
-                HostSyscallItem(
-                    call_index=call_idx,
-                    phase=2,
-                    tool="media.generate_image",
-                    target_id=sid,
-                    role="hero_spoke",
-                    depends_on="S00",
-                    prompt=spoke_prompt,
-                    negative_prompt=neg_prompt,
-                    aspect_ratio=aspect_ratio,
-                    output_path=str((assets_out_dir / f"{sid}.webp").resolve()),
+            if len(items) < 4:
+                sid = str(sc["scene_id"])
+                pose_desc = pose_variants[idx % len(pose_variants)]
+                cam = sc.get("camera") if isinstance(sc.get("camera"), dict) else {}
+                cam_motion = str(cam.get("motion") or "").strip()
+                cam_func = lookup_camera_function(cam_motion, assets_dir=assets_dir) if cam_motion else None
+                dramatic_hint = (
+                    f"; camera dramatic function ({cam_func['id']}): {cam_func['dramatic_function']}"
+                    if cam_func and cam_func.get("dramatic_function")
+                    else ""
                 )
-            )
-            call_idx += 1
-        else:
-            sc["visual_source"] = "local_card"
-            fallback_scenes.append(sid)
+                variant_prompt = sanitize_visual_prompt(
+                    "Edit S00 anchor image: Lock first-frame identity, outfit, background, camera, lighting; "
+                    f"change only pose/expression/mouth to {pose_desc}{dramatic_hint}, no on-screen text"
+                )
+                items.append(
+                    HostSyscallItem(
+                        call_index=call_idx,
+                        phase=2,
+                        tool="media.generate_image",
+                        target_id=sid,
+                        role="pose_variant",
+                        depends_on="S00",
+                        prompt=variant_prompt,
+                        negative_prompt=neg_prompt,
+                        aspect_ratio=aspect_ratio,
+                        output_path=str((assets_out_dir / f"{sid}.webp").resolve()),
+                    )
+                )
+                call_idx += 1
+        resume_cmd = f"muse7agency studio step --episode {ep_id} --json"
+        instructions = (
+            "Phase 1: Call media.generate_image for S00 and save the output .webp to items[0].output_path. "
+            "Phase 2: In the same turn, call media.generate_image for each pose_variant item referencing S00 "
+            "directly (1-hop), keeping character, outfit, background, camera, and style identical and varying "
+            "only pose/expression/mouth. Save each .webp to its output_path, then run resume_command. "
+            "Never call media.generate_video (403 locked)."
+        )
+    else:
+        hero_indices = set(select_hero_spoke_indices(len(scenes)))
+        for idx, sc in enumerate(scenes):
+            sid = str(sc["scene_id"])
+            if idx in hero_indices and len(items) < 4:
+                sc["visual_source"] = "host_image"
+                raw_v = str(sc.get("visual_prompt") or "")
+                spoke_prompt = sanitize_visual_prompt(
+                    f"{raw_v}, consistent character and palette with S00 anchor, no on-screen text"
+                )
+                items.append(
+                    HostSyscallItem(
+                        call_index=call_idx,
+                        phase=2,
+                        tool="media.generate_image",
+                        target_id=sid,
+                        role="hero_spoke",
+                        depends_on="S00",
+                        prompt=spoke_prompt,
+                        negative_prompt=neg_prompt,
+                        aspect_ratio=aspect_ratio,
+                        output_path=str((assets_out_dir / f"{sid}.webp").resolve()),
+                    )
+                )
+                call_idx += 1
+            else:
+                sc["visual_source"] = "local_card"
+                fallback_scenes.append(sid)
 
-    resume_cmd = f"muse7agency studio step --episode {ep_id} --reconcile-fallback --json"
-    instructions = (
-        "Phase 1: Call media.generate_image for S00 and save the output .webp to items[0].output_path. "
-        "Phase 2: In the same turn, call media.generate_image for each phase-2 spoke passing S00's returned "
-        "snapshot_id directly (1-hop), save each .webp to its output_path, then run resume_command. "
-        "Never call media.generate_video (403 locked). If any spoke is refused, do not retry; resume_command "
-        "automatically falls back to a styled local_card."
-    )
+        resume_cmd = f"muse7agency studio step --episode {ep_id} --reconcile-fallback --json"
+        instructions = (
+            "Phase 1: Call media.generate_image for S00 and save the output .webp to items[0].output_path. "
+            "Phase 2: In the same turn, call media.generate_image for each phase-2 spoke passing S00's returned "
+            "snapshot_id directly (1-hop), save each .webp to its output_path, then run resume_command. "
+            "Never call media.generate_video (403 locked). If any spoke is refused, do not retry; resume_command "
+            "automatically falls back to a styled local_card."
+        )
     if anchor_image_path:
         instructions = (
             f"Locked S00 portrait available at {anchor_image_path}. If host media.generate_image supports local "
@@ -355,20 +411,23 @@ def export_external_prompts(
         video_prompt = sanitize_visual_prompt(
             f"{scene_prompt}. Camera: {camera_directive} ({emotion_intent})."
         )
-        exported_scenes.append(
-            {
-                "scene_id": str(sc["scene_id"]),
-                "visual_source": str(sc.get("visual_source") or "local_card"),
-                "prompt": scene_prompt,
-                "negative_prompt": neg,
-                "card_headline": str(sc.get("card_headline") or ""),
-                "card_subtext": str(sc.get("card_subtext") or ""),
-                "camera_motion": motion,
-                "emotion_intent": emotion_intent,
-                "camera_directive": camera_directive,
-                "video_prompt": video_prompt,
-            }
-        )
+        cam_func = lookup_camera_function(motion, assets_dir=assets_dir) if motion else None
+        scene_entry: Dict[str, Any] = {
+            "scene_id": str(sc["scene_id"]),
+            "visual_source": str(sc.get("visual_source") or "local_card"),
+            "prompt": scene_prompt,
+            "negative_prompt": neg,
+            "card_headline": str(sc.get("card_headline") or ""),
+            "card_subtext": str(sc.get("card_subtext") or ""),
+            "camera_motion": motion,
+            "emotion_intent": emotion_intent,
+            "camera_directive": camera_directive,
+            "video_prompt": video_prompt,
+        }
+        if cam_func:
+            scene_entry["dramatic_function"] = cam_func["dramatic_function"]
+            scene_entry["frame_seq_tip"] = cam_func["frame_seq_tip"]
+        exported_scenes.append(scene_entry)
 
     payload: Dict[str, Any] = {
         "episode_id": str(episode["episode_id"]),

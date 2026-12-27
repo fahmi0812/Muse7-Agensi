@@ -28,9 +28,11 @@ class EpisodeState:
 class AssetMode:
     """Supported asset sourcing modes for episode production."""
 
+    FRAME_SEQUENCE_TTS = "frame_sequence_tts"
     HYBRID_AI = "hybrid_ai"
     PROGRAMMATIC = "programmatic"
-    ALL = (HYBRID_AI, PROGRAMMATIC)
+    DEFAULT = FRAME_SEQUENCE_TTS
+    ALL = (FRAME_SEQUENCE_TTS, HYBRID_AI, PROGRAMMATIC)
 
 
 class ExitCode(IntEnum):
@@ -332,6 +334,7 @@ class MediaQAReport:
     offending_scenes: List[str]
     contact_sheet_path: Optional[str]
     errors: List[str] = field(default_factory=list)
+    max_volume_db: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -354,6 +357,7 @@ class MediaQAReport:
             "offending_scenes": list(self.offending_scenes),
             "contact_sheet_path": self.contact_sheet_path,
             "errors": list(self.errors),
+            "max_volume_db": float(self.max_volume_db) if self.max_volume_db is not None else None,
         }
 
     @classmethod
@@ -361,6 +365,7 @@ class MediaQAReport:
         lufs = data.get("integrated_lufs")
         tp = data.get("true_peak_dbtp")
         cs = data.get("contact_sheet_path")
+        max_vol = data.get("max_volume_db")
         return cls(
             ok=bool(data.get("ok", False)),
             status=str(data.get("status", "FAIL")),
@@ -381,6 +386,7 @@ class MediaQAReport:
             offending_scenes=[str(s) for s in (data.get("offending_scenes") or [])],
             contact_sheet_path=str(cs) if cs is not None else None,
             errors=[str(e) for e in (data.get("errors") or [])],
+            max_volume_db=float(max_vol) if max_vol is not None else None,
         )
 
 

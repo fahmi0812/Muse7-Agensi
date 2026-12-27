@@ -41,6 +41,7 @@ VALID_ENGINE_MODES: Tuple[str, ...] = ("full_muse", "mix", "full_elevenlabs")
 # Storyboard tool is a separate axis from the production engine.
 VALID_STORYBOARD_TOOLS: Tuple[str, ...] = ("muse", "elevenlabs", "canva")
 VALID_REMAKE_FOOTAGE_SOURCES: Tuple[str, ...] = (
+    "frame_sequence_tts",
     "url",
     "local",
     "stock_broll",
@@ -467,6 +468,26 @@ def _normalize_platforms(raw: Any) -> List[str]:
     return out
 
 
+def _frame_seq_fps_options() -> Dict[str, Any]:
+    return {
+        "default": 24,
+        "options": [
+            {"fps": 24, "label": "24fps — Sinematik / Anime / Cel Flipbook (Default)"},
+            {"fps": 30, "label": "30fps — Sosmed Tajam / Talking-Head / Subtitle"},
+            {"fps": 60, "label": "60fps — Opsional Motion Graphics / Aksi Cepat"},
+        ],
+        "avoid_note": "120fps tidak disarankan: platform membatasi 30-60fps, boros RSS/encode, dan tidak menambah ekspresi pada keyframe pose.",
+    }
+
+
+def _frame_seq_cadence_options() -> List[Dict[str, Any]]:
+    return [
+        {"id": "speech_022", "swap_interval_sec": 0.22, "label": "Natural Bicara ID (Default)"},
+        {"id": "on_3s", "swap_interval_sec": 0.125, "label": "Anime On-Threes (8 pose/dtk)"},
+        {"id": "on_2s", "swap_interval_sec": 0.083, "label": "Cel On-Twos (12 pose/dtk)"},
+    ]
+
+
 def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
     track = _safe_track(draft.get("creator_track") or "ugc")
     if step <= 1:
@@ -489,9 +510,10 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
                 "prompt": (
                     "Langkah 2 — topik/niche, sumber footage bergerak "
                     "(link YouTube/TikTok/X via yt-dlp, file/folder video lokal, "
-                    "atau B-roll Pexels/Pixabay), dan fidelity remake: "
+                    "B-roll Pexels/Pixabay, atau frame_sequence_tts untuk stylized/anime "
+                    "tanpa generate video), dan fidelity remake: "
                     "1:1 concept & visual (default jika ada video acuan) atau loose formula remix. "
-                    "Opsional Seedance 2.6 hanya jika user sengaja minta karakter AI eksternal."
+                    "Opsional Seedance 2.6 hanya jika diminta eksplisit oleh user (opt-in)."
                 ),
                 "ask_character_visual": False,
                 "skip_s00": True,
@@ -502,11 +524,14 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
                     {"id": "loose_formula", "label": "Loose Formula Remix"},
                 ],
                 "footage_sources": [
+                    {"id": "frame_sequence_tts", "label": "frame_sequence_tts (keyframe pose + TTS, tanpa generate video)"},
                     {"id": "url", "label": "Link video YouTube / TikTok / X (yt-dlp)"},
                     {"id": "local", "label": "File atau folder video lokal"},
                     {"id": "stock_broll", "label": "B-roll stock Pexels / Pixabay"},
-                    {"id": "ai_character_external", "label": "Opsional: karakter AI eksternal (Seedance 2.6)"},
+                    {"id": "ai_character_external", "label": "Opt-in user: karakter AI eksternal (Seedance 2.6)"},
                 ],
+                "fps_options": _frame_seq_fps_options(),
+                "cadence_options": _frame_seq_cadence_options(),
                 "prefilled": {
                     "topic": draft.get("topic"),
                     "footage_source": draft.get("footage_source"),
@@ -538,7 +563,8 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
         if track == "ugc":
             prompt = (
                 "Langkah 2 — visual karakter / host: Anime / stylized, "
-                "Photorealistic fictional, Self-photo, atau Real-footage produk tanpa host AI. "
+                "Photorealistic fictional, Self-photo (default frame_sequence_tts + TTS), "
+                "atau Real-footage produk tanpa host AI (tetap real footage). "
                 "Setup S00 hanya jika pakai karakter AI."
             )
         return {
@@ -548,6 +574,10 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
             "ask_character_visual": True,
             "skip_s00": False,
             "needs_s00": needs_s00,
+            "asset_mode": "frame_sequence_tts",
+            "audio_mode": "tts",
+            "fps_options": _frame_seq_fps_options(),
+            "cadence_options": _frame_seq_cadence_options(),
             "visual_modes": _visual_mode_cards(track),
             "quick_roll_archetypes": _archetype_summaries() if track == "ugc" else [],
             "prefilled": {
@@ -564,12 +594,15 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
             "title": "Audio & Platform",
             "prompt": (
                 "Langkah 3 — gaya audio/narasi (audio asli klip, voiceover + ducking, "
-                "atau teks/subtitle saja) dan target platform (TikTok / IG Reels / YT Shorts / X). "
+                "atau teks/subtitle saja; default tts untuk frame_sequence_tts) dan target platform (TikTok / IG Reels / YT Shorts / X). "
                 "Jika klip dari banyak sumber dengan nada interogasi/narasi, pilih voiceover + ducking "
                 "(atau --bgm) supaya audio tidak loncat atau mati di ekor."
             ),
             "ask_character_visual": False,
             "skip_s00": True,
+            "default_audio_mode": "tts",
+            "fps_options": _frame_seq_fps_options(),
+            "cadence_options": _frame_seq_cadence_options(),
             "audio_styles": [
                 {"id": "original_audio", "label": "Audio asli klip"},
                 {"id": "voiceover_duck", "label": "Voiceover + ducking"},
@@ -606,6 +639,10 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
                 "plus mesin produksi (full_muse / mix / full_elevenlabs) dan alat storyboard."
             ),
             "ask_character_visual": False,
+            "asset_mode": "frame_sequence_tts",
+            "audio_mode": "tts",
+            "fps_options": _frame_seq_fps_options(),
+            "cadence_options": _frame_seq_cadence_options(),
             "platforms": platforms,
             "engine_modes": _engine_mode_cards(),
             "storyboard_tools": _storyboard_tool_cards(),
@@ -626,6 +663,10 @@ def _build_step_card(step: int, draft: Dict[str, Any]) -> Dict[str, Any]:
             "(TikTok / IG Reels / YT Shorts / X). Wardrobe/lokasi opsional."
         ),
         "ask_character_visual": False,
+        "asset_mode": "frame_sequence_tts",
+        "audio_mode": "tts",
+        "fps_options": _frame_seq_fps_options(),
+        "cadence_options": _frame_seq_cadence_options(),
         "platforms": platforms,
         "supports_freeform": True,
         "prefilled": {

@@ -67,6 +67,8 @@ DEFAULT_CHARACTER_COUNT = 5
 
 EPISODE_DEFAULTS = {
     "format": "9:16",  # default; 16:9 has its own panel/subtitle layout
+    "asset_mode": "frame_sequence_tts",
+    "audio_mode": "tts",
     "story_seconds": 90,  # opening/recap/preview are OUTSIDE this
     "opening_recap_preview_max_seconds": 15,
     "pages": 24,

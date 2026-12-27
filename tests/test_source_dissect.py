@@ -336,10 +336,10 @@ class TestConcept1to1StylizedRoute(unittest.TestCase):
         self.assertIn("2d_cartoon_hands", classified["overlay_props"])
 
         rec = recommend_production_route(HELLOPOBBY_SPEC, "concept_1to1")
-        self.assertIn(rec["route"], (ROUTE_EXTERNAL_AI, ROUTE_STYLIZED_COMPOSITE))
+        self.assertEqual(rec["route"], "frame_sequence_tts")
         self.assertEqual(rec["secondary"], ROUTE_STYLIZED_COMPOSITE)
         self.assertTrue(rec["block_stock"])
-        self.assertEqual(rec["engine"], "seedance_2_6")
+        self.assertIsNone(rec["engine"])
         self.assertEqual(rec["code"], ROUTE_MISMATCH_CODE)
         self.assertIn(ROUTE_REAL_FOOTAGE, rec["forbidden"])
         self.assertIn("grok_video", rec["forbidden"])
@@ -359,10 +359,11 @@ class TestConcept1to1StylizedRoute(unittest.TestCase):
             persist=False,
         )
         self.assertFalse(produced["ok"])
-        self.assertEqual(produced["status"], "needs_external_engine")
-        self.assertIn(produced["production_route"], (ROUTE_EXTERNAL_AI, ROUTE_STYLIZED_COMPOSITE))
-        self.assertEqual(produced["engine"], "seedance_2_6")
+        self.assertEqual(produced["status"], "awaiting_keyframes")
+        self.assertEqual(produced["production_route"], "frame_sequence_tts")
+        self.assertIsNone(produced["engine"])
         self.assertIn(ROUTE_REAL_FOOTAGE, produced["forbidden"])
+        self.assertIn("static_photo_slideshow", produced["forbidden"])
         self.assertIn("grok_video", produced["forbidden"])
 
         with self.assertRaises(RemakeClosedError) as ctx:

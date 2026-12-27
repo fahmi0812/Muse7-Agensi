@@ -434,8 +434,8 @@ class TestManhwaSkillBudget(unittest.TestCase):
         self.assertLess(skill.stat().st_size, 6144)
         text = skill.read_text(encoding="utf-8")
         self.assertIn("full_muse", text)
-        self.assertIn("storyboard 12 halaman", text)
-        self.assertIn("pilih dunia", text)
+        self.assertIn("storyboard 12 hal", text)
+        self.assertIn("dunia (bernomor)", text)
 
 
 if __name__ == "__main__":
